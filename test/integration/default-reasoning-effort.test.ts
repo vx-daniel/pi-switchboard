@@ -30,6 +30,8 @@ const ADAPTIVE_MODEL = 'claude-adaptive'
 const BUDGET_MODEL = 'claude-budget'
 /** A model without reasoning. */
 const PLAIN_MODEL = 'claude-plain'
+/** A `models.json` entry that takes mid-conversation effort without naming adaptive thinking. */
+const MID_CONVO_ONLY_MODEL = 'claude-mid-convo-only'
 /** A built-in pi model that takes mid-conversation effort, which a `{provider}-N` login also has. */
 const BUILTIN_MODEL = 'claude-sonnet-5-5'
 /** The alias this file's alias case uses. */
@@ -46,6 +48,7 @@ beforeAll(async () => {
     [ADAPTIVE_MODEL]: replay(reply),
     [BUDGET_MODEL]: replay(reply),
     [PLAIN_MODEL]: replay(reply),
+    [MID_CONVO_ONLY_MODEL]: replay(reply),
     [BUILTIN_MODEL]: replay(reply)
   })
   agentDir = await loadFixtureAgentDir({
@@ -66,7 +69,8 @@ beforeAll(async () => {
               }
             },
             { id: BUDGET_MODEL, reasoning: true },
-            { id: PLAIN_MODEL }
+            { id: PLAIN_MODEL },
+            { id: MID_CONVO_ONLY_MODEL, reasoning: true, compat: { supportsMidConvoEffort: true } }
           ]
         },
         'anthropic-2': { baseUrl: mock.origin }
@@ -216,6 +220,18 @@ describe('a reasoning model with no effort runs at the default (#397)', () => {
     )
     expect(upstream['output_config']).toBeUndefined()
     expect(report).toMatchObject({ reasoning_effort: { requested: null, applied: 'none' } })
+  })
+
+  // Catches a `models.json` entry that sets `supportsMidConvoEffort` alone losing its effort: with
+  // the flag off, pi sends a top-level effort only with adaptive thinking, and a 1024-token budget
+  // otherwise. pi ran such a model adaptively, so it must stay adaptive, at the decided effort.
+  test('a models.json model with mid-conversation effort alone stays adaptive, at the effort', async () => {
+    const { upstream } = await ask(`anthropic/${MID_CONVO_ONLY_MODEL}`)
+
+    expect(isRecord(upstream['thinking']) ? upstream['thinking']['type'] : undefined).toBe(
+      'adaptive'
+    )
+    expect(upstream['output_config']).toEqual({ effort: 'medium' })
   })
 
   // Catches the default reaching a model without reasoning: pi would have no level to run it at,

@@ -225,4 +225,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.13.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-11-30
+**Version**: 3.14.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-11-30

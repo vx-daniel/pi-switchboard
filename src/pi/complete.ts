@@ -251,14 +251,17 @@ function transportOptions(model: Model<Api>): Pick<SimpleStreamOptions, 'transpo
  *   marker, which the model treats as `low` (#397). With the flag off pi sends the asked effort at
  *   the top level and no markers, so the effort the proxy decided is the effort the model runs at.
  *   pi also leaves a temperature out of such a model, and that rule is kept by setting
- *   `compat.supportsTemperature` off for it here, so a temperature is never sent to it.
+ *   `compat.supportsTemperature` off for it here, so a temperature is never sent to it. pi always
+ *   gives such a model adaptive thinking, and sends a top-level effort only with adaptive thinking
+ *   (a budget otherwise), so `compat.forceAdaptiveThinking` is set for it too: pi's own catalog
+ *   already pairs the two flags, a `models.json` entry may not.
  *
  * The copy goes to pi only: the proxy keeps reporting and logging the model as it is.
  *
  * @param model - the pi model
  * @returns a copy with `compat.supportsMessageThreads` and `compat.supportsMidConvoEffort` false on
- *   the Anthropic Messages API, `supportsTemperature` false too where the model takes mid-conversation
- *   effort; else `model`
+ *   the Anthropic Messages API, and, where the model takes mid-conversation effort,
+ *   `supportsTemperature` false and `forceAdaptiveThinking` true; else `model`
  */
 function withoutConversationState(model: Model<Api>): Model<Api> {
   if (!isAnthropicModel(model)) return model
@@ -269,7 +272,7 @@ function withoutConversationState(model: Model<Api>): Model<Api> {
       ...model.compat,
       supportsMessageThreads: false,
       supportsMidConvoEffort: false,
-      ...(midConvoEffort ? { supportsTemperature: false } : {})
+      ...(midConvoEffort ? { supportsTemperature: false, forceAdaptiveThinking: true } : {})
     }
   }
 }
