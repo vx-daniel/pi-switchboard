@@ -37,6 +37,7 @@ const PROXY_ENV_VARIABLES = [
   'PI_SWITCHBOARD_STATS',
   'PI_SWITCHBOARD_MAX_BODY_SIZE',
   'PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS',
+  'PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT',
   'PI_SWITCHBOARD_LOG_LEVEL',
   'PI_SWITCHBOARD_LOG_FORMAT'
 ]
@@ -495,7 +496,8 @@ describe('starting the server', () => {
       modelExposureMode: expect.any(String) as string,
       customModelCount: 0,
       providerPrefixCount: 0,
-      logLevel: 'debug'
+      logLevel: 'debug',
+      defaultReasoningEffort: 'medium'
     })
     expect(JSON.stringify(logRecords())).not.toContain(FIXTURE_TOKEN)
   })
@@ -521,7 +523,7 @@ describe('starting the server', () => {
         .slice(0, WARNING_COUNT)
     ).toEqual([
       `Ignoring "PI_SWITCHBOARD_PORT"="70000": not an integer from 1 to 65535; using ${String(port)}`,
-      'Ignoring PI_SWITCHBOARD_LOG_LEVEL="loud": not one of ["trace","debug","info","warning","error","fatal"]; using "info"',
+      'Ignoring "PI_SWITCHBOARD_LOG_LEVEL"="loud": not one of ["trace","debug","info","warning","error","fatal"]; using "info"',
       'Ignoring PI_SWITCHBOARD_LOG_FORMAT="xml": not one of ["pretty","json"]'
     ])
     expect(process.exitCode).toBeUndefined()

@@ -385,13 +385,13 @@ describe('x_pi.reasoning_effort reports what the model ran at (#175)', () => {
     }
   })
 
-  // Catches the field on requests that never asked for an effort, which would change every
-  // response's shape.
+  // Catches the field on a model that runs no effort: one without reasoning is asked for none, so
+  // the report would claim an effort it never ran at (#397 reports the default only where it applies).
   test.each([
     ['non-streamed', false],
     ['streamed', true]
-  ])('%s: a request without reasoning_effort has no report', async (_mode, stream) => {
-    for (const fields of await answerXPi('completions/chat-xhigh', undefined, stream)) {
+  ])('%s: a model without reasoning and no effort has no report', async (_mode, stream) => {
+    for (const fields of await answerXPi('completions/chat-plain', undefined, stream)) {
       expect(isRecord(fields) && 'reasoning_effort' in fields).toBe(false)
     }
   })

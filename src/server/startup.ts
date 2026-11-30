@@ -25,8 +25,10 @@ import {
   getConfigPath,
   intBounds,
   isLoopbackHost,
+  isReasoningEffort,
   parseIntText,
-  ProxyConfigSchema
+  ProxyConfigSchema,
+  ReasoningEffortSchema
 } from '@proxy/config/schema'
 import {
   configureLogging,
@@ -104,6 +106,10 @@ export const SERVER_ARGS = {
     type: 'string',
     description: `Seconds the upstream provider may send nothing before a call is aborted, ${rangeText(ProxyConfigSchema.shape.upstreamTimeoutSec)} (default: from config or 120)`
   },
+  'default-reasoning-effort': {
+    type: 'string',
+    description: `Reasoning effort a reasoning model runs at when a request names none: ${ReasoningEffortSchema.options.join(', ')} (default: from config or medium)`
+  },
   'log-level': {
     type: 'string',
     description: `Lowest log level written: ${getLogLevels().join(', ')} (default: from config or info)`
@@ -122,6 +128,7 @@ export interface CliArgs {
   'stats'?: boolean | undefined
   'max-body-size'?: string | undefined
   'upstream-timeout'?: string | undefined
+  'default-reasoning-effort'?: string | undefined
   'log-level'?: string | undefined
   'log-format'?: string | undefined
 }
@@ -165,6 +172,10 @@ export function invalidFlag(args: CliArgs): string | undefined {
   const level = args['log-level']
   if (level !== undefined && !isLogLevel(level)) {
     return `--log-level must be one of: ${getLogLevels().join(', ')}`
+  }
+  const effort = args['default-reasoning-effort']
+  if (effort !== undefined && !isReasoningEffort(effort)) {
+    return `--default-reasoning-effort must be one of: ${ReasoningEffortSchema.options.join(', ')}`
   }
   const format = args['log-format']
   if (format !== undefined && !isLogFormat(format)) {
@@ -224,6 +235,10 @@ export function buildCliOverrides(args: CliArgs): CliOverrides {
   }
   const logLevel = args['log-level']
   if (logLevel !== undefined && isLogLevel(logLevel)) cli.logLevel = logLevel
+  const defaultEffort = args['default-reasoning-effort']
+  if (defaultEffort !== undefined && isReasoningEffort(defaultEffort)) {
+    cli.defaultReasoningEffort = defaultEffort
+  }
   return cli
 }
 
@@ -357,7 +372,8 @@ export function logEffectiveConfig(config: ServerConfig): void {
     modelExposureMode: config.modelExposureMode,
     customModelCount: config.customModels.length,
     providerPrefixCount: Object.keys(config.providerPrefixes).length,
-    logLevel: config.logLevel
+    logLevel: config.logLevel,
+    defaultReasoningEffort: config.defaultReasoningEffort
   })
   if (config.proxyAuth.kind === 'token') return
   // Auth off is a warning wherever the proxy listens (#188): on loopback too, web pages reach it.

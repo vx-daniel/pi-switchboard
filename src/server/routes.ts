@@ -456,6 +456,7 @@ async function runChat(
       request,
       format: shape.format(requestId),
       options: { upstreamApiKey, signal, upstreamTimeoutMs: config.upstreamTimeoutMs },
+      defaultReasoningEffort: config.defaultReasoningEffort,
       active
     })
     failed = !response.ok

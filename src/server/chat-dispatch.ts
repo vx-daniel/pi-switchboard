@@ -32,7 +32,7 @@ import { proxyLogger } from '@proxy/logging'
 import type { ConversionSuccess } from '@proxy/openai/messages'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import type { Attempt, ResponseRoute } from '@proxy/openai/responses'
-import type { ChatCompletionRequest } from '@proxy/openai/schemas'
+import type { ChatCompletionRequest, ReasoningEffort } from '@proxy/openai/schemas'
 import { noteAvailability } from '@proxy/pi/availability'
 import { type CompletionOptions, piComplete, piStream } from '@proxy/pi/complete'
 import { clearCooldowns, loginSubject } from '@proxy/pi/cooldowns'
@@ -42,7 +42,7 @@ import { recordQuota } from '@proxy/pi/quota'
 import { getRequestAuth } from '@proxy/pi/registry'
 import { type FailedResponse, resetAfterMs } from '@proxy/pi/reset-time'
 import { type ActiveRequestHandle, requestOutcome } from '@proxy/server/active-requests'
-import { answeredEffort, withAliasEffort } from '@proxy/server/alias-effort'
+import { answeredEffort, withCandidateEffort } from '@proxy/server/alias-effort'
 import type { AnswerFormat } from '@proxy/server/answer-formats'
 import {
   CREDENTIALS_MISSING,
@@ -339,6 +339,8 @@ export interface DispatchJob extends RouteHops {
   /** How the answer is written: as a chat completion, or a Responses API response (#140). */
   readonly format: AnswerFormat
   readonly options: CompletionOptions
+  /** The effort a reasoning model runs at when neither the alias nor the request sets one (#397). */
+  readonly defaultReasoningEffort: ReasoningEffort
   /**
    * The request's entry among those in flight (the console's sidebar): told each attempt's model,
    * and ended by a stream when it closes. The caller ends it otherwise, once this returns.
@@ -584,7 +586,7 @@ async function runAttempt(
   const key = routeKey(job.alias, candidate, job.project)
   const capturing: DispatchJob = {
     ...job,
-    request: withAliasEffort(job.request, job.alias, candidate),
+    request: withCandidateEffort(job.request, job.alias, candidate, job.defaultReasoningEffort),
     options: {
       ...job.options,
       // pi makes one call per attempt (its retries are off, PLAN "Cooldowns"); were it to retry,
@@ -644,7 +646,7 @@ function answerWith(
     ...(login === undefined ? {} : { login }),
     ...(job.alias === undefined ? {} : { alias: job.alias }),
     attempts,
-    reasoningEffort: answeredEffort(job.request, candidate)
+    reasoningEffort: answeredEffort(job.request, candidate, job.defaultReasoningEffort)
   })
 }
 

@@ -103,6 +103,11 @@ const WRITERS: Readonly<
       upstreamTimeoutSec
     })),
   logLevel: (file, value) => checked(FIELDS.logLevel, value, (logLevel) => ({ ...file, logLevel })),
+  defaultReasoningEffort: (file, value) =>
+    checked(FIELDS.defaultReasoningEffort, value, (defaultReasoningEffort) => ({
+      ...file,
+      defaultReasoningEffort
+    })),
   hostOriginGuard: (file, value) =>
     checked(FIELDS.hostOriginGuard, value, (hostOriginGuard) => ({ ...file, hostOriginGuard })),
   remoteImages: (file, value) =>

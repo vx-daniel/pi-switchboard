@@ -19,9 +19,9 @@
  * @packageDocumentation
  */
 
-import { getLogLevels, isLogLevel, type LogLevel } from '@logtape/logtape'
+import { getLogLevels, type LogLevel } from '@logtape/logtape'
 import { type AdminUiSettings, resolveAdminUi } from '@proxy/config/admin'
-import { parseBoolean, parseEnvInt } from '@proxy/config/env-values'
+import { parseBoolean, parseEnvChoice, parseEnvInt } from '@proxy/config/env-values'
 import type {
   AliasTarget,
   ConfigFileProblem,
@@ -39,6 +39,7 @@ import {
   UpstreamTimeoutMsSchema
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
+import { REASONING_EFFORTS, type ReasoningEffort } from '@proxy/openai/schemas'
 import { MS_PER_SECOND } from '@proxy/utils/time'
 
 /** Logger for config resolution (`config` category). */
@@ -177,6 +178,11 @@ export interface ServerConfig {
    * call.
    */
   readonly upstreamTimeoutMs: number
+  /**
+   * The effort a reasoning model runs at when a request names none (#397); `none` turns thinking
+   * off.
+   */
+  readonly defaultReasoningEffort: ReasoningEffort
   /** How public model IDs are generated. */
   readonly publicModelIdMode: PublicModelIdMode
   /** Which models are exposed. */
@@ -215,6 +221,7 @@ const RUNTIME_ENV_SUFFIXES = [
   'CONSOLE_LOG_FILE',
   'MAX_BODY_SIZE',
   'UPSTREAM_TIMEOUT_MS',
+  'DEFAULT_REASONING_EFFORT',
   'LOG_LEVEL',
   'LOG_FORMAT',
   'EXTENSION_LOG_FILE',
@@ -250,28 +257,6 @@ function warnAboutRenamedEnvVars(): void {
   }
 }
 
-/**
- * Resolves the log level from `PI_SWITCHBOARD_LOG_LEVEL`, warning when the variable names no
- * level.
- *
- * @param raw - The `PI_SWITCHBOARD_LOG_LEVEL` value, or `undefined` when unset.
- * @param fallback - The level from the config file.
- * @returns `raw` when it names a LogTape level, otherwise `fallback`.
- */
-function envLogLevel(raw: string | undefined, fallback: LogLevel): LogLevel {
-  if (raw === undefined) return fallback
-  if (isLogLevel(raw)) return raw
-  configLogger.warn(
-    'Ignoring PI_SWITCHBOARD_LOG_LEVEL={value}: not one of {levels}; using {fallback}',
-    {
-      value: raw,
-      levels: getLogLevels(),
-      fallback
-    }
-  )
-  return fallback
-}
-
 /** Settings given as CLI flags; `undefined` means the flag was not given. */
 export interface CliOverrides {
   host?: string | undefined
@@ -285,6 +270,7 @@ export interface CliOverrides {
   maxBodySizeMb?: number | undefined
   upstreamTimeoutSec?: number | undefined
   logLevel?: LogLevel | undefined
+  defaultReasoningEffort?: ReasoningEffort | undefined
 }
 
 /** The on/off settings {@link resolveSwitches} resolves. */
@@ -415,7 +401,22 @@ export function loadConfig(cli: CliOverrides = {}): ServerConfig {
     customModels: file.customModels,
     providerPrefixes: file.providerPrefixes,
     aliases: file.aliases,
-    logLevel: cli.logLevel ?? envLogLevel(process.env.PI_SWITCHBOARD_LOG_LEVEL, file.logLevel),
+    logLevel:
+      cli.logLevel ??
+      parseEnvChoice(
+        'PI_SWITCHBOARD_LOG_LEVEL',
+        process.env.PI_SWITCHBOARD_LOG_LEVEL,
+        getLogLevels(),
+        file.logLevel
+      ),
+    defaultReasoningEffort:
+      cli.defaultReasoningEffort ??
+      parseEnvChoice(
+        'PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT',
+        process.env.PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT,
+        REASONING_EFFORTS,
+        file.defaultReasoningEffort
+      ),
     adminUi: resolveAdminUi(file.adminUi, process.env)
   }
 }

@@ -16,6 +16,8 @@ describe('writeSetting', () => {
     { key: 'upstreamTimeoutSec', value: 5, ok: true },
     { key: 'logLevel', value: 'debug', ok: true },
     { key: 'logLevel', value: 'loud', ok: false },
+    { key: 'defaultReasoningEffort', value: 'none', ok: true },
+    { key: 'defaultReasoningEffort', value: 'extreme', ok: false },
     { key: 'stats', value: false, ok: true },
     { key: 'stats', value: 'off', ok: false },
     { key: 'modelExposureMode', value: 'custom', ok: true },

@@ -1,27 +1,25 @@
 <!--
 Sync Impact Report
-Version change: 3.12.1 → 3.13.0 (MINOR)
-Rationale: #367 adds an admin web UI for running the proxy in Docker. Its operators sign in with
-GitHub, as the j5 dashboard's do, and it can change the proxy's settings. Three things the
-constitution said stop it: the Scope's "does not implement logins", principle I's "only the
-cooldowns route writes state", and principle III's single network surface. The amendment
-admits the UI on its own terms and keeps every provider login and credential off the network:
-- it runs on a separate admin listener, off by default, bound to loopback;
-- it refuses to start beyond loopback unless operator sign-in is configured;
-- an operator session never admits to the API, and the proxy token never admits to the admin UI;
-- an operator's GitHub token is used once to learn who they are and is never kept.
-MINOR: materially expanded guidance in the Scope and principles I and III; no principle added or
-removed.
+Version change: 3.13.0 → 3.13.1 (PATCH)
+Rationale: #397. pi 1.5 sends Claude 5.x models a fixed top-level effort of `low` and the asked
+effort only as a trailing marker, which the model follows as `low`. The proxy now decides every
+request's effort itself: an alias target's, else the request's, else the new setting
+`defaultReasoningEffort` (default `medium`, OpenAI's own default) on a model that reasons. Filling
+an absent field with a configured, reported default is not a drop, so no principle changes; the
+amendment says so, and keeps the Claude temperature exception true now that the proxy gives pi
+those models without mid-conversation effort.
+PATCH: clarification in principle I; no principle added or removed.
 Modified sections:
-- Scope: operator sign-in to the admin UI, apart from provider logins
-- I. OpenAI Compatibility: a third group of routes outside the stable surface, the admin routes
-- III. Local-First Safety: the admin listener's defaults and separation
+- I. OpenAI Compatibility: defaults are not drops (`reasoning_effort`); the Claude temperature
+  exception names the proxy's copy of the model
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" (the admin listener)
-- ✅ PLAN.md: "Admin UI (#367)", with its threat model
-Follow-up TODOs:
-- The admin listener, sign-in and pages are built in later slices of #367; until then nothing
-  serves the admin routes.
+- ✅ PLAN.md: "Supported fields", `reasoning_effort`
+- ✅ docs/configuration.md, docs/api.md, docs/migration.md
+Follow-up TODOs: none.
+
+3.13.0 (2026-11-18): #367's admin web UI: on its own opt-in listener, bound to loopback unless
+operator sign-in is configured, an operator session and the proxy token never admitting to each
+other's routes, and no provider login or credential on the network (Scope, principles I and III).
 
 3.12.1 (2026-11-18): the Stack no longer names TypeBox (#360): pi 1.5 takes tool parameters as
 plain JSON Schema.
@@ -118,10 +116,12 @@ A route can start as experimental, opt-in and outside the stable surface, and be
 
 Honored values are not drops: a request field MAY be accepted at the one value that asks for what the proxy does anyway, where that value is also OpenAI's default or OpenAI's way of saying "don't", and is then answered as asked. Every other value of the field MUST be refused with a named `422` (`param` the field) that says which value is accepted. A field accepted this way is listed in `PLAN.md` ("Supported fields") with the value and why the proxy already honors it, and an accepted value is never blamed for another field's error. Today: `store: false` or `null` (the proxy stores no completion, #197) and `n: 1` or `null` (the proxy returns one choice, #197). Unlike the exceptions below, this needs no amendment per field; a value the proxy would have to pretend to honor is not one.
 
+Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default) and is the effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request.
+
 Exceptions: a request field MAY be dropped instead of rejected only where it is listed here, with its reason, and documented where operators read the contract. Any other silent drop is a violation, and a new one needs an amendment.
 - `temperature` where it cannot reach the provider, both logged (the first per model at `info`, later ones at `debug`):
   - Codex (`openai-codex-responses`): the Codex backend refuses any request that carries it, and widely used clients send one on every request, so a `422` would make every Codex model unusable from them (#49, #80). The proxy drops it. Documented in `PLAN.md`'s Codex table and in `README.md`.
-  - Claude (`anthropic-messages`): pi's adapter leaves it out on models whose pi catalog entry clears `supportsTemperature` or sets `supportsMidConvoEffort` (Claude 4.7 and later, which refuse a temperature below 1), and whenever thinking is on (#147). The proxy still passes it to pi and logs that it does not reach Claude. Documented in `PLAN.md`'s Anthropic table and in `README.md`.
+  - Claude (`anthropic-messages`): pi's adapter leaves it out on models whose pi catalog entry clears `supportsTemperature` or sets `supportsMidConvoEffort` (Claude 4.7 and later, which refuse a temperature below 1), and whenever thinking is on (#147). The proxy gives pi such a model without mid-conversation effort (#397) and with `supportsTemperature` cleared, so the rule holds. The proxy still passes it to pi and logs that it does not reach Claude. Documented in `PLAN.md`'s Anthropic table and in `README.md`.
 - Passthrough fields a provider has no equivalent for (#81): `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`, `response_format`, `tool_choice`, `parallel_tool_calls`, `metadata` and `prediction` reach each API verbatim or translated where it has an equivalent, and are dropped where it has none. Clients commonly send one parameter set to every model, and rejecting per API would break them. The per-API tables in `PLAN.md` ("API-aware payload translation") list exactly what each API receives, and `README.md` says fields without an equivalent are skipped; a change to what an API receives updates those tables.
 - `prompt_cache_breakpoint` on content parts (#149): forwarded to OpenAI's own chat completions and Responses (`api.openai.com`), which use it, and dropped for every other API. pi rebuilds each provider's request: Codex's system prompt is a plain `instructions` string with no part to carry it, and an OpenAI-compatible server may refuse a field it does not know. It only affects caching, never the answer, and docker-agent sends it on every `gpt-*` request, so a `422` would break it. A model there that refuses it with a 400 naming the field (the ChatGPT-subscription models, #163) gets the request once more without it, and is remembered for the life of the process; the first refusal per model is logged at `info`. Each other drop is logged at `debug`, and `PLAN.md` ("Prompt cache breakpoints") and `README.md` document where it goes.
 - `name` on a message and `detail` on an `image_url` (#146): OpenAI fields pi has no equivalent for, a participant name and an image detail level. Clients send them routinely, so a `422` would break them. They are accepted and dropped, each drop logged at `debug` by count, and `README.md` and `PLAN.md` ("Unknown field policy") say so. Every other field inside a message is accepted only as declared, and any other key is refused with a named `422`.
@@ -225,4 +225,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.13.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-11-18
+**Version**: 3.13.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-11-30

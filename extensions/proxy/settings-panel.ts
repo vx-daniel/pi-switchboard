@@ -14,12 +14,14 @@ import {
   getConfigPath,
   isModelExposureMode,
   isPublicModelIdMode,
+  isReasoningEffort,
   LifetimeSchema,
   loadConfigFromFile,
   MAX_PORT,
   ModelExposureModeSchema,
   type ProxyConfig,
   PublicModelIdModeSchema,
+  ReasoningEffortSchema,
   saveConfigToFile
 } from '@vx-daniel/pi-switchboard/config'
 import { proxyLogger } from '@vx-daniel/pi-switchboard/logging'
@@ -167,6 +169,7 @@ const SETTING_DISPLAY_VALUES = {
   'docsUi': (config: ProxyConfig) => (config.docsUi ? 'on' : 'off'),
   'responsesApi': (config: ProxyConfig) => (config.responsesApi ? 'on' : 'off'),
   'stats': (config: ProxyConfig) => (config.stats ? 'on' : 'off'),
+  'defaultReasoningEffort': (config: ProxyConfig) => config.defaultReasoningEffort,
   'maxBodySizeMb': (config: ProxyConfig) => `${String(config.maxBodySizeMb)} MB`,
   'upstreamTimeoutSec': (config: ProxyConfig) => `${String(config.upstreamTimeoutSec)}s`,
   'logLevel': (config: ProxyConfig) => config.logLevel,
@@ -263,6 +266,14 @@ function serverSettingItems(config: ProxyConfig): SettingItem[] {
         'Answer the experimental POST /v1/responses, stateless; off, it answers 404 and says how to turn it on',
       currentValue: config.responsesApi ? 'on' : 'off',
       values: ['off', 'on']
+    },
+    {
+      id: 'defaultReasoningEffort',
+      label: 'Default reasoning effort',
+      description:
+        'The effort a reasoning model runs at when a request names none; none turns thinking off. Applies at the next proxy start',
+      currentValue: config.defaultReasoningEffort,
+      values: [...ReasoningEffortSchema.options]
     },
     {
       id: 'stats',
@@ -422,6 +433,8 @@ const CONFIG_UPDATERS: Record<Exclude<SettingId, 'authToken'>, ConfigUpdater> = 
   'docsUi': (config, value) => ({ ...config, docsUi: value === 'on' }),
   'responsesApi': (config, value) => ({ ...config, responsesApi: value === 'on' }),
   'stats': (config, value) => ({ ...config, stats: value === 'on' }),
+  'defaultReasoningEffort': (config, value) =>
+    isReasoningEffort(value) ? { ...config, defaultReasoningEffort: value } : config,
   'maxBodySizeMb': (config, value) => {
     const mb = parsePositiveInt(value)
     return mb === undefined ? config : { ...config, maxBodySizeMb: mb }

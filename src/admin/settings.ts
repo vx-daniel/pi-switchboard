@@ -35,6 +35,7 @@ import {
   type ProxyConfig,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
+  ReasoningEffortSchema,
   saveConfigToFile
 } from '@proxy/config/schema'
 import { isWritableSetting, type WritableSetting, writeSetting } from '@proxy/config/setting-writes'
@@ -132,6 +133,7 @@ const INPUTS: Readonly<Record<SettingKey, (choices: Choices) => SettingInput>> =
   stats: () => SWITCH_INPUT,
   consoleLog: () => SWITCH_INPUT,
   logLevel: () => ({ kind: 'choice', options: getLogLevels() }),
+  defaultReasoningEffort: () => ({ kind: 'choice', options: ReasoningEffortSchema.options }),
   publicModelIdMode: () => ({ kind: 'choice', options: PublicModelIdModeSchema.options }),
   modelExposureMode: () => ({ kind: 'choice', options: ModelExposureModeSchema.options }),
   customModels: (choices) => ({ kind: 'many', options: choices.models }),

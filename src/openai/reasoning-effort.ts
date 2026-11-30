@@ -61,12 +61,12 @@ export function thinkingLevelFor(model: Model<Api>, effort: ReasoningEffort): Ef
  * translate it for the provider (a model's `thinkingLevelMap` may send `max` as `xhigh`).
  */
 export interface EffortReport {
-  /** The request's `reasoning_effort`, or `null` when it set none. */
-  readonly requested: ReasoningEffort | null
   /**
-   * The effort the model runs at: the alias target's when it sets one (#230), else `requested`
-   * when the model supports it, else the clamped level.
+   * The request's `reasoning_effort`, or `null` when it set none. The proxy's default can still
+   * have applied (#397), which is then the only effort reported.
    */
+  readonly requested: ReasoningEffort | null
+  /** The effort the model runs at, clamped to a level the model supports. */
   readonly applied: ReasoningEffort
 }
 
@@ -75,16 +75,15 @@ export interface EffortReport {
  *
  * @param model - the pi model the request runs on
  * @param requested - the request's `reasoning_effort`, or `undefined` when it set none
- * @param forced - the effort the alias's target sets, replacing the request's (#230), or
- *   `undefined`; the model supports it, as exposure checked
- * @returns what was asked and what the model runs at, or `undefined` when neither sets an effort
+ * @param effort - the effort the proxy decided the model runs at (`src/server/alias-effort.ts`):
+ *   the alias target's, else the request's, else the proxy's default; `undefined` when none applies
+ * @returns what was asked and what the model runs at, or `undefined` when `effort` is `undefined`
  */
 export function effortReport(
   model: Model<Api>,
   requested: ReasoningEffort | undefined,
-  forced: ReasoningEffort | undefined
+  effort: ReasoningEffort | undefined
 ): EffortReport | undefined {
-  const effort = forced ?? requested
   if (effort === undefined) return undefined
   return {
     requested: requested ?? null,
