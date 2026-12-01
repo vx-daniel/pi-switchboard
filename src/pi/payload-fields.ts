@@ -1,6 +1,7 @@
 /**
  * Translation of a request's OpenAI fields into each pi API's payload: passed through for
- * OpenAI-compatible APIs, translated for Anthropic and Google, narrowed for Codex.
+ * OpenAI-compatible chat APIs, reshaped for OpenAI's Responses API, translated for Anthropic and
+ * Google, narrowed for Codex.
  *
  * @remarks
  * `src/pi/complete.ts` applies these through pi's `onPayload` hook (`passthroughHook`).
@@ -13,14 +14,16 @@ import { isRecord } from '@proxy/utils/guards'
 
 /**
  * APIs that get every OpenAI passthrough field ({@link OPENAI_PASSTHROUGH_FIELDS}) verbatim, as
- * top-level payload properties.
+ * top-level payload properties: they speak chat completions.
  */
-const OPENAI_FULL_PASSTHROUGH_APIS = new Set([
-  'openai-completions',
-  'openai-responses',
-  'azure-openai-responses',
-  'mistral-conversations'
-])
+const OPENAI_FULL_PASSTHROUGH_APIS = new Set(['openai-completions', 'mistral-conversations'])
+
+/**
+ * APIs that speak OpenAI's Responses API: they get the passthrough fields it defines, in its
+ * shapes ({@link collectResponsesPayloadFields}). A chat-completions field it lacks (`stop`,
+ * `seed`, `frequency_penalty`, `presence_penalty`, `prediction`) is not sent (#365).
+ */
+const OPENAI_RESPONSES_APIS = new Set(['openai-responses', 'azure-openai-responses'])
 
 /**
  * APIs that get only `tool_choice` and `parallel_tool_calls`.
@@ -83,6 +86,89 @@ export function collectOpenAIPayloadFields(
   }
 
   return hasFields ? fields : undefined
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI Responses API payload translation
+// ---------------------------------------------------------------------------
+
+/** Request fields the Responses API takes under the same name and in the same shape. */
+const RESPONSES_SAME_FIELDS = [
+  'top_p',
+  'user',
+  'parallel_tool_calls',
+  'metadata'
+] as const satisfies readonly (keyof ChatCompletionRequest)[]
+
+/** A `tool_choice` in the Responses API's shape: a mode, or `{ type: "function", name }`. */
+type ResponsesToolChoice = 'none' | 'auto' | 'required' | { type: 'function'; name: string }
+
+/**
+ * Translates a chat `tool_choice` to the Responses API's (#365): a mode is the same, and a forced
+ * function names it at the top level, where chat completions nests it under `function`.
+ *
+ * @param toolChoice - the request's `tool_choice`
+ * @returns the Responses API's `tool_choice`
+ */
+function responsesToolChoice(
+  toolChoice: NonNullable<ChatCompletionRequest['tool_choice']>
+): ResponsesToolChoice {
+  return typeof toolChoice === 'string'
+    ? toolChoice
+    : { type: 'function', name: toolChoice.function.name }
+}
+
+/**
+ * Translates a chat `response_format` to the Responses API's `text.format` (#365): a JSON schema's
+ * fields sit at the top level there, where chat completions nests them under `json_schema`.
+ *
+ * @param format - the request's `response_format`
+ * @returns the `text.format` object; a `strict` of `null` is left out, as chat's default
+ */
+function responsesTextFormat(
+  format: NonNullable<ChatCompletionRequest['response_format']>
+): Record<string, unknown> {
+  if (format.type !== 'json_schema') return { type: format.type }
+  const { name, description, schema, strict } = format.json_schema
+  return {
+    type: 'json_schema',
+    name,
+    ...(description === undefined ? {} : { description }),
+    ...(schema === undefined ? {} : { schema }),
+    ...(strict === undefined || strict === null ? {} : { strict })
+  }
+}
+
+/**
+ * Collects the passthrough fields OpenAI's Responses API defines, in its shapes.
+ *
+ * @remarks
+ * `top_p`, `user`, `parallel_tool_calls` and `metadata` go as they are; `tool_choice` and
+ * `response_format` (as `text.format`) are translated. pi's Responses adapters send no `text`, so
+ * it is set whole. The rest of {@link OPENAI_PASSTHROUGH_FIELDS} has no equivalent there and is
+ * not sent: OpenAI refuses an unknown top-level field.
+ *
+ * Exported for unit tests.
+ *
+ * @param request - the validated chat request
+ * @returns the fields to set on the payload, or `undefined` when none is set
+ * @internal
+ */
+export function collectResponsesPayloadFields(
+  request: ChatCompletionRequest
+): Record<string, unknown> | undefined {
+  const fields: Record<string, unknown> = {}
+  for (const key of RESPONSES_SAME_FIELDS) {
+    const value = request[key]
+    if (value !== undefined) fields[key] = value
+  }
+  if (request.tool_choice !== undefined) {
+    fields['tool_choice'] = responsesToolChoice(request.tool_choice)
+  }
+  if (request.response_format !== undefined) {
+    fields['text'] = { format: responsesTextFormat(request.response_format) }
+  }
+  return Object.keys(fields).length > 0 ? fields : undefined
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +395,8 @@ function collectGoogleGenerationFields(request: ChatCompletionRequest): Record<s
  * @remarks
  * Only tool_choice and parallel_tool_calls are supported. pi sends tool_choice "auto" unless told
  * otherwise and hardcodes parallel_tool_calls: true; these overrides let clients control tool
- * behavior explicitly (`required`, a named tool, `parallel_tool_calls: false`).
+ * behavior explicitly (`required`, a named tool, `parallel_tool_calls: false`). A named tool is
+ * sent in the Responses API's shape, `{ type: "function", name }` (#365).
  *
  * Exported for unit tests.
  *
@@ -324,7 +411,7 @@ export function collectCodexPayloadFields(
   let hasFields = false
 
   if (request.tool_choice !== undefined) {
-    fields['tool_choice'] = request.tool_choice
+    fields['tool_choice'] = responsesToolChoice(request.tool_choice)
     hasFields = true
   }
   if (request.parallel_tool_calls !== undefined) {
@@ -344,7 +431,8 @@ export function collectCodexPayloadFields(
  *
  * @remarks
  * Dispatches on the API:
- * - OpenAI full passthrough: every standard field, same names
+ * - OpenAI-compatible chat completions: every standard field, same names
+ * - OpenAI Responses: the fields it defines, in its shapes
  * - Codex: tool_choice and parallel_tool_calls only
  * - Anthropic: translated field names and formats
  * - Google: none here; `config` is patched in onPayload by {@link patchGooglePayload}
@@ -363,6 +451,9 @@ export function collectPayloadFields(
 ): Record<string, unknown> | undefined {
   if (OPENAI_FULL_PASSTHROUGH_APIS.has(api)) {
     return collectOpenAIPayloadFields(request)
+  }
+  if (OPENAI_RESPONSES_APIS.has(api)) {
+    return collectResponsesPayloadFields(request)
   }
   if (CODEX_APIS.has(api)) {
     return collectCodexPayloadFields(request)
@@ -394,8 +485,9 @@ export function isGoogleApi(api: string): boolean {
  */
 export function passthroughStrategy(
   api: string
-): 'openai' | 'codex' | 'anthropic' | 'google' | 'none' {
+): 'openai' | 'responses' | 'codex' | 'anthropic' | 'google' | 'none' {
   if (OPENAI_FULL_PASSTHROUGH_APIS.has(api)) return 'openai'
+  if (OPENAI_RESPONSES_APIS.has(api)) return 'responses'
   if (CODEX_APIS.has(api)) return 'codex'
   if (ANTHROPIC_APIS.has(api)) return 'anthropic'
   if (GOOGLE_APIS.has(api)) return 'google'

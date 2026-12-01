@@ -88,13 +88,8 @@ describe('collectPayloadFields: tool_choice', () => {
     }
   })
 
-  test('allows full passthrough for OpenAI-compatible APIs', () => {
-    const compatibleApis = [
-      'openai-completions',
-      'openai-responses',
-      'azure-openai-responses',
-      'mistral-conversations'
-    ]
+  test('allows full passthrough for OpenAI-compatible chat APIs', () => {
+    const compatibleApis = ['openai-completions', 'mistral-conversations']
     for (const api of compatibleApis) {
       const fields = collectPayloadFields(
         minimalRequest({ tool_choice: 'auto', top_p: 0.9, seed: 42 }),
@@ -106,6 +101,48 @@ describe('collectPayloadFields: tool_choice', () => {
       expect(fields?.['seed']).toBe(42)
     }
   })
+
+  // Catches a forced tool sent to a Responses API in chat completions' shape: Codex refuses it
+  // ("Missing required parameter: 'tool_choice.name'") and the client gets a 502 (#365).
+  test.each(['openai-responses', 'azure-openai-responses', 'openai-codex-responses'])(
+    '%s gets a named tool_choice in the Responses shape',
+    (api) => {
+      const fields = collectPayloadFields(
+        minimalRequest({ tool_choice: { type: 'function', function: { name: 'set_thermostat' } } }),
+        api
+      )
+      expect(fields).toEqual({ tool_choice: { type: 'function', name: 'set_thermostat' } })
+    }
+  )
+
+  // Catches a json_schema format sent as chat's top-level `response_format`, a field the
+  // Responses API does not define, or its schema left nested under `json_schema` (#365).
+  test.each(['openai-responses', 'azure-openai-responses'])(
+    '%s gets a json_schema response_format as text.format',
+    (api) => {
+      const schema = { type: 'object', properties: { city: { type: 'string' } } }
+      const fields = collectPayloadFields(
+        minimalRequest({
+          response_format: {
+            type: 'json_schema',
+            json_schema: { name: 'place', description: 'A city', schema, strict: true }
+          }
+        }),
+        api
+      )
+      expect(fields).toEqual({
+        text: {
+          format: {
+            type: 'json_schema',
+            name: 'place',
+            description: 'A city',
+            schema,
+            strict: true
+          }
+        }
+      })
+    }
+  )
 
   test('codex-responses only passes tool_choice and parallel_tool_calls', () => {
     const fields = collectPayloadFields(
@@ -282,12 +319,23 @@ describe('collectPayloadFields: whole payload per API family', () => {
     metadata: { team: 'j5' }
   }
 
-  // Catches an extra field forwarded to a provider that rejects unknown fields (Anthropic, Codex),
-  // a field lost or renamed in translation, or Google and Bedrock getting flat fields at all.
+  /** What the Responses APIs take: their own fields, with tool_choice and the format reshaped. */
+  const RESPONSES_PAYLOAD = {
+    top_p: 0.9,
+    user: 'user-1',
+    parallel_tool_calls: false,
+    metadata: { team: 'j5' },
+    tool_choice: 'required',
+    text: { format: { type: 'json_object' } }
+  }
+
+  // Catches an extra field forwarded to a provider that rejects unknown fields (Anthropic, Codex,
+  // the Responses API), a field lost or renamed in translation, or Google and Bedrock getting flat
+  // fields at all.
   test.each([
     ['openai-completions', OPENAI_PAYLOAD],
-    ['openai-responses', OPENAI_PAYLOAD],
-    ['azure-openai-responses', OPENAI_PAYLOAD],
+    ['openai-responses', RESPONSES_PAYLOAD],
+    ['azure-openai-responses', RESPONSES_PAYLOAD],
     ['mistral-conversations', OPENAI_PAYLOAD],
     [
       'anthropic-messages',

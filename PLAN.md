@@ -386,11 +386,11 @@ A string alias, and a request that names a model, never fall back.
 
 | Answer | Class |
 |---|---|
-| 429 (`rate_limit` and `insufficient_quota` alike) | `rate_limit` |
+| 429 (`rate_limit` and `insufficient_quota` alike, an upstream 402 included, #356) | `rate_limit` |
 | 503 (and 529, mapped to 503) | `unavailable` |
 | 504 (and the idle timeout) | `timeout` |
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
-| 404 `model_not_found` (the login refuses the model, #156) | `refused` |
+| 404 `model_not_found` (the login refuses the model, #156, or the provider answers 404, #355) | `refused` |
 | any other 502 | `upstream_error` |
 | 400 | none: never falls back |
 
@@ -1280,11 +1280,12 @@ All OpenAI `tool_choice` values are supported: `"none"`, `"auto"`, `"required"`,
 named function choice `{ type: "function", function: { name: "..." } }`.
 
 Passthrough fields (including `tool_choice`) are injected verbatim via `onPayload` only for
-OpenAI-compatible APIs (`openai-completions`, `openai-responses`, `azure-openai-responses`,
-`mistral-conversations`). Anthropic, Google and Codex get the subset they support, translated to
-their own payload shapes (see "API-aware payload translation"); Bedrock and any other API get
-none. The fields are still accepted by the proxy schema; where they are not translated they have
-no effect.
+OpenAI-compatible chat APIs (`openai-completions`, `mistral-conversations`). The Responses APIs
+(`openai-responses`, `azure-openai-responses`), Anthropic, Google and Codex get the subset they
+support, translated to their own payload shapes (see "API-aware payload translation"); a named
+choice goes to a Responses API as `{ type: "function", name }` (#365). Bedrock and any other API
+get none. The fields are still accepted by the proxy schema; where they are not translated they
+have no effect.
 
 ### `strict` on function tools — strict where supported (#44)
 
@@ -1411,13 +1412,25 @@ Fields that have no equivalent in a target API are skipped: the request succeeds
 provider's default behavior applies. This is one of the two deliberate exceptions
 `CONSTITUTION.md` principle I lists (#81); the tables below are the record of what each API gets.
 
-#### OpenAI-compatible APIs
+#### OpenAI-compatible chat APIs
 
-`openai-completions`, `openai-responses`, `azure-openai-responses`, `mistral-conversations`
+`openai-completions`, `mistral-conversations`
 
 All passthrough fields injected directly as flat top-level properties (same names):
 `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`,
 `response_format`, `tool_choice`, `parallel_tool_calls`, `metadata`, `prediction`.
+
+#### OpenAI Responses API (`openai-responses`, `azure-openai-responses`)
+
+The Responses API defines a subset of the chat fields, some in other shapes, and refuses a
+top-level field it does not know (#365). pi's adapters set none of these, so the proxy sets them.
+
+| OpenAI field | Responses translation |
+|---|---|
+| `top_p`, `user`, `parallel_tool_calls`, `metadata` | Same name and shape |
+| `tool_choice` | A mode as is; a named function as `{ type: "function", name }` |
+| `response_format` | `text.format`: `{ type: "text" }`, `{ type: "json_object" }`, or a JSON schema with `name`, `description`, `schema` and `strict` at the top level (a `strict` of `null` left out) |
+| `stop`, `seed`, `frequency_penalty`, `presence_penalty`, `prediction` | Skipped (the Responses API has none) |
 
 #### Anthropic (`anthropic-messages`)
 
@@ -1478,7 +1491,7 @@ true`. The proxy overrides both when the client sends explicit values.
 
 | OpenAI field | Codex translation |
 |---|---|
-| `tool_choice` | Direct override of SDK default |
+| `tool_choice` | Direct override of SDK default; a named function as `{ type: "function", name }` (#365), the Responses API's shape |
 | `parallel_tool_calls` | Direct override of SDK default |
 | All other passthrough fields | Skipped (rejected by Codex API) |
 | `temperature` | Dropped; the first drop per model is logged at `info`, later ones at `debug` (#49). The Codex backend rejects it with `400 Unsupported parameter: temperature`, though pi 1.3.0 forwards it. A deliberate exception to "reject unsupported parameters clearly", listed in `CONSTITUTION.md` principle I (#80): a `422` would break clients that always send a temperature, on every Codex model |
@@ -1699,13 +1712,15 @@ Use an OpenAI-style shape:
   client sent in `X-Switchboard-Upstream-Api-Key` (`authentication_error`,
   `upstream_api_key_invalid`, #128)
 - `404` model not found (`model_not_found`): no exposed model has the ID, or the provider refused
-  the model for the login the proxy uses (#156); an unsupported endpoint, or any other route
-  (`Invalid URL (<METHOD> <path>)`)
+  the model for the login the proxy uses (#156), or answered `404` (#355); an unsupported
+  endpoint, or any other route (`Invalid URL (<METHOD> <path>)`)
 - `413` request body larger than `maxBodySize` (POST, PUT and PATCH): a declared `Content-Length`
   over it is refused before reading, and a chunked body is counted as it arrives and refused once
   it passes, without reading the rest (#187)
 - `422` unknown or rejected parameter, unsupported tool schema (`unsupported_parameter`)
 - `429` upstream rate limit (`rate_limit`) or a plan's usage limit (`insufficient_quota`, #199).
+  An upstream `402` (credit exhausted, billing lapsed; #356) is a usage limit too: the account
+  cannot pay, and retrying won't help.
   A usage limit is one by its wording (Codex's "usage limit", `usage_limit_reached`) or by a wait
   of at least 5 minutes (`USAGE_LIMIT_MIN_WAIT_MS`); it is answered with OpenAI's
   `insufficient_quota` type and code and `x-should-retry: false`, which the OpenAI SDKs obey and

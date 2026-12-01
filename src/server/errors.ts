@@ -12,13 +12,14 @@
  * - 401: proxy auth failure, the provider refused the client's own key
  *   (`X-Switchboard-Upstream-Api-Key`, `upstream_api_key_invalid`)
  * - 403: the host/origin guard refused the request (`invalid_host`, `invalid_origin`; #188)
- * - 404: model not found, a model the provider refuses for the proxy's login (#156), login not
- *   found (#182), unsupported endpoint, the Responses API or docs page turned off, any other
- *   route (`Invalid URL (<method> <path>)`)
+ * - 404: model not found, a model the provider refuses for the proxy's login (#156) or answers
+ *   404 for (#355), login not found (#182), unsupported endpoint, the Responses API or docs page
+ *   turned off, any other route (`Invalid URL (<method> <path>)`)
  * - 413: request body over the size limit
  * - 422: unsupported or unknown request field, unsupported tool
  * - 429: upstream rate limit (`rate_limit`, with `retry-after` when the provider said when), or a
- *   plan's usage limit (OpenAI's `insufficient_quota`, with `x-should-retry: false`; #199)
+ *   plan's usage limit or an upstream 402, payment required (OpenAI's `insufficient_quota`, with
+ *   `x-should-retry: false`; #199, #356)
  * - 500: anything thrown inside the proxy, an invalid model exposure config included
  *   (`internalError`, answered by `app.onError`)
  * - 502: upstream refused pi's stored credential (401, 403), pi has no credential for the model's
@@ -40,6 +41,7 @@ import {
   HTTP_NOT_FOUND,
   HTTP_OVERLOADED,
   HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_PAYMENT_REQUIRED,
   HTTP_REQUEST_TIMEOUT,
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_TOO_MANY_REQUESTS,
@@ -332,7 +334,8 @@ const REJECTED_AS_INVALID: MappedUpstreamError = {
 
 /**
  * The provider refused the model for the login the proxy uses (#156): Codex lists models a
- * ChatGPT plan cannot run, and pi exposes them. OpenAI answers a model the account cannot use with
+ * ChatGPT plan cannot run, and pi exposes them; any provider's 404 reads the same (#355), such as
+ * an OpenAI key without access to the model. OpenAI answers a model the account cannot use with
  * `404 model_not_found`, and agent clients pick another model on it; a 502 would read as an outage
  * and be retried. Fixed text: the request has one model, so `param` names it.
  */
@@ -356,11 +359,17 @@ const GoogleErrorBodySchema = z.object({
   error: z.object({ code: z.number().min(FIRST_ERROR_STATUS).lt(PAST_LAST_ERROR_STATUS) })
 })
 
-/** Upstream HTTP statuses with their own answer; any other 4xx or 5xx is PROVIDER_FAILED. */
+/**
+ * Upstream HTTP statuses with their own answer; any other 4xx or 5xx is PROVIDER_FAILED. A 402
+ * (credit exhausted, billing lapsed) is the account unable to pay, as a plan's usage limit is
+ * (#356): retrying won't help, and routing cools the login as for a rate limit.
+ */
 const BY_STATUS: ReadonlyMap<number, MappedUpstreamError> = new Map([
   [HTTP_BAD_REQUEST, REJECTED_AS_INVALID],
   [HTTP_UNAUTHORIZED, AUTH_FAILED],
+  [HTTP_PAYMENT_REQUIRED, USAGE_LIMITED],
   [HTTP_FORBIDDEN, AUTH_FAILED],
+  [HTTP_NOT_FOUND, MODEL_UNAVAILABLE],
   [HTTP_REQUEST_TIMEOUT, TIMED_OUT],
   [HTTP_UNPROCESSABLE_ENTITY, REJECTED_AS_INVALID],
   [HTTP_TOO_MANY_REQUESTS, RATE_LIMITED],

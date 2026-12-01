@@ -22,7 +22,9 @@ import { testApp } from '../helpers'
 const HTTP_OK = 200
 const HTTP_BAD_REQUEST = 400
 const HTTP_UNAUTHORIZED = 401
+const HTTP_PAYMENT_REQUIRED = 402
 const HTTP_FORBIDDEN = 403
+const HTTP_NOT_FOUND = 404
 const HTTP_TOO_MANY_REQUESTS = 429
 const HTTP_INTERNAL_SERVER_ERROR = 500
 const HTTP_BAD_GATEWAY = 502
@@ -38,28 +40,24 @@ const PROVIDER_NAMES: Readonly<Record<Api, string>> = {
   'anthropic-messages': 'anthropic-mock'
 }
 
-const AUTH_FAILED = {
-  status: HTTP_BAD_GATEWAY,
-  body: {
-    error: {
-      message: 'Upstream authentication failed',
-      type: 'server_error',
-      param: null,
-      code: 'upstream_auth_error'
-    }
-  }
+/**
+ * Builds the answer for an upstream failure the proxy reports as its own server error.
+ *
+ * @param status - the status the client gets
+ * @param message - the fixed message
+ * @param code - the error code
+ * @returns the status and OpenAI error body, `type: 'server_error'` and `param: null`
+ */
+function serverError(status: number, message: string, code: string): StatusCase['expected'] {
+  return { status, body: { error: { message, type: 'server_error', param: null, code } } }
 }
-const PROVIDER_FAILED = {
-  status: HTTP_BAD_GATEWAY,
-  body: {
-    error: {
-      message: 'Upstream provider error',
-      type: 'server_error',
-      param: null,
-      code: 'upstream_error'
-    }
-  }
-}
+
+const AUTH_FAILED = serverError(
+  HTTP_BAD_GATEWAY,
+  'Upstream authentication failed',
+  'upstream_auth_error'
+)
+const PROVIDER_FAILED = serverError(HTTP_BAD_GATEWAY, 'Upstream provider error', 'upstream_error')
 
 /** An upstream error status, what each provider sends with it, and what the client should get. */
 interface StatusCase {
@@ -70,14 +68,20 @@ interface StatusCase {
   readonly expected: { readonly status: number; readonly body: unknown }
 }
 
-const RATE_LIMITED = {
+const RATE_LIMITED = serverError(
+  HTTP_TOO_MANY_REQUESTS,
+  'Upstream rate limit exceeded',
+  'rate_limit'
+)
+const USAGE_LIMITED = {
   status: HTTP_TOO_MANY_REQUESTS,
   body: {
     error: {
-      message: 'Upstream rate limit exceeded',
-      type: 'server_error',
+      message:
+        "The provider's usage limit for this login is reached; retrying before it resets won't help",
+      type: 'insufficient_quota',
       param: null,
-      code: 'rate_limit'
+      code: 'insufficient_quota'
     }
   }
 }
@@ -163,6 +167,40 @@ const STATUS_CASES: readonly StatusCase[] = [
       }
     },
     expected: RATE_LIMITED
+  },
+  // An account that cannot pay is a usage limit, not an outage (#356): a 502 would be retried.
+  {
+    label: 'payment required',
+    status: HTTP_PAYMENT_REQUIRED,
+    bodies: {
+      'openai-completions': { error: { message: 'Credit balance too low', code: 'billing' } },
+      'anthropic-messages': {
+        type: 'error',
+        error: { type: 'billing_error', message: 'Low credit' }
+      }
+    },
+    expected: USAGE_LIMITED
+  },
+  // A model the login can't use is OpenAI's 404 model_not_found, not an outage (#355).
+  {
+    label: 'model not found',
+    status: HTTP_NOT_FOUND,
+    bodies: {
+      'openai-completions': { error: { message: 'No such model', code: 'model_not_found' } },
+      'anthropic-messages': { type: 'error', error: { type: 'not_found_error', message: 'model' } }
+    },
+    expected: {
+      status: HTTP_NOT_FOUND,
+      body: {
+        error: {
+          message:
+            'The model is not available with the provider login the proxy uses. Choose another model.',
+          type: 'invalid_request_error',
+          param: 'model',
+          code: 'model_not_found'
+        }
+      }
+    }
   },
   // A 401 whose text mentions a rate limit is still an auth failure (#42).
   {

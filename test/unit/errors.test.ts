@@ -81,7 +81,7 @@ describe('mapUpstreamError', () => {
     ],
     [
       'anything else',
-      `404 {"error":"no route for ${SECRET}"}`,
+      `500 {"error":"internal failure for ${SECRET}"}`,
       502,
       upstreamBody('Upstream provider error', 'upstream_error')
     ]
