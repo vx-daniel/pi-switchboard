@@ -101,3 +101,21 @@ export function answeredEffort(
     candidateEffort(request, candidate, defaultEffort)
   )
 }
+
+/**
+ * The effort the first candidate runs at, as a field of the chat route's "resolved" log line
+ * (#397), so a defaulted effort shows beside the request's and the alias target's.
+ *
+ * @param request - the client's request
+ * @param candidate - the model the request goes to first
+ * @param defaultEffort - the proxy's `defaultReasoningEffort`
+ * @returns `{ decidedEffort }`, or an empty object when no effort applies to the model
+ */
+export function decidedEffortField(
+  request: ChatCompletionRequest,
+  candidate: ExposedModel,
+  defaultEffort: ReasoningEffort
+): { decidedEffort?: ReasoningEffort } {
+  const effort = candidateEffort(request, candidate, defaultEffort)
+  return effort === undefined ? {} : { decidedEffort: effort }
+}

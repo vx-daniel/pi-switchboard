@@ -1,18 +1,22 @@
 <!--
 Sync Impact Report
-Version change: 3.13.0 → 3.13.1 (PATCH)
+Version change: 3.13.0 → 3.14.0 (MINOR)
 Rationale: #397. pi 1.5 sends Claude 5.x models a fixed top-level effort of `low` and the asked
 effort only as a trailing marker, which the model follows as `low`. The proxy now decides every
 request's effort itself: an alias target's, else the request's, else the new setting
 `defaultReasoningEffort` (default `medium`, OpenAI's own default) on a model that reasons. Filling
-an absent field with a configured, reported default is not a drop, so no principle changes; the
-amendment says so, and keeps the Claude temperature exception true now that the proxy gives pi
-those models without mid-conversation effort.
-PATCH: clarification in principle I; no principle added or removed.
+an absent field with a configured, reported default is not a drop; the amendment says so. On
+Claude's Messages API the decided effort is the top-level effort the provider receives; pi's
+fixed `reasoning.effort: medium` on OpenAI Responses models that take mid-conversation effort is
+named and left as pi sends it. The Claude temperature exception stays true now that the proxy
+gives pi those Claude models without mid-conversation effort.
+MINOR: a new normative rule in principle I (every request's effort is decided by the proxy, and
+defaults are not drops); no principle added or removed.
 Modified sections:
-- I. OpenAI Compatibility: defaults are not drops (`reasoning_effort`); the Claude temperature
-  exception names the proxy's copy of the model
+- I. OpenAI Compatibility: defaults are not drops (`reasoning_effort`); the decided effort's
+  reach per API; the Claude temperature exception names the proxy's copy of the model
 Templates requiring updates:
+- ✅ AGENTS.md: "Core constraints" ("Not a drop")
 - ✅ PLAN.md: "Supported fields", `reasoning_effort`
 - ✅ docs/configuration.md, docs/api.md, docs/migration.md
 Follow-up TODOs: none.
@@ -116,7 +120,7 @@ A route can start as experimental, opt-in and outside the stable surface, and be
 
 Honored values are not drops: a request field MAY be accepted at the one value that asks for what the proxy does anyway, where that value is also OpenAI's default or OpenAI's way of saying "don't", and is then answered as asked. Every other value of the field MUST be refused with a named `422` (`param` the field) that says which value is accepted. A field accepted this way is listed in `PLAN.md` ("Supported fields") with the value and why the proxy already honors it, and an accepted value is never blamed for another field's error. Today: `store: false` or `null` (the proxy stores no completion, #197) and `n: 1` or `null` (the proxy returns one choice, #197). Unlike the exceptions below, this needs no amendment per field; a value the proxy would have to pretend to honor is not one.
 
-Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default) and is the effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request.
+Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default), and is the effort the proxy gives pi. On Claude (`anthropic-messages`) it is also the top-level effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request. On other APIs pi's adapter translates it for the provider, and may not send it at the top level: for OpenAI Responses models that take mid-conversation effort, pi fixes `reasoning.effort` at `medium` and sends the decided effort in `configuration_update` items, which the proxy leaves as pi sends them.
 
 Exceptions: a request field MAY be dropped instead of rejected only where it is listed here, with its reason, and documented where operators read the contract. Any other silent drop is a violation, and a new one needs an amendment.
 - `temperature` where it cannot reach the provider, both logged (the first per model at `info`, later ones at `debug`):
