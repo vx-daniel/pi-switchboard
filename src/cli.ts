@@ -14,8 +14,8 @@ import { adminUiMayStart, openAdminServer } from '@proxy/admin/listen'
 import { configFileAuthTokenInvalid, getConfigPath, loadConfigFromFile } from '@proxy/config/schema'
 import { settingOverrides } from '@proxy/config/settings'
 import { LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
-import { initRegistry, settleCredentialWrites } from '@proxy/pi/registry'
-import { createShutdown, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
+import { initRegistry } from '@proxy/pi/registry'
+import { createShutdown, PROCESS_EXIT, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   invalidFlag,
@@ -137,12 +137,11 @@ const main = defineCommand({
 
     // --- Graceful shutdown ---
     const handleShutdown = createShutdown({
+      ...PROCESS_EXIT,
       close: () => {
         listening.close()
         admin?.close()
       },
-      settle: settleCredentialWrites,
-      exit: (code) => process.exit(code),
       timeoutMs: SHUTDOWN_TIMEOUT_MS
     })
     process.on('SIGTERM', () => handleShutdown('SIGTERM'))

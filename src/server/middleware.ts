@@ -10,6 +10,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { withContext } from '@logtape/logtape'
 import type { ServerConfig } from '@proxy/config/env'
 import { proxyLogger } from '@proxy/logging'
+import { stoppingSignal } from '@proxy/pi/registry'
 import { recordRejectedRequest } from '@proxy/server/active-requests'
 import { authenticationError, invalidRequest } from '@proxy/server/errors'
 import {
@@ -242,12 +243,14 @@ export function proxyAuthMiddleware(proxyAuth: ProxyAuthSwitch): MiddlewareHandl
 }
 
 /**
- * Creates the middleware that turns a client disconnect into an abort.
+ * Creates the middleware that turns a client disconnect, or the proxy stopping, into an abort.
  *
  * @remarks
- * Sets `abortController`, which aborts (and logs the disconnect) when the request's own signal
- * does. The chat route passes its signal to pi, so the upstream call is cancelled, and reads it to
- * tell a client that left from an upstream failure.
+ * Sets `abortController`, which aborts (and logs why) when the request's own signal does, or when
+ * the proxy stops (`stoppingSignal`, #405) while the route still runs: a request that ends then
+ * tries no further model, so it starts no token refresh the exit would cut off. The chat route
+ * passes its signal to pi, so the upstream call is cancelled, and reads it to tell a client that
+ * left from an upstream failure.
  *
  * @returns the middleware
  */
@@ -256,10 +259,14 @@ export function disconnectMiddleware(): MiddlewareHandler<ProxyEnv> {
     const controller = new AbortController()
     context.set('abortController', controller)
 
-    const reqSignal = context.req.raw.signal
-    const onAbort = (): void => {
+    /**
+     * Aborts the request, logging why.
+     *
+     * @param message - the log line: the client left, or the proxy is stopping
+     */
+    const abortWith = (message: string): void => {
       // An abort listener runs outside the request's async context, so the IDs are passed here.
-      httpLogger.info('Client disconnected from {method} {path} ({requestId})', {
+      httpLogger.info(message, {
         method: context.req.method,
         path: context.req.path,
         requestId: context.get('requestId'),
@@ -267,13 +274,25 @@ export function disconnectMiddleware(): MiddlewareHandler<ProxyEnv> {
       })
       controller.abort()
     }
+    const onAbort = (): void => abortWith('Client disconnected from {method} {path} ({requestId})')
+    const onStop = (): void => abortWith('Proxy stopping: ending {method} {path} ({requestId})')
+    const reqSignal = context.req.raw.signal
     if (reqSignal.aborted) {
       onAbort()
     } else {
       reqSignal.addEventListener('abort', onAbort, { once: true })
     }
+    if (stoppingSignal.aborted) {
+      onStop()
+    } else {
+      stoppingSignal.addEventListener('abort', onStop, { once: true })
+    }
 
-    await next()
+    try {
+      await next()
+    } finally {
+      stoppingSignal.removeEventListener('abort', onStop)
+    }
   }
 }
 

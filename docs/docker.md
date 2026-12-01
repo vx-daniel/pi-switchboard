@@ -59,7 +59,7 @@ docker run -d --name pi-switchboard --init --stop-timeout 30 \
   "$image"
 ```
 
-`--stop-timeout 30` (Compose: `stop_grace_period: 30s`) gives the proxy time to stop: up to 10 s for requests in flight, then a token refresh that pi has started (up to 15 s) is saved before it exits. With Docker's default of 10 s, a stop during a refresh can kill it after the provider spent the old refresh token and before the new one was saved, and the login then needs signing in again.
+`--stop-timeout 30` (Compose: `stop_grace_period: 30s`) gives the proxy time to stop. Requests in flight get up to 10 s. Then the proxy ends any still running, cancels any credential lookup that hasn't started a token refresh (one waiting on `auth.json`'s lock included, such as behind a `pi` login on the same volume), and saves a refresh pi has already started (up to 15 s) before it exits. With Docker's default of 10 s, a stop during a refresh can kill it after the provider spent the old refresh token and before the new one was saved, and the login then needs signing in again. A second `SIGTERM` or `SIGINT` exits at once, even with a refresh in flight.
 
 `docker run --rm "$image" --version` prints the version and needs no token, and so does `--help`.
 

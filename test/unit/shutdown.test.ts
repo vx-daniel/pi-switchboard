@@ -44,6 +44,7 @@ describe('createShutdown', () => {
     const exit = vi.fn<(code: number) => void>()
     const shutdown = createShutdown({
       close: () => {},
+      stop: () => {},
       settle: write.settle,
       exit,
       timeoutMs: TIMEOUT_MS
@@ -58,16 +59,44 @@ describe('createShutdown', () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(1)
   })
 
-  // Catches a second signal (Ctrl-C pressed twice, SIGTERM then SIGINT) closing the listeners again
-  // or starting a second exit timer.
-  test('acts on the first signal only', async () => {
-    const close = vi.fn<() => void>()
-    const exit = vi.fn<(code: number) => void>()
-    const shutdown = createShutdown({ close, settle: async () => {}, exit, timeoutMs: TIMEOUT_MS })
+  // Catches requests in flight still running while the exit waits: one of them can fall back to
+  // another login and start a refresh the exit then cuts off (#406 review). They must be stopped
+  // before the wait begins, and not before the timeout, which is theirs to finish in.
+  test('stops new credential use at the timeout, before waiting for writes', async () => {
+    const order: string[] = []
+    const shutdown = createShutdown({
+      close: () => order.push('close'),
+      stop: () => order.push('stop'),
+      settle: async () => {
+        order.push('settle')
+      },
+      exit: () => order.push('exit'),
+      timeoutMs: TIMEOUT_MS
+    })
 
     shutdown('SIGTERM')
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1)
+    expect(order).toEqual(['close'])
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(order).toEqual(['close', 'stop', 'settle', 'exit'])
+  })
+
+  // Catches a second signal (Ctrl-C pressed twice) closing the listeners again, or waiting on: the
+  // operator asked to exit now and takes the risk.
+  test('exits at once on a second signal, even with a write in flight', () => {
+    const close = vi.fn<() => void>()
+    const exit = vi.fn<(code: number) => void>()
+    const shutdown = createShutdown({
+      close,
+      stop: () => {},
+      settle: pendingWrite().settle,
+      exit,
+      timeoutMs: TIMEOUT_MS
+    })
+
     shutdown('SIGINT')
-    await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
+    shutdown('SIGINT')
 
     expect({ closes: close.mock.calls.length, exits: exit.mock.calls }).toEqual({
       closes: 1,
@@ -82,7 +111,7 @@ describe('exitAfterCredentialWrites', () => {
     const write = pendingWrite()
     const exit = vi.fn<(code: number) => void>()
 
-    const exiting = exitAfterCredentialWrites(0, { settle: write.settle, exit })
+    const exiting = exitAfterCredentialWrites(0, { stop: () => {}, settle: write.settle, exit })
     await vi.advanceTimersByTimeAsync(PI_REFRESH_TIMEOUT_MS)
     expect(exit).not.toHaveBeenCalled()
 
