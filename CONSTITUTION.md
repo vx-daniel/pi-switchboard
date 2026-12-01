@@ -13,14 +13,8 @@ The amendment keeps pi in charge of every provider credential: pi runs every log
 token refresh and decides when to refresh. What it allows is narrower: the proxy may hand pi a
 credential store (pi's own `CredentialStore` interface, `ModelRuntime.create({ credentials })`)
 that keeps pi's credentials in a backend the operator configures, off by default. Principle III
-bounds it: one refresh token, one spender, across instances and the operator's own `pi` (leased
-reads, version-conditional writes, no refresh started under a lease shorter than pi's refresh
-bound, an agent directory of the proxy's own with its own logins, never pi's default, and
-seeding that moves a credential rather than copying it); no refresh while the store is
-unreachable; an outbound connection only, encrypted in transit and at rest under a key whose
-policy the operator sets, readable by the instances' own identity alone; the store's own access
-credential from the environment or platform; no route or view that exposes a secret, and lease
-holders shown by opaque ID or label; logins still only in a local terminal.
+bounds it: one refresh token, one spender, across every instance and the operator's own `pi`;
+logins through the proxy's own pi runtime; see III for the rules.
 Considered instead: one `auth.json` on a shared filesystem, which needs no amendment because pi's
 own lock would coordinate. It was rejected because pi's lock (`proper-lockfile`) relies on
 mkdir and mtime semantics that network filesystems don't reliably give, and because the instances
@@ -42,6 +36,11 @@ Templates requiring updates:
   setup and the IAM policy it needs, in #401's implementation
 Follow-up TODOs:
 - #401 implements the store; until it lands nothing changes, and `auth.json` is the only store.
+- #401 depends on #408 (the proxy's own agent directory by default), or on the image and every
+  install setting the proxy's directory explicitly: with the store on, a proxy refuses to start
+  from a directory it did not get for itself, which today includes the Docker image's default.
+- docs/docker.md signs in with a separate `pi` process on the proxy's volume; with the store on,
+  the login goes through the proxy's console instead, and #401's docs say so.
 
 3.14.0 (2026-11-30): #397. The proxy decides every request's effort (an alias target's, else the
 request's, else the new `defaultReasoningEffort`, default `medium`) and, on Claude's Messages API,
@@ -188,11 +187,12 @@ The admin listener (#367) is such a feature: off by default, and bound to localh
 
 A shared credential store (#401) is also such a feature, and the one way a provider credential may leave the machine. It MUST be off by default; with it off, pi's `auth.json` is the only store and nothing about credentials changes. With it on:
 - The proxy gives pi a store through pi's credential-store interface and does nothing else with provider credentials: pi decides when to refresh and runs the refresh. A refresh token MUST be spent at most once across every instance and every other process. The store's write holds an exclusive lease, reads the credential's latest version inside it, and writes only if the stored version is still the one it read; a write that finds a newer version is dropped. A refresh MUST NOT start under a lease with less time left than pi's bound on a refresh (15 s in pi 1.5) plus a margin, so a lease can lapse mid-refresh only through a stall or clock skew, and then the conditional write still decides; a lapsed holder's write is conditional like any other, never discarded unread, since pi has already spent the old token. Reads MUST return the latest version, or a copy checked against it.
-- One login, one spender: once a login is in the store, no copy of its refresh token may stay anywhere another process could refresh it. A proxy with the store on MUST run from an agent directory of its own, which no other pi process uses, and MUST refuse to start from pi's default agent directory; its logins are its own (its own sign-in, never a copy of another `auth.json`), so the operator's `pi` keeps its logins and its settings. Seeding moves a credential from that directory's `auth.json` into the store, removing it there; it never copies it, so turning the store off later cannot bring back a spent token. A store MUST NOT be seeded from a copy older than what it holds, and an instance that turns sync on starts from the store, never uploading a stale copy of its own.
+- One login, one spender: once a login is in the store, no copy of its refresh token may stay anywhere another process could refresh it. A proxy with the store on MUST run from an agent directory set for it alone (its own default, #408, or one configured for it explicitly), never one it inherits from pi's defaults or pi's environment, and MUST refuse to start otherwise; no other pi process may use that directory. Its logins are its own sign-ins, never a copy of another `auth.json`, so the operator's `pi` keeps its logins and settings.
+- With the store on, a login (a first sign-in, or a new one for a login whose token died) runs through the proxy's own pi runtime in a local terminal, never a separate `pi` process, so pi writes it through the store: under the lease, as a new version that replaces whatever the store held. Seeding is only the one-time move when an instance turns the store on: each login in its own `auth.json` that the store does not hold yet moves into the store; one the store already holds stays the store's version. Either way the file's copy is removed, never kept or uploaded over the store's. Turning the store off leaves the instance signed out until it signs in again, so a spent token cannot come back.
 - An instance that cannot reach the store serves from the last version it read until those tokens expire, reports the store as unreachable, and does not refresh until it reaches the store again.
 - The connection MUST be outbound only, to a backend the operator configures, encrypted in transit, and at rest under a key whose access policy the operator sets; only the proxy instances' own identity may read or write the store. The store's access credential (a platform role, or a secret) comes from the environment or the platform, never from pi's credential store, and is never logged.
 - No proxy route, admin route or console view may expose a provider credential's secret fields. They may show where a login is stored, its version, and which instance holds its lease, by an opaque instance ID or an operator-set label, never a host name or address.
-- The rule above stands: a login, or any action that adds, replaces or removes a credential, still runs only in a local terminal, through pi; the store receives what pi writes.
+- The rule above stands: a login, or any action that adds, replaces or removes a credential, still runs only in a local terminal, through pi; the store receives what the proxy's pi writes.
 
 Secrets MUST never be echoed in errors or logs. Logs MUST NOT contain message content, tool arguments, image data, or credentials; credential-named properties are redacted as a backstop, not as the primary control. Warnings about configuration name fields, never values.
 
