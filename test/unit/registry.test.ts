@@ -65,8 +65,7 @@ describe('getRequestAuth', () => {
   // authenticate must be refused with a reason before a response starts, not fail mid-stream.
   test('refuses a model whose provider has no credentials, and says why', async () => {
     const result = await getRequestAuth(MODEL_WITHOUT_CREDENTIALS)
-    expect(result.ok).toBe(false)
-    assert(!result.ok)
+    assert(!result.ok && 'error' in result, 'expected a refusal with a reason')
     expect(result.error).toContain('provider-with-no-credentials')
   })
 })

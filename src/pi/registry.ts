@@ -35,7 +35,11 @@ let loginListingFailure: string | undefined
  * Outcome of resolving request auth for a model: usable, or why not. `error` is already
  * summarized (`summarizeAuthError`), so a route may put it in a response.
  */
-export type RequestAuthResult = { ok: true } | { ok: false; error: string }
+export type RequestAuthResult =
+  | { ok: true }
+  | { ok: false; error: string }
+  /** The check was cancelled because the proxy is stopping (#405): no verdict on the credential. */
+  | { ok: false; stopping: true }
 
 /** pi appends the file's path to every models.json error after this separator. */
 const MODELS_JSON_FILE_SEPARATOR = '\n\nFile: '
@@ -370,7 +374,7 @@ export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResu
     return { ok: true }
   } catch (error) {
     // Cancelled by the stop (#405), not a credential that failed: nothing to report.
-    if (stoppingSignal.aborted) return { ok: false, error: 'the proxy is stopping' }
+    if (stoppingSignal.aborted) return { ok: false, stopping: true }
     return {
       ok: false,
       error: reportAuthFailure({ action: 'resolution', provider, modelId }, error)

@@ -287,6 +287,14 @@ export const CREDENTIALS_MISSING: MappedUpstreamError = {
     'upstream_credentials_missing'
   )
 }
+/**
+ * The proxy is stopping (#405): a credential check it cancelled so that no token refresh starts
+ * while it waits to exit. Says nothing about the credential, so nothing is recorded against it.
+ */
+export const PROXY_STOPPING: MappedUpstreamError = {
+  status: HTTP_SERVICE_UNAVAILABLE,
+  body: upstreamError('The proxy is stopping. Retry once it is back.', 'proxy_stopping')
+}
 /** Upstream unavailable: 503 `provider_unavailable`. */
 const UNAVAILABLE: MappedUpstreamError = {
   status: HTTP_SERVICE_UNAVAILABLE,

@@ -1740,7 +1740,10 @@ Use an OpenAI-style shape:
   (`upstream_credentials_missing`, #128), or any other upstream failure (`upstream_error`), such as
   an upstream 404 or 500
 - `503` provider unavailable (`provider_unavailable`, upstream 503) or overloaded
-  (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity)
+  (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity);
+  or `proxy_stopping` (#405): the proxy is stopping and cancelled the request's credential check,
+  so that no token refresh starts while it waits to exit. Nothing is recorded against the login:
+  no failure, cooldown or fallback.
 - `504` upstream timeout (`timeout`): an upstream 408 or 504, or the provider sent nothing for
   `upstreamTimeoutMs` (an idle timeout that restarts on every upstream event, raw provider events included (#50), not a cap on the call;
   `src/pi/upstream-idle.ts`)

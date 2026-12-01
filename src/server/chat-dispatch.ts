@@ -51,7 +51,8 @@ import {
   type MappedUpstreamError,
   mapFailedCall,
   mapUpstreamError,
-  type OpenAIError
+  type OpenAIError,
+  PROXY_STOPPING
 } from '@proxy/server/errors'
 import {
   HTTP_BAD_GATEWAY,
@@ -194,11 +195,14 @@ function reportThrownFailure(err: unknown): MappedUpstreamError {
  * With no per-request key, the model's provider must have a credential pi can resolve; otherwise
  * the request is refused early, with 502 `upstream_credentials_missing` (#128): the fix is a pi
  * login on the proxy's host, which the client cannot do. pi's reason is logged, never answered: it
- * can quote a key command or an install path.
+ * can quote a key command or an install path. A check the proxy's stop cancelled (#405) is
+ * {@link PROXY_STOPPING}, with nothing logged or recorded against the credential; callers end the
+ * request on it rather than treat it as a failed attempt.
  *
  * @param model - the pi model
  * @param upstreamApiKey - the `X-Switchboard-Upstream-Api-Key` value, or `undefined` when not sent
- * @returns the 502 answer when no upstream auth is available, else `undefined`
+ * @returns the 502 answer when no upstream auth is available, {@link PROXY_STOPPING} when the
+ *   proxy is stopping, else `undefined`
  */
 async function checkCredential(
   model: ExposedModel['model'],
@@ -215,6 +219,7 @@ async function checkCredential(
     chatLogger.debug('Resolved upstream auth for {provider} from pi', { provider: model.provider })
     return undefined
   }
+  if ('stopping' in requestAuth) return PROXY_STOPPING
   chatLogger.warn('Rejected chat request: no upstream auth for {provider}: {reason}', {
     provider: model.provider,
     model: canonicalModelId(model),
@@ -302,6 +307,8 @@ export async function findCredentialedStart(
     if (refused === undefined) {
       return { kind: 'ready', candidates: route.candidates.slice(position), attempts }
     }
+    // Stopping is no verdict on this login: no failure, cooldown or fallback is recorded.
+    if (refused === PROXY_STOPPING) return { kind: 'refused', answer: refused }
     // A refused credential is an attempt that failed `auth`, as `x_pi.attempts` lists it. Only the
     // proxy's own login is checked (a request's own upstream key always passes), so it cools.
     const key = routeKey(alias, candidate, project)
@@ -577,6 +584,14 @@ async function runAttempt(
   const refused = step.checkFirst
     ? await checkCredential(candidate.model, job.options.upstreamApiKey)
     : undefined
+  if (refused === PROXY_STOPPING) {
+    // The proxy is stopping: the request ends here, with no failure recorded and no next target.
+    const outcome: AttemptOutcome = {
+      kind: 'final',
+      response: honoContext.json(refused.body, refused.status)
+    }
+    return { outcome, captured: undefined }
+  }
   if (refused !== undefined) {
     // checkCredential already logged why.
     const outcome: AttemptOutcome = { kind: 'failed', answer: refused, report: () => undefined }
