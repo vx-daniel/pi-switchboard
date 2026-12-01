@@ -29,6 +29,36 @@ const recording = loadRecording('anthropic-messages', 'second-login')
 const BASE_TOKEN = 'sk-ant-oat01-notarealsecret-base-login'
 /** The second login's fake OAuth access token. */
 const SECOND_TOKEN = 'sk-ant-oat01-notarealsecret-second-login'
+/**
+ * The betas pi's Anthropic adapter adds only for mid-conversation effort markers and their block
+ * binding (#397). The proxy sends no markers, so the request no longer needs them; the recording
+ * predates that and carries them.
+ */
+const EFFORT_MARKER_BETAS = [
+  'mid-conversation-output-config-2026-07-01',
+  'thinking-binding-controls-2026-08-01'
+]
+
+/**
+ * The value a recorded header must have on the request the proxy sends now.
+ *
+ * @remarks
+ * pi stamps its own Claude Code version, and pi 1.5.2 moved it past the recording's (#362): the
+ * `user-agent` must be there in Claude Code's form; its version is pi's to choose. The
+ * `anthropic-beta` header loses the effort-marker betas (#397).
+ *
+ * @param header - the header's name, lower case
+ * @param recordedValue - its value in the recording
+ * @returns the expected value, or a matcher for it
+ */
+function expectedHeader(header: string, recordedValue: string): unknown {
+  if (header === 'user-agent') return CLAUDE_CODE_USER_AGENT
+  if (header !== 'anthropic-beta') return recordedValue
+  return recordedValue
+    .split(',')
+    .filter((beta) => !EFFORT_MARKER_BETAS.includes(beta))
+    .join(',')
+}
 /** How long the fake logins stay valid: past any test, so pi never refreshes them. */
 const LOGIN_LIFETIME_MS = 3_600_000
 /** Claude Code's `user-agent`, which Anthropic expects with an OAuth token: `claude-cli/2.1.322`. */
@@ -96,9 +126,7 @@ describe('a second login, replayed from real traffic (#233)', () => {
     expect(isRecord(body) ? body['x_pi'] : undefined).toMatchObject({ login: 'anthropic-2' })
     expect(upstream?.headers.authorization).toBe(`Bearer ${SECOND_TOKEN}`)
     for (const [header, recordedValue] of Object.entries(recording.request.headers)) {
-      // pi stamps its own Claude Code version, and pi 1.5.2 moved it past the recording's (#362):
-      // the header must be there in Claude Code's form; its version is pi's to choose.
-      const expected = header === 'user-agent' ? CLAUDE_CODE_USER_AGENT : recordedValue
+      const expected = expectedHeader(header, recordedValue)
       expect({ [header]: upstream?.headers[header] }).toEqual({ [header]: expected })
     }
     const recorded = isRecord(recording.request.body) ? recording.request.body : {}

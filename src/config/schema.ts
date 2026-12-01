@@ -43,6 +43,9 @@ const MIN_UPSTREAM_TIMEOUT_SEC = 5
 /** Upper bound of `upstreamTimeoutSec`. */
 const MAX_UPSTREAM_TIMEOUT_SEC = 600
 
+/** The reasoning efforts `defaultReasoningEffort` takes (#397): OpenAI's `reasoning_effort`. */
+export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS)
+
 /**
  * How public model IDs are generated from canonical provider/model-id pairs.
  *
@@ -399,6 +402,11 @@ export const ProxyConfigSchema = z.object({
   maxBodySizeMb: boundedInt(1, MAX_BODY_SIZE_MB),
   /** Seconds the upstream provider may send nothing before a call is aborted. */
   upstreamTimeoutSec: boundedInt(MIN_UPSTREAM_TIMEOUT_SEC, MAX_UPSTREAM_TIMEOUT_SEC),
+  /**
+   * The effort a reasoning model runs at when a request names none (#397). `none` turns thinking
+   * off; a model without reasoning is left alone.
+   */
+  defaultReasoningEffort: ReasoningEffortSchema,
   lifetime: LifetimeSchema,
   publicModelIdMode: PublicModelIdModeSchema,
   modelExposureMode: ModelExposureModeSchema,
@@ -442,6 +450,16 @@ export function isPublicModelIdMode(value: string): value is PublicModelIdMode {
 }
 
 /**
+ * Checks whether a string names a reasoning effort.
+ *
+ * @param value - An effort name.
+ * @returns Whether `value` is a {@link ReasoningEffort}.
+ */
+export function isReasoningEffort(value: string): value is ReasoningEffort {
+  return ReasoningEffortSchema.safeParse(value).success
+}
+
+/**
  * Checks whether a string names a model exposure mode.
  *
  * @param value - A mode name.
@@ -468,6 +486,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   consoleLog: true,
   maxBodySizeMb: 50,
   upstreamTimeoutSec: 120,
+  defaultReasoningEffort: 'medium',
   lifetime: 'detached',
   publicModelIdMode: 'collision-prefixed',
   modelExposureMode: 'scoped',
@@ -708,6 +727,11 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
       'upstreamTimeoutSec',
       fields.upstreamTimeoutSec,
       clampInt(fields.upstreamTimeoutSec, DEFAULT_CONFIG.upstreamTimeoutSec)
+    ),
+    defaultReasoningEffort: field(
+      'defaultReasoningEffort',
+      fields.defaultReasoningEffort,
+      () => DEFAULT_CONFIG.defaultReasoningEffort
     ),
     lifetime: field('lifetime', fields.lifetime, () => DEFAULT_CONFIG.lifetime),
     publicModelIdMode: field(
@@ -976,7 +1000,8 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
  *
  * @remarks
  * Covers host, port, auth token (only when non-empty), the host/origin guard, remote images, the
- * docs UI, the Responses API, stats, body size, upstream timeout and log level. Not `lifetime` or
+ * docs UI, the Responses API, stats, body size, upstream timeout, the default reasoning effort and
+ * log level. Not `lifetime` or
  * `zed` (extension-only).
  *
  * @param config - The config to translate.
@@ -996,6 +1021,7 @@ export function configToEnv(config: ProxyConfig): Record<string, string> {
   env['PI_SWITCHBOARD_STATS'] = String(config.stats)
   env['PI_SWITCHBOARD_MAX_BODY_SIZE'] = String(config.maxBodySizeMb * BYTES_PER_MB)
   env['PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS'] = String(config.upstreamTimeoutSec * MS_PER_SECOND)
+  env['PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'] = config.defaultReasoningEffort
   env['PI_SWITCHBOARD_LOG_LEVEL'] = config.logLevel
   // Model exposure settings are not passed: the proxy reads them from the shared JSON config file,
   // at startup and again on every request (`fileConfigReader` in src/server/routes.ts).

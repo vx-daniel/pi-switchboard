@@ -236,22 +236,45 @@ function transportOptions(model: Model<Api>): Pick<SimpleStreamOptions, 'transpo
 }
 
 /**
- * Gives pi an Anthropic model with message threads off.
+ * Gives pi an Anthropic model without the two features that keep conversation state on the
+ * provider's side: message threads and mid-conversation effort.
  *
  * @remarks
- * pi 1.5.1 turns threads on for `api.anthropic.com` (or `compat.supportsMessageThreads`) whenever
- * a call has a `sessionId`, the request's `prompt_cache_key`. `disableContinuation` stops the
- * `thread` field, but pi still adds the `message-threads-2026-08-12` beta; with this compat flag
- * off it sends neither (#360, #361; the decision keeps the beta off Anthropic traffic). The copy
- * goes to pi only: the proxy keeps reporting and logging the model as it is.
+ * The proxy keeps no conversation state (constitution, Scope), so it gives pi neither:
+ * - Message threads: pi 1.5.1 turns them on for `api.anthropic.com` (or
+ *   `compat.supportsMessageThreads`) whenever a call has a `sessionId`, the request's
+ *   `prompt_cache_key`. `disableContinuation` stops the `thread` field, but pi still adds the
+ *   `message-threads-2026-08-12` beta; with this compat flag off it sends neither (#360, #361; the
+ *   decision keeps the beta off Anthropic traffic).
+ * - Mid-conversation effort: for a model with `compat.supportsMidConvoEffort`, pi 1.5.2 fixes the
+ *   top-level `output_config.effort` at `low` and sends the asked effort only as a trailing system
+ *   marker, which the model treats as `low` (#397). With the flag off pi sends the asked effort at
+ *   the top level and no markers, so the effort the proxy decided is the effort the model runs at.
+ *   pi also leaves a temperature out of such a model, and that rule is kept by setting
+ *   `compat.supportsTemperature` off for it here, so a temperature is never sent to it. pi always
+ *   gives such a model adaptive thinking, and sends a top-level effort only with adaptive thinking
+ *   (a budget otherwise), so `compat.forceAdaptiveThinking` is set for it too: pi's own catalog
+ *   already pairs the two flags, a `models.json` entry may not.
+ *
+ * The copy goes to pi only: the proxy keeps reporting and logging the model as it is.
  *
  * @param model - the pi model
- * @returns a copy with `compat.supportsMessageThreads: false` on the Anthropic Messages API, else
- *   `model`
+ * @returns a copy with `compat.supportsMessageThreads` and `compat.supportsMidConvoEffort` false on
+ *   the Anthropic Messages API, and, where the model takes mid-conversation effort,
+ *   `supportsTemperature` false and `forceAdaptiveThinking` true; else `model`
  */
-function withoutMessageThreads(model: Model<Api>): Model<Api> {
+function withoutConversationState(model: Model<Api>): Model<Api> {
   if (!isAnthropicModel(model)) return model
-  return { ...model, compat: { ...model.compat, supportsMessageThreads: false } }
+  const midConvoEffort = model.compat?.supportsMidConvoEffort === true
+  return {
+    ...model,
+    compat: {
+      ...model.compat,
+      supportsMessageThreads: false,
+      supportsMidConvoEffort: false,
+      ...(midConvoEffort ? { supportsTemperature: false, forceAdaptiveThinking: true } : {})
+    }
+  }
 }
 
 /**
@@ -341,7 +364,7 @@ async function buildStreamOptions(
     // the provider's side when calls share a `sessionId`, sending only the new messages. The proxy
     // keeps no conversation state (constitution, Scope), so every request sends the whole
     // conversation. This is pi's general switch for any provider's continuation state;
-    // `withoutMessageThreads` also keeps Anthropic's threads beta off.
+    // `withoutConversationState` also keeps Anthropic's threads beta off.
     disableContinuation: true
   }
 
@@ -613,7 +636,7 @@ async function openUpstream(
   logUpstreamStart(call, opts, context, request)
   let eventStream: AssistantMessageEventStream
   try {
-    eventStream = getRuntime().streamSimple(withoutMessageThreads(model), context, opts)
+    eventStream = getRuntime().streamSimple(withoutConversationState(model), context, opts)
   } catch (error) {
     idle?.dispose()
     logUpstreamThrow(call, error)

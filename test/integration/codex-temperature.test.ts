@@ -171,7 +171,7 @@ describe('temperature on Claude (#147)', () => {
   // Catches the log claiming a drop that does not happen (thinking off, a model that takes it), or
   // missing the one that does (thinking on, which pi never sends a temperature with).
   test('is sent with thinking off, left out and logged with thinking on', async () => {
-    const plain = await sentBody('anthropic/claude-plain', TEMPERATURE)
+    const plain = await sentBody('anthropic/claude-no-reasoning', TEMPERATURE)
     expect(plain['temperature']).toBe(TEMPERATURE)
     expect(dropRecords).toEqual([])
 
