@@ -30,6 +30,7 @@ The stats file is now schema version 3: it also counts each [project](projects.m
 
 - **`budgets` (#366):** US dollars per project per stats window (`today`, `week`, `all`), shown beside each project's usage in the usage route, the console's Stats view and the admin UI's Stats tab, and checked by `pi-switchboard doctor` (`budget`). Reported, never enforced.
 - **`defaultReasoningEffort` (#397):** the effort a model that reasons runs at when a request sets none, default `medium`. Flag `--default-reasoning-effort`, variable `PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT`; also in the console's, the admin UI's and the extension's settings.
+- **Give the proxy 30 s to stop (#405).** On `SIGTERM` or `SIGINT` it still closes its listeners and gives requests in flight 10 s. Then it ends the ones still running, starts no new token refresh, and exits only once a refresh pi has already started (up to 15 s) is saved: exiting in between could leave only the spent refresh token, and the login would need signing in again. A request whose credential check the stop cancelled gets `503` `proxy_stopping`, and nothing is held against its login. A second signal (Ctrl-C twice) exits at once; a wrapper that forwards Ctrl-C as a second `SIGINT` (`npm run`, `npx`) does the same, so start the proxy directly to keep the wait. `compose.yaml` sets `stop_grace_period: 30s`; with `docker run`, pass `--stop-timeout 30`; under systemd or another supervisor, allow 30 s before it kills the process ([Docker](docker.md#without-compose)).
 
 ### pi
 

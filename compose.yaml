@@ -21,6 +21,10 @@ services:
       context: .
     # Forwards signals to the proxy and reaps children.
     init: true
+    # Time to stop before Docker kills the proxy: its own 10 s for open requests, then a token
+    # refresh in flight (up to 15 s in pi) is written before it exits. Docker's default, 10 s, can
+    # kill it after the provider spent the refresh token and before pi saved the new one (#405).
+    stop_grace_period: 30s
     environment:
       # A local bearer secret that protects the proxy, not a provider key. The image refuses to
       # start without one (docker/entrypoint.sh), and so does Compose.

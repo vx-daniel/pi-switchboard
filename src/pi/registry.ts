@@ -35,7 +35,11 @@ let loginListingFailure: string | undefined
  * Outcome of resolving request auth for a model: usable, or why not. `error` is already
  * summarized (`summarizeAuthError`), so a route may put it in a response.
  */
-export type RequestAuthResult = { ok: true } | { ok: false; error: string }
+export type RequestAuthResult =
+  | { ok: true }
+  | { ok: false; error: string }
+  /** The check was cancelled because the proxy is stopping (#405): no verdict on the credential. */
+  | { ok: false; stopping: true }
 
 /** pi appends the file's path to every models.json error after this separator. */
 const MODELS_JSON_FILE_SEPARATOR = '\n\nFile: '
@@ -195,6 +199,33 @@ export function getRuntime(): ModelRuntime {
 }
 
 /**
+ * Aborted once the proxy stops (#405): a credential resolution that has not started a token
+ * refresh yet is cancelled, waiting for `auth.json`'s lock included, so none starts after it.
+ */
+const stopping = new AbortController()
+
+/** The signal {@link stopNewCredentialUse} aborts; requests in flight end on it. */
+export const stoppingSignal: AbortSignal = stopping.signal
+
+/**
+ * Stops new credential use before the proxy exits (#405): requests in flight end, and a credential
+ * resolution that has not started a token refresh is cancelled. A refresh already started runs on
+ * (pi ignores the signal once the provider may have spent the refresh token), and
+ * {@link settleCredentialWrites} waits for it.
+ */
+export function stopNewCredentialUse(): void {
+  stopping.abort()
+}
+
+/**
+ * Waits for pi's credential writes in flight, such as an OAuth refresh, so exiting does not lose a
+ * rotated token (#405). Before {@link initRegistry} ran there are none, and it resolves at once.
+ */
+export async function settleCredentialWrites(): Promise<void> {
+  await runtime?.settleCredentialWrites()
+}
+
+/**
  * Returns the initialized settings manager.
  *
  * @returns the settings manager
@@ -326,7 +357,7 @@ function reportAuthFailure(source: AuthFailureSource, error: unknown): string {
 export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResult> {
   const { provider, id: modelId } = model
   try {
-    const credentials = await getRuntime().getAuth(model)
+    const credentials = await getRuntime().getAuth(model, { signal: stoppingSignal })
     if (credentials === undefined) {
       registryLogger.debug('No credentials configured for provider {provider}', {
         provider,
@@ -342,6 +373,8 @@ export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResu
     })
     return { ok: true }
   } catch (error) {
+    // Cancelled by the stop (#405), not a credential that failed: nothing to report.
+    if (stoppingSignal.aborted) return { ok: false, stopping: true }
     return {
       ok: false,
       error: reportAuthFailure({ action: 'resolution', provider, modelId }, error)
@@ -422,7 +455,7 @@ async function verifyProvider(
   provider: string
 ): Promise<Pick<ProviderCredentialStatus, 'verified' | 'error'>> {
   try {
-    const resolved = await getRuntime().getAuth(provider)
+    const resolved = await getRuntime().getAuth(provider, { signal: stoppingSignal })
     if (resolved === undefined) {
       noteCredentialFailure(provider, 'no credentials configured')
       return { verified: false, error: 'no credentials configured' }
@@ -430,6 +463,7 @@ async function verifyProvider(
     if (getRuntime().isUsingOAuth(provider)) noteCredentialOk(provider)
     return { verified: true }
   } catch (error) {
+    if (stoppingSignal.aborted) return { verified: false, error: 'the proxy is stopping' }
     const reason = reportAuthFailure({ action: 'verification', provider }, error)
     noteCredentialFailure(provider, reason)
     return { verified: false, error: reason }
