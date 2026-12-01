@@ -1,25 +1,45 @@
 <!--
 Sync Impact Report
-Version change: 3.13.0 → 3.14.0 (MINOR)
-Rationale: #397. pi 1.5 sends Claude 5.x models a fixed top-level effort of `low` and the asked
-effort only as a trailing marker, which the model follows as `low`. The proxy now decides every
-request's effort itself: an alias target's, else the request's, else the new setting
-`defaultReasoningEffort` (default `medium`, OpenAI's own default) on a model that reasons. Filling
-an absent field with a configured, reported default is not a drop; the amendment says so. On
-Claude's Messages API the decided effort is the top-level effort the provider receives; pi's
-fixed `reasoning.effort: medium` on OpenAI Responses models that take mid-conversation effort is
-named and left as pi sends it. The Claude temperature exception stays true now that the proxy
-gives pi those Claude models without mid-conversation effort.
-MINOR: a new normative rule in principle I (every request's effort is decided by the proxy, and
-defaults are not drops); no principle added or removed.
+Version change: 3.14.0 → 3.15.0 (MINOR)
+Rationale: #401, from the #400 spike. Several proxies on different machines (one in AWS) must
+serve the same subscription logins, so one can fail without the j5 pool losing its models. Each
+proxy keeps its credentials in pi's `auth.json`, and copying that file between machines kills
+logins: a refresh spends the single-use refresh token under every other copy (#400 measured it:
+four copies of one seed token spent it four times; one shared file spent each token once). pi's
+lock on `auth.json` coordinates processes on one filesystem only. The Scope said pi "stores every
+credential" and the admin UI's paragraph that every credential stays "in pi and off the network",
+so a store outside the machine needed an amendment.
+The amendment keeps pi in charge of every credential: pi runs every login and every token refresh
+and decides when to refresh. What it allows is narrower: the proxy may hand pi a credential store
+(pi's own `CredentialStore` interface, `ModelRuntime.create({ credentials })`) that keeps pi's
+credentials in a backend the operator configures, off by default. Principle III bounds it: an
+outbound connection only, encrypted in transit and at rest, access limited to that store, the
+store's writes leased and conditional so a refresh token is spent once across instances, never
+seeded from an older copy, no route or view that reads a credential's secret, and logins still
+only in a local terminal.
+Considered instead: one `auth.json` on a shared filesystem, which needs no amendment because pi's
+own lock would coordinate. It was rejected because pi's lock (`proper-lockfile`) relies on
+mkdir and mtime semantics that network filesystems don't reliably give, and because the instances
+span a workstation and AWS, where no filesystem is shared.
+MINOR: materially expanded guidance in the Scope and principle III, and one new security
+boundary; no principle added or removed. It loosens a MUST only as far as the new rules allow.
 Modified sections:
-- I. OpenAI Compatibility: defaults are not drops (`reasoning_effort`); the decided effort's
-  reach per API; the Claude temperature exception names the proxy's copy of the model
+- Scope: pi's credential store, by default `auth.json`, may be a shared one the operator opts in
+  to; the admin UI's sentence about credentials names the proxy's network surfaces
+- III. Local-First Safety: the shared credential store's rules; tests of it use a test double
+- API Compatibility and Security Boundaries: a credential leaves the machine only through it
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" ("Not a drop")
-- ✅ PLAN.md: "Supported fields", `reasoning_effort`
-- ✅ docs/configuration.md, docs/api.md, docs/migration.md
-Follow-up TODOs: none.
+- ✅ AGENTS.md: "Core constraints" (pi runs every login; the shared store)
+- ⏳ PLAN.md: a "Shared credential store (#401)" section with the store's contract and threat
+  model, in #401's implementation
+- ⏳ docs/security.md, docs/configuration.md, docs/migration.md: the setting, the backend's
+  setup and the IAM policy it needs, in #401's implementation
+Follow-up TODOs:
+- #401 implements the store; until it lands nothing changes, and `auth.json` is the only store.
+
+3.14.0 (2026-11-30): #397. The proxy decides every request's effort (an alias target's, else the
+request's, else the new `defaultReasoningEffort`, default `medium`) and, on Claude's Messages API,
+sends it as the top-level effort; a filled-in default is not a drop (principle I).
 
 3.13.0 (2026-11-18): #367's admin web UI: on its own opt-in listener, bound to loopback unless
 operator sign-in is configured, an operator session and the proxy token never admitting to each
@@ -105,7 +125,7 @@ rule, logging limits, the lint-directive ban, verbatim exposure, and commit type
 
 ## Scope
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or store credentials of its own: pi runs every login flow and stores every credential. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login and credential stays in pi and off the network. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
+pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins, refresh tokens, or use credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every credential. That store is pi's own `auth.json` unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every credential stays in pi's credential store, never reachable through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
 
 ## Core Principles
 
@@ -160,11 +180,17 @@ The default runtime posture MUST remain local and conservative. The server MUST 
 
 The admin listener (#367) is such a feature: off by default, and bound to localhost by default. A proxy MUST refuse to start with it bound beyond localhost unless operator sign-in is configured (a GitHub App's client and a session key, read from the environment). Operator sign-in is not a login under the rule above, as it changes no credential. An operator's GitHub token is used once, to learn who they are and which team gives their role, then dropped: never stored, logged or put in a cookie.
 
+A shared credential store (#401) is also such a feature, and the one way a credential may leave the machine. It MUST be off by default; with it off, pi's `auth.json` is the only store and nothing about credentials changes. With it on:
+- The proxy gives pi a store through pi's credential-store interface and does nothing else with credentials: pi decides when to refresh and runs the refresh. The store's write MUST hold an exclusive lease that outlasts a refresh, read the credential's latest version inside the lease, and write conditionally on that version, so a single-use refresh token is spent at most once across every instance; a holder whose lease lapsed MUST NOT write. Reads MUST return the latest version, or a copy checked against it.
+- The connection MUST be outbound only, to a backend the operator configures, encrypted in transit and at rest under a key the operator controls, with access limited to that store. No proxy route, admin route or console view may read or return a credential's secret fields; they may show where a login is stored, its version and which instance holds its lease.
+- A store MUST NOT be seeded from a copy older than what it holds, and an instance that turns sync on starts from the store, never uploading a stale copy of its own. An instance that cannot reach the store serves from the last version it read until those tokens expire, and reports the store as unreachable.
+- The rule above stands: a login, or any action that adds, replaces or removes a credential, still runs only in a local terminal, through pi; the store receives what pi writes.
+
 Secrets MUST never be echoed in errors or logs. Logs MUST NOT contain message content, tool arguments, image data, or credentials; credential-named properties are redacted as a backstop, not as the primary control. Warnings about configuration name fields, never values.
 
-Tests MUST never read the developer's pi login or provider credentials. Offline tests run against fixture agent dirs and the local mock provider. Nothing is tested or recorded against a copy of a live login, because refreshing an expired OAuth credential rotates the refresh token under every other copy.
+Tests MUST never read the developer's pi login or provider credentials. Offline tests run against fixture agent dirs and the local mock provider, and a shared credential store's offline tests against a test double of its backend. A check against a real backend uses a login made for it, never a pool's. Nothing is tested or recorded against a copy of a live login, because refreshing an expired OAuth credential rotates the refresh token under every other copy.
 
-Rationale: the project is designed for personal or workstation-local use. Safety defaults reduce the chance that a convenience feature becomes a security problem.
+Rationale: the project is designed for personal or workstation-local use. Safety defaults reduce the chance that a convenience feature becomes a security problem. The shared credential store is the exception the redundancy of several proxies needs, and its rules keep pi the only one that uses a credential and the store the only place it goes.
 
 ### IV. Model and Header Discipline
 Canonical model identifiers MUST remain `provider/model-id` internally. Public model IDs, exposure rules, and provider prefix labels MUST be explicit, configurable, and validated. Exposure MUST follow the configuration exactly as written: model IDs and prefix labels are never normalized, so a mistyped entry matches no model rather than exposing one. Hidden models MUST NOT become reachable through fallback resolution. A provider's extra login (`{provider}-N`, #227) is not a model: its models are the base provider's, exposed once under the base's name, and the login is a routing detail reported under principle VI.
@@ -196,6 +222,7 @@ Rationale: routing changes which model and account a client is billed on. Doing 
 - Model exposure policy MUST be derived from configured credentials and the active exposure mode, not from ad hoc request-time guessing.
 - Experimental capabilities MUST be separated from the stable contract and require explicit opt-in before they can affect user traffic.
 - Security-sensitive defaults, including localhost binding and disabled remote image fetching, MUST remain conservative unless the constitution is amended.
+- A credential leaves the machine only through an opt-in shared credential store, under principle III's rules; no route on any listener reads or returns one.
 
 ## Development Workflow and Quality Gates
 
@@ -229,4 +256,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.14.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-11-30
+**Version**: 3.15.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01
