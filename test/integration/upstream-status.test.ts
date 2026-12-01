@@ -186,8 +186,11 @@ const STATUS_CASES: readonly StatusCase[] = [
     label: 'model not found',
     status: HTTP_NOT_FOUND,
     bodies: {
-      'openai-completions': { error: { message: 'No such model', code: 'model_not_found' } },
-      'anthropic-messages': { type: 'error', error: { type: 'not_found_error', message: 'model' } }
+      'openai-completions': { error: { message: 'The model `gpt-9` does not exist', code: null } },
+      'anthropic-messages': {
+        type: 'error',
+        error: { type: 'not_found_error', message: 'model: x' }
+      }
     },
     expected: {
       status: HTTP_NOT_FOUND,

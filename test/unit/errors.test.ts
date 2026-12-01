@@ -166,11 +166,9 @@ describe('mapUpstreamError', () => {
     ['OpenAI, no access', '404: The model `gpt-9` does not exist or you do not have access', 404],
     ['Anthropic', '404 {"error":{"type":"not_found_error","message":"model: claude-9"}}', 404],
     ['Azure, a missing deployment', '404 {"error":{"code":"DeploymentNotFound"}}', 404],
-    [
-      'OpenRouter, no endpoint for tool use',
-      '404 {"error":{"message":"No endpoints found that support tool use.","code":404}}',
-      502
-    ],
+    ['Google', '404 {"error":{"message":"models/gemini-9 is not found for API version"}}', 404],
+    ['OpenRouter, tool use', '404: No endpoints found that support tool use', 502],
+    ['OpenRouter, data policy', '404: No endpoints found (Free model publication)', 502],
     ['a 404 with no body', '404 status code (no body)', 502]
   ])('maps %s by its wording', (_case, upstreamMessage, status) => {
     expect(mapUpstreamError(new Error(upstreamMessage)).status).toBe(status)
