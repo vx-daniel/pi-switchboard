@@ -151,6 +151,7 @@ export function testConfig(): ServerConfig {
     consoleLogEnabled: false,
     maxBodySize: 52428800,
     upstreamTimeoutMs: 120000,
+    defaultReasoningEffort: DEFAULT_CONFIG.defaultReasoningEffort,
     publicModelIdMode: 'collision-prefixed',
     modelExposureMode: 'scoped',
     customModels: [],

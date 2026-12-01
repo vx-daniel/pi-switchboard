@@ -141,7 +141,8 @@ export function skipCooling(
 
 /**
  * Names a candidate in `x_pi.attempts`: its model, its login when the model has a choice of them
- * (#227), and the effort its alias target sets (#230).
+ * (#227), and the effort its alias target sets (#230). The request's effort and the proxy's
+ * default (#397) are left out: an attempt describes the route, not the request.
  *
  * @param candidate - the candidate, as the route planned it
  * @returns the attempt's `model` and, when they apply, `login` and `reasoning_effort`

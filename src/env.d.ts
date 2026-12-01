@@ -30,6 +30,7 @@ declare namespace NodeJS {
     PI_SWITCHBOARD_CONSOLE_LOG_FILE?: string | undefined
     PI_SWITCHBOARD_MAX_BODY_SIZE?: string | undefined
     PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS?: string | undefined
+    PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT?: string | undefined
     PI_SWITCHBOARD_LOG_LEVEL?: string | undefined
     PI_SWITCHBOARD_LOG_FORMAT?: string | undefined
     /** Opt-in: a file path the pi extension writes its logs to. Unset or empty: no log. */

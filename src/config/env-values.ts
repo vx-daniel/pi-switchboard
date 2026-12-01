@@ -67,3 +67,35 @@ export function parseBoolean(name: string, raw: string | undefined, fallback: bo
   }
   return raw === 'true'
 }
+
+/**
+ * Parses an env var that takes one of a fixed set of values, warning and using `fallback` when it
+ * names none of them.
+ *
+ * @remarks
+ * As {@link parseEnvInt}: an invalid value is ignored with a warning, never guessed at.
+ *
+ * @typeParam T - the values the variable may take
+ * @param name - The env var's name, for the warning.
+ * @param raw - The env var's value, or `undefined` when unset.
+ * @param choices - The values it may take.
+ * @param fallback - The value to use when `raw` is unset or names none of `choices`.
+ * @returns The matching choice, or `fallback`.
+ */
+export function parseEnvChoice<T extends string>(
+  name: string,
+  raw: string | undefined,
+  choices: readonly T[],
+  fallback: T
+): T {
+  if (raw === undefined) return fallback
+  const found = choices.find((choice) => choice === raw)
+  if (found !== undefined) return found
+  configLogger.warn('Ignoring {name}={value}: not one of {choices}; using {fallback}', {
+    name,
+    value: raw,
+    choices,
+    fallback
+  })
+  return fallback
+}

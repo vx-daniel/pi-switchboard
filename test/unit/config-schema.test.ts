@@ -327,6 +327,7 @@ describe('normalizeConfig', () => {
     const full = {
       host: '0.0.0.0',
       port: 9090,
+      defaultReasoningEffort: 'high',
       lifetime: 'session',
       authToken: 'tok',
       hostOriginGuard: true,

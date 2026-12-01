@@ -42,6 +42,7 @@ import { convertTools } from '@proxy/openai/tools'
 import { chatRequestRejection, logValidatedChatRequest } from '@proxy/openai/validate'
 import { getAvailableModels, getEnabledModels } from '@proxy/pi/registry'
 import { beginActiveRequest, requestOutcome } from '@proxy/server/active-requests'
+import { decidedEffortField } from '@proxy/server/alias-effort'
 import { type AnswerFormat, chatFormat } from '@proxy/server/answer-formats'
 import {
   dispatchChat,
@@ -399,6 +400,7 @@ async function runChat(
       ? {}
       : { reasoningEffort: request.reasoning_effort }),
     ...(first.reasoningEffort === undefined ? {} : { aliasEffort: first.reasoningEffort }),
+    ...decidedEffortField(request, first, config.defaultReasoningEffort),
     ...(route.candidates.length > 1
       ? {
           fallbackModels: route.candidates
@@ -456,6 +458,7 @@ async function runChat(
       request,
       format: shape.format(requestId),
       options: { upstreamApiKey, signal, upstreamTimeoutMs: config.upstreamTimeoutMs },
+      defaultReasoningEffort: config.defaultReasoningEffort,
       active
     })
     failed = !response.ok
