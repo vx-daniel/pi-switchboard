@@ -12,6 +12,7 @@ import type { ServerConfig } from '@proxy/config/env'
 import { settingOverrides } from '@proxy/config/settings'
 import { configureLogging, type LoggingOptions, proxyLogger } from '@proxy/logging'
 import { recordConsoleEvent } from '@proxy/server/console-events'
+import { exitAfterCredentialWrites } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   type CliArgs,
@@ -117,7 +118,8 @@ export const tuiCommand = defineCommand({
     logAs(config)
     logEffectiveConfig(config)
     // The console has restored the terminal and closed the server by the time it settles or
-    // throws; open keep-alive connections and pi's timers would keep the process up, so it exits.
+    // throws; open keep-alive connections and pi's timers would keep the process up, so it exits,
+    // once a token refresh in flight is written (#405).
     const failure = await runConsole(config, logs, {
       overrides: settingOverrides(buildCliOverrides(args), process.env),
       reload: () => reloadConfig(args),
@@ -127,9 +129,12 @@ export const tuiCommand = defineCommand({
       (error: unknown) =>
         error instanceof Error ? error : new Error('The console failed', { cause: error })
     )
-    if (failure === undefined) process.exit(0)
+    if (failure === undefined) {
+      await exitAfterCredentialWrites(0)
+      return
+    }
     const recent = logs.lines().slice(-RECENT_LINES).join('\n')
     process.stderr.write(`${recent}\npi-switchboard tui stopped: ${failure.message}\n`)
-    process.exit(1)
+    await exitAfterCredentialWrites(1)
   }
 })

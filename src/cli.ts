@@ -14,7 +14,8 @@ import { adminUiMayStart, openAdminServer } from '@proxy/admin/listen'
 import { configFileAuthTokenInvalid, getConfigPath, loadConfigFromFile } from '@proxy/config/schema'
 import { settingOverrides } from '@proxy/config/settings'
 import { LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
-import { initRegistry } from '@proxy/pi/registry'
+import { initRegistry, settleCredentialWrites } from '@proxy/pi/registry'
+import { createShutdown, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   invalidFlag,
@@ -135,32 +136,15 @@ const main = defineCommand({
     }
 
     // --- Graceful shutdown ---
-    let shutdownInitiated = false
-
-    /**
-     * Closes the server on the first shutdown signal, and forces exit after a 10 s timeout.
-     *
-     * @param signal - The signal's name, for the log line.
-     */
-    function handleShutdown(signal: string): void {
-      if (shutdownInitiated) return
-      shutdownInitiated = true
-
-      lifecycleLogger.info('Received {signal}, shutting down', { signal })
-
-      const SHUTDOWN_TIMEOUT_MS = 10_000
-
-      listening.close()
-      admin?.close()
-
-      setTimeout(() => {
-        lifecycleLogger.warn('Shutdown timed out after {timeoutMs} ms; forcing exit', {
-          timeoutMs: SHUTDOWN_TIMEOUT_MS
-        })
-        process.exit(1)
-      }, SHUTDOWN_TIMEOUT_MS).unref()
-    }
-
+    const handleShutdown = createShutdown({
+      close: () => {
+        listening.close()
+        admin?.close()
+      },
+      settle: settleCredentialWrites,
+      exit: (code) => process.exit(code),
+      timeoutMs: SHUTDOWN_TIMEOUT_MS
+    })
     process.on('SIGTERM', () => handleShutdown('SIGTERM'))
     process.on('SIGINT', () => handleShutdown('SIGINT'))
   }

@@ -195,6 +195,14 @@ export function getRuntime(): ModelRuntime {
 }
 
 /**
+ * Waits for pi's credential writes in flight, such as an OAuth refresh, so exiting does not lose a
+ * rotated token (#405). Before {@link initRegistry} ran there are none, and it resolves at once.
+ */
+export async function settleCredentialWrites(): Promise<void> {
+  await runtime?.settleCredentialWrites()
+}
+
+/**
  * Returns the initialized settings manager.
  *
  * @returns the settings manager
