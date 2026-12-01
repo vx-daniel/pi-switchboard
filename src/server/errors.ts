@@ -454,6 +454,17 @@ const CREDENTIAL_WORDING =
 const MODEL_REFUSED_WORDING = /\bmodel is not supported when using codex with\b/i
 
 /**
+ * Wording that puts a provider's 404 on the model (#355 review): OpenAI's "The model `…` does not
+ * exist or you do not have access to it" and `model_not_found`, Anthropic's `not_found_error`
+ * "model: …", Azure's `DeploymentNotFound`. A 404 without it is about something else, such as
+ * OpenRouter's "No endpoints found that support tool use" for a model that serves plain requests,
+ * and stays {@link PROVIDER_FAILED}: telling the client to choose another model, and recording
+ * the model as refused, would be wrong.
+ */
+const MODEL_NOT_FOUND_WORDING =
+  /\bmodels?\b|model[\s_-]?not[\s_-]?found|deployment[\s_-]?not[\s_-]?found/i
+
+/**
  * Maps an upstream failure to the status and fixed body the client gets.
  *
  * @remarks
@@ -473,6 +484,7 @@ export function mapUpstreamError(err: unknown): MappedUpstreamError {
   if (statusAllowsRefusal && MODEL_REFUSED_WORDING.test(message)) return MODEL_UNAVAILABLE
   if (status === HTTP_BAD_REQUEST && CREDENTIAL_WORDING.test(message)) return AUTH_FAILED
   if (status === HTTP_TOO_MANY_REQUESTS && USAGE_LIMIT_WORDING.test(message)) return USAGE_LIMITED
+  if (status === HTTP_NOT_FOUND && !MODEL_NOT_FOUND_WORDING.test(message)) return PROVIDER_FAILED
   if (status !== undefined) {
     return BY_STATUS.get(status) ?? PROVIDER_FAILED
   }

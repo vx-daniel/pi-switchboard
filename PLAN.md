@@ -390,7 +390,7 @@ A string alias, and a request that names a model, never fall back.
 | 503 (and 529, mapped to 503) | `unavailable` |
 | 504 (and the idle timeout) | `timeout` |
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
-| 404 `model_not_found` (the login refuses the model, #156, or the provider answers 404, #355) | `refused` |
+| 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
 | 400 | none: never falls back |
 
@@ -1712,8 +1712,10 @@ Use an OpenAI-style shape:
   client sent in `X-Switchboard-Upstream-Api-Key` (`authentication_error`,
   `upstream_api_key_invalid`, #128)
 - `404` model not found (`model_not_found`): no exposed model has the ID, or the provider refused
-  the model for the login the proxy uses (#156), or answered `404` (#355); an unsupported
-  endpoint, or any other route (`Invalid URL (<METHOD> <path>)`)
+  the model for the login the proxy uses (#156), or answered `404` with text naming the model or
+  a missing deployment (#355; `MODEL_NOT_FOUND_WORDING`; any other upstream `404`, such as
+  OpenRouter's "No endpoints found that support tool use", is `502` `upstream_error`); an
+  unsupported endpoint, or any other route (`Invalid URL (<METHOD> <path>)`)
 - `413` request body larger than `maxBodySize` (POST, PUT and PATCH): a declared `Content-Length`
   over it is refused before reading, and a chunked body is counted as it arrives and refused once
   it passes, without reading the rest (#187)
