@@ -18,6 +18,8 @@ export const HTTP_FOUND = 302
 export const HTTP_BAD_REQUEST = 400
 /** HTTP 401 Unauthorized. */
 export const HTTP_UNAUTHORIZED = 401
+/** HTTP 402 Payment Required: a provider's answer when the account's credit or billing lapsed. */
+export const HTTP_PAYMENT_REQUIRED = 402
 /** HTTP 403 Forbidden. */
 export const HTTP_FORBIDDEN = 403
 /** HTTP 404 Not Found. */

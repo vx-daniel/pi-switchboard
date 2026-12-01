@@ -35,11 +35,11 @@ An alias can name several models, tried in order, and the failures that move to 
 
 | Class | Failure before the response starts |
 |---|---|
-| `rate_limit` | 429, or a usage limit (a ChatGPT login's Codex limit); the client sees `rate_limit` or `insufficient_quota` ([API](api.md)), routing treats both the same |
+| `rate_limit` | 429, a usage limit (a ChatGPT login's Codex limit), or a 402 (the account's credit or billing ran out); the client sees `rate_limit` or `insufficient_quota` ([API](api.md)), routing treats both the same |
 | `unavailable` | 503, 529 overloaded, or a provider saying it is out of capacity |
 | `timeout` | 504, the upstream idle timeout, or a connection that timed out before it opened |
 | `auth` | The credential fails (the provider's 401 or 403, or no credential pi can resolve: `502` `upstream_credentials_missing`) |
-| `refused` | The login can't run the model (`404 model_not_found`) |
+| `refused` | The login can't run the model, or the provider answered 404 naming the model (`404 model_not_found`) |
 | `upstream_error` | Any other upstream failure, other network failures included (a refused connection, a dropped one) |
 
 - **Never on the request's own fault, or once the answer has started.** A `400`, the client leaving, and a failure after a stream sent its first byte are answered as they are without a chain. After the last target, the client gets that target's failure.
