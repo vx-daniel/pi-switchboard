@@ -9,14 +9,17 @@ four copies of one seed token spent it four times; one shared file spent each to
 lock on `auth.json` coordinates processes on one filesystem only. The Scope said pi "stores every
 credential" and the admin UI's paragraph that every credential stays "in pi and off the network",
 so a store outside the machine needed an amendment.
-The amendment keeps pi in charge of every credential: pi runs every login and every token refresh
-and decides when to refresh. What it allows is narrower: the proxy may hand pi a credential store
-(pi's own `CredentialStore` interface, `ModelRuntime.create({ credentials })`) that keeps pi's
-credentials in a backend the operator configures, off by default. Principle III bounds it: an
-outbound connection only, encrypted in transit and at rest, access limited to that store, the
-store's writes leased and conditional so a refresh token is spent once across instances, never
-seeded from an older copy, no route or view that reads a credential's secret, and logins still
-only in a local terminal.
+The amendment keeps pi in charge of every provider credential: pi runs every login and every
+token refresh and decides when to refresh. What it allows is narrower: the proxy may hand pi a
+credential store (pi's own `CredentialStore` interface, `ModelRuntime.create({ credentials })`)
+that keeps pi's credentials in a backend the operator configures, off by default. Principle III
+bounds it: one refresh token, one spender, across instances and the operator's own `pi` (leased
+reads, version-conditional writes, no refresh started under a lease shorter than pi's refresh
+bound, and seeding that moves a credential rather than copying it); no refresh while the store is
+unreachable; an outbound connection only, encrypted in transit and at rest under a key whose
+policy the operator sets, readable by the instances' own identity alone; the store's own access
+credential from the environment or platform; no route or view that exposes a secret, and lease
+holders shown by opaque ID or label; logins still only in a local terminal.
 Considered instead: one `auth.json` on a shared filesystem, which needs no amendment because pi's
 own lock would coordinate. It was rejected because pi's lock (`proper-lockfile`) relies on
 mkdir and mtime semantics that network filesystems don't reliably give, and because the instances
@@ -25,9 +28,11 @@ MINOR: materially expanded guidance in the Scope and principle III, and one new 
 boundary; no principle added or removed. It loosens a MUST only as far as the new rules allow.
 Modified sections:
 - Scope: pi's credential store, by default `auth.json`, may be a shared one the operator opts in
-  to; the admin UI's sentence about credentials names the proxy's network surfaces
+  to; the proxy holds no provider credential of its own (the store's own access credential is
+  the proxy's); the admin UI's sentence names the proxy's network surfaces
 - III. Local-First Safety: the shared credential store's rules; tests of it use a test double
-- API Compatibility and Security Boundaries: a credential leaves the machine only through it
+- API Compatibility and Security Boundaries: a provider credential leaves the machine only
+  through it, and no route exposes one
 Templates requiring updates:
 - ✅ AGENTS.md: "Core constraints" (pi runs every login; the shared store)
 - ⏳ PLAN.md: a "Shared credential store (#401)" section with the store's contract and threat
@@ -125,7 +130,7 @@ rule, logging limits, the lint-directive ban, verbatim exposure, and commit type
 
 ## Scope
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins, refresh tokens, or use credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every credential. That store is pi's own `auth.json` unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every credential stays in pi's credential store, never reachable through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
+pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or refresh tokens, or hold provider credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every provider credential. That store is pi's own `auth.json` unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every provider credential stays in pi's credential store, never exposed through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
 
 ## Core Principles
 
@@ -180,10 +185,12 @@ The default runtime posture MUST remain local and conservative. The server MUST 
 
 The admin listener (#367) is such a feature: off by default, and bound to localhost by default. A proxy MUST refuse to start with it bound beyond localhost unless operator sign-in is configured (a GitHub App's client and a session key, read from the environment). Operator sign-in is not a login under the rule above, as it changes no credential. An operator's GitHub token is used once, to learn who they are and which team gives their role, then dropped: never stored, logged or put in a cookie.
 
-A shared credential store (#401) is also such a feature, and the one way a credential may leave the machine. It MUST be off by default; with it off, pi's `auth.json` is the only store and nothing about credentials changes. With it on:
-- The proxy gives pi a store through pi's credential-store interface and does nothing else with credentials: pi decides when to refresh and runs the refresh. The store's write MUST hold an exclusive lease that outlasts a refresh, read the credential's latest version inside the lease, and write conditionally on that version, so a single-use refresh token is spent at most once across every instance; a holder whose lease lapsed MUST NOT write. Reads MUST return the latest version, or a copy checked against it.
-- The connection MUST be outbound only, to a backend the operator configures, encrypted in transit and at rest under a key the operator controls, with access limited to that store. No proxy route, admin route or console view may read or return a credential's secret fields; they may show where a login is stored, its version and which instance holds its lease.
-- A store MUST NOT be seeded from a copy older than what it holds, and an instance that turns sync on starts from the store, never uploading a stale copy of its own. An instance that cannot reach the store serves from the last version it read until those tokens expire, and reports the store as unreachable.
+A shared credential store (#401) is also such a feature, and the one way a provider credential may leave the machine. It MUST be off by default; with it off, pi's `auth.json` is the only store and nothing about credentials changes. With it on:
+- The proxy gives pi a store through pi's credential-store interface and does nothing else with provider credentials: pi decides when to refresh and runs the refresh. A refresh token MUST be spent at most once across every instance and every other process. The store's write holds an exclusive lease, reads the credential's latest version inside it, and writes only if the stored version is still the one it read; a write that finds a newer version is dropped. A refresh MUST NOT start under a lease with less time left than pi's bound on a refresh (15 s in pi 1.5) plus a margin, so a lease can lapse mid-refresh only through a stall or clock skew, and then the conditional write still decides; a lapsed holder's write is conditional like any other, never discarded unread, since pi has already spent the old token. Reads MUST return the latest version, or a copy checked against it.
+- One login, one spender: once a login is in the store, no copy of its refresh token may stay anywhere another process could refresh it. Seeding moves a credential into the store, removing it from the `auth.json` it came from (which the operator's own `pi` may share); it never copies it. A store MUST NOT be seeded from a copy older than what it holds, and an instance that turns sync on starts from the store, never uploading a stale copy of its own.
+- An instance that cannot reach the store serves from the last version it read until those tokens expire, reports the store as unreachable, and does not refresh until it reaches the store again.
+- The connection MUST be outbound only, to a backend the operator configures, encrypted in transit, and at rest under a key whose access policy the operator sets; only the proxy instances' own identity may read or write the store. The store's access credential (a platform role, or a secret) comes from the environment or the platform, never from pi's credential store, and is never logged.
+- No proxy route, admin route or console view may expose a provider credential's secret fields. They may show where a login is stored, its version, and which instance holds its lease, by an opaque instance ID or an operator-set label, never a host name or address.
 - The rule above stands: a login, or any action that adds, replaces or removes a credential, still runs only in a local terminal, through pi; the store receives what pi writes.
 
 Secrets MUST never be echoed in errors or logs. Logs MUST NOT contain message content, tool arguments, image data, or credentials; credential-named properties are redacted as a backstop, not as the primary control. Warnings about configuration name fields, never values.
@@ -222,7 +229,7 @@ Rationale: routing changes which model and account a client is billed on. Doing 
 - Model exposure policy MUST be derived from configured credentials and the active exposure mode, not from ad hoc request-time guessing.
 - Experimental capabilities MUST be separated from the stable contract and require explicit opt-in before they can affect user traffic.
 - Security-sensitive defaults, including localhost binding and disabled remote image fetching, MUST remain conservative unless the constitution is amended.
-- A credential leaves the machine only through an opt-in shared credential store, under principle III's rules; no route on any listener reads or returns one.
+- A provider credential leaves the machine only through an opt-in shared credential store, under principle III's rules; no route on any listener exposes or returns one.
 
 ## Development Workflow and Quality Gates
 
