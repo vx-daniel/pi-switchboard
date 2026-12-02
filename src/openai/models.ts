@@ -345,10 +345,21 @@ const piModelCapabilitiesSchema = z
 
 /** The `/v1/switchboard/models` list response. Documents the response; never parsed. */
 export const piModelListSchema = z
-  .object({ object: z.literal('list'), data: z.array(piModelCapabilitiesSchema) })
+  .object({
+    object: z.literal('list'),
+    data: z.array(piModelCapabilitiesSchema),
+    instance: z
+      .string()
+      .trim()
+      .meta({
+        description:
+          "This proxy's instance ID (#612): a UUID kept in its directory, so a restart keeps it and " +
+          'a second proxy on another directory has its own.'
+      })
+  })
   .meta({
     id: 'ListModelCapabilitiesResponse',
-    description: 'Each exposed model, with its capabilities.'
+    description: 'Each exposed model, with its capabilities, and the proxy it comes from.'
   })
 
 /** The `/v1/switchboard/models` list response. */
@@ -457,12 +468,12 @@ function routingField(preview: RoutePreview): PiModelList['data'][number]['routi
  *
  * @param models - the exposed models, in list order
  * @param previewOf - previews a model's route, as routing would take it now
- * @returns the list response
+ * @returns the list, without the proxy's `instance`, which the route adds (#612)
  */
 export function buildPiModelList(
   models: readonly ExposedModel[],
   previewOf: (exposed: ExposedModel) => RoutePreview
-): PiModelList {
+): Omit<PiModelList, 'instance'> {
   return {
     object: 'list',
     data: models.map((exposed) => {

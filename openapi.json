@@ -669,14 +669,19 @@
             "items": {
               "$ref": "#/components/schemas/ModelCapabilities"
             }
+          },
+          "instance": {
+            "type": "string",
+            "description": "This proxy's instance ID (#612): a UUID kept in its directory, so a restart keeps it and a second proxy on another directory has its own."
           }
         },
         "required": [
           "object",
-          "data"
+          "data",
+          "instance"
         ],
         "additionalProperties": false,
-        "description": "Each exposed model, with its capabilities."
+        "description": "Each exposed model, with its capabilities, and the proxy it comes from."
       },
       "ModelCapabilities": {
         "type": "object",

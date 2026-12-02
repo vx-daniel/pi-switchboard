@@ -7,6 +7,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { readInstanceId } from '@proxy/config/instance-id'
 import { createApp } from '@proxy/server/app'
 import { fileConfigReader } from '@proxy/server/routes'
 import { isRecord } from '@proxy/utils/guards'
@@ -117,5 +118,20 @@ describe("GET /v1/switchboard/models: pi's catalogue entry per model", () => {
         { id: 'acme', disabled: false, cooldown: null, quota: null, credential: UNKNOWN_CREDENTIAL }
       ]
     })
+  })
+})
+
+describe("GET /v1/switchboard/models: the proxy's instance ID (#612)", () => {
+  // Catches the answer leaving the ID out, or a different one from the proxy's directory's file: a
+  // client reaching this proxy by two addresses counts it once only by a shared ID.
+  test("the answer names the ID kept in the proxy's directory, on every answer", async () => {
+    const kept = readInstanceId(join(agentDir.path, 'pi-switchboard-instance-id'))
+    const app = createApp(testConfig(), fileConfigReader)
+
+    const first: unknown = await (await app.request('/v1/switchboard/models')).json()
+    const second: unknown = await (await app.request('/v1/switchboard/models')).json()
+
+    expect(isRecord(first) ? first['instance'] : undefined).toBe(kept)
+    expect(isRecord(second) ? second['instance'] : undefined).toBe(kept)
   })
 })
