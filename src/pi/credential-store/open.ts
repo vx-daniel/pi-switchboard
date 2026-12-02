@@ -45,8 +45,13 @@ export async function openCredentialStore(
 ): Promise<SharedCredentialStore> {
   const directory = switchboardAgentDir()
   if (directory === piAgentDir()) {
+    // In the Docker image both variables name the volume: there, pi's is the one to move.
+    const fix =
+      process.env.PI_CODING_AGENT_DIR === undefined
+        ? 'Point PI_SWITCHBOARD_AGENT_DIR elsewhere, or unset it for ~/.pi-switchboard'
+        : 'Set PI_CODING_AGENT_DIR to another directory (in the Docker image, override it), or point PI_SWITCHBOARD_AGENT_DIR elsewhere'
     throw new CredentialStoreRefusal(
-      `the shared credential store is on, but the proxy runs from pi's own directory ${directory}, where a plain pi could spend a refresh token the store holds. Point PI_SWITCHBOARD_AGENT_DIR elsewhere, or unset it for ~/.pi-switchboard`
+      `the shared credential store is on, but the proxy runs from pi's own directory ${directory}, where a plain pi could spend a refresh token the store holds. ${fix}`
     )
   }
   try {

@@ -9,8 +9,8 @@ import type { Credential, OAuthCredential } from '@earendil-works/pi-ai'
 import {
   LEASE_MS,
   LEASE_WAIT_MS,
-  READ_CACHE_MS,
-  SharedCredentialStore
+  SharedCredentialStore,
+  WRITE_ATTEMPTS
 } from '@proxy/pi/credential-store/shared-store'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -152,7 +152,8 @@ describe('SharedCredentialStore', () => {
   })
 
   // Catches a store that lost its backend refusing reads (every request fails at once) or still
-  // refreshing (spending a token it can't save): it serves what it read and writes nothing.
+  // refreshing (spending a token it can't save): it serves what it read and writes nothing, and
+  // health names the failure by code, never by a message that can name the endpoint or account.
   test('unreachable, it serves the last version read, refuses writes, and says so until reached', async () => {
     const clock = fakeClock()
     const backend = new MemoryCredentialBackend()
@@ -160,7 +161,6 @@ describe('SharedCredentialStore', () => {
     const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
     await store.read('anthropic')
     backend.unreachable = true
-    clock.advance(READ_CACHE_MS + 1)
     const spent: string[] = []
 
     const served = await store.read('anthropic')
@@ -179,9 +179,83 @@ describe('SharedCredentialStore', () => {
     }).toEqual({
       served: 'r0',
       spent: [],
-      down: { reachable: false, error: 'connect ETIMEDOUT dynamodb.example' },
+      down: { reachable: false, error: 'ETIMEDOUT' },
       up: true
     })
+  })
+
+  // Catches a read served from memory while another instance has written a newer version
+  // (principle III: reads return the latest version).
+  test("a read returns another instance's newer version at once", async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() + LEASE_MS))
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+    await store.read('anthropic')
+    backend.seed('anthropic', oauth('r1', clock.now() + LEASE_MS), 2)
+
+    const latest = await store.read('anthropic')
+
+    expect(latest?.type === 'oauth' ? latest.refresh : '').toBe('r1')
+  })
+
+  // Catches two requests in one process both refreshing: the lease names the process, so only
+  // the store's own per-login queue keeps them apart.
+  test('two refreshes at once in one process spend the refresh token once', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() - 1))
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+    const spent: string[] = []
+
+    await Promise.all([
+      store.modify('anthropic', piRefresh(spent, clock.now)),
+      store.modify('anthropic', piRefresh(spent, clock.now))
+    ])
+
+    expect({ spent, writes: backend.writes.length }).toEqual({ spent: ['r0'], writes: 1 })
+  })
+
+  // Catches a refreshed credential lost when its write fails once: pi has spent the old refresh
+  // token, so the login would be dead everywhere.
+  test('a write that fails a few times is retried until it lands', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() - 1))
+    backend.failWrites = WRITE_ATTEMPTS - 1
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+
+    await store.modify('anthropic', piRefresh([], clock.now))
+
+    const stored = backend.peek('anthropic')
+    expect({
+      refresh: stored?.credential?.type === 'oauth' ? stored.credential.refresh : '',
+      version: stored?.version
+    }).toEqual({ refresh: 'r0+1', version: 2 })
+  })
+
+  // Catches a refreshed credential discarded when the store stays down past every retry: it is
+  // served from memory, and written once the store is back, so the login survives.
+  test('a refresh that never lands is served from memory, then written when the store is back', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() - 1))
+    // Every retry fails, and so does the first read's attempt to write it.
+    backend.failWrites = WRITE_ATTEMPTS + 1
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+
+    await store.modify('anthropic', piRefresh([], clock.now))
+    const served = await store.read('anthropic')
+    const unwritten = backend.peek('anthropic')?.version
+    await store.read('anthropic')
+
+    const stored = backend.peek('anthropic')
+    expect({
+      served: served?.type === 'oauth' ? served.refresh : '',
+      unwritten,
+      written: stored?.credential?.type === 'oauth' ? stored.credential.refresh : '',
+      version: stored?.version
+    }).toEqual({ served: 'r0+1', unwritten: 1, written: 'r0+1', version: 2 })
   })
 
   // Catches a logout that deletes the login's record, so a stale instance's write at the old

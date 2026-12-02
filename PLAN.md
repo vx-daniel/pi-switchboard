@@ -942,12 +942,20 @@ proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
   one is still the one read. A write that finds a newer version is dropped, and the newer
   credential is what pi gets. A lease another holder keeps is waited on for up to 30 s, as pi waits
   for `auth.json`'s lock.
-- Reads are served from memory for 10 s: an access token stays good after another instance
-  refreshes it, and a refresh always re-reads under the lease. A backend that can't be reached
-  serves the last version read and refuses every write, so no refresh starts; `/healthz/creds` fails
-  and its `credentialStore` section says so.
+- Every read asks the backend for the latest version (principle III); a backend that can't be
+  reached serves the last version read and refuses every write, so no refresh starts;
+  `/healthz/creds` lists the store, fails, and names the failure by code or name only (an AWS
+  message can name the account and endpoint). AWS calls time out (3 s connect, 5 s request, 3
+  attempts), so a lost network fails over instead of hanging requests.
+- In one process, `modify` and `delete` of a login run one at a time: the lease names the process,
+  so it can't keep the process's own concurrent refreshes apart.
+- A write after pi's function returned is retried (4 attempts): pi has already spent the old
+  token. One still unwritten is kept in memory, served, and written under the lease at the next
+  read or `modify`, if its version is still the stored one.
 - The lease holder is a random ID per process (two processes on one directory never share one),
   shown by the operator's `label` when set, never a host.
+- In the Docker image both directory variables name the volume, so with the store on the image
+  needs `PI_CODING_AGENT_DIR` moved; the refusal says so (`docs/shared-credentials.md`).
 - Every 30 s the proxy lists the store (`src/pi/credential-store/watch.ts`): a login another
   instance signed in gets its `{provider}-N` provider registered and is served, one logged out stops
   being served, without a restart.

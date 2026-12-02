@@ -18,10 +18,21 @@ import type {
   StoredLogin
 } from '@proxy/pi/credential-store/backend'
 
+/**
+ * A lost connection, as Node reports one: a code, and a message naming the endpoint.
+ *
+ * @returns the error
+ */
+function lostConnection(): Error {
+  return Object.assign(new Error('connect ETIMEDOUT dynamodb.example'), { code: 'ETIMEDOUT' })
+}
+
 /** A shared backend held in memory; see the module comment. */
 export class MemoryCredentialBackend implements CredentialBackend {
   /** When set, every call rejects as an unreachable table would. */
   unreachable = false
+  /** How many of the next writes fail as a lost connection would, before any lands. */
+  failWrites = 0
   /** Writes that landed, in order: each login and the version it became. */
   readonly writes: { login: string; version: number }[] = []
   readonly #logins = new Map<string, StoredLogin>()
@@ -107,6 +118,10 @@ export class MemoryCredentialBackend implements CredentialBackend {
     expectedVersion: number
   ): Promise<boolean> {
     await this.#call()
+    if (this.failWrites > 0) {
+      this.failWrites -= 1
+      throw lostConnection()
+    }
     const current = this.#logins.get(login)
     if ((current?.version ?? 0) !== expectedVersion) return false
     const version = expectedVersion + 1
@@ -134,6 +149,6 @@ export class MemoryCredentialBackend implements CredentialBackend {
    */
   async #call(): Promise<void> {
     await Promise.resolve()
-    if (this.unreachable) throw new Error('connect ETIMEDOUT dynamodb.example')
+    if (this.unreachable) throw lostConnection()
   }
 }

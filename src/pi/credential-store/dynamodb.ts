@@ -38,6 +38,13 @@ import {
 /** Logger for the DynamoDB backend: login names and table problems, never a credential. */
 const dynamoLogger = proxyLogger('pi', 'credential-store')
 
+/** How long connecting to AWS may take. */
+const CONNECT_TIMEOUT_MS = 3000
+/** How long one AWS call may take once connected. */
+const REQUEST_TIMEOUT_MS = 5000
+/** How many times the SDK tries a call, its own retries included. */
+const AWS_ATTEMPTS = 3
+
 /** Attribute names, through placeholders so none collides with a DynamoDB reserved word. */
 const NAMES = {
   '#pool': 'pool',
@@ -331,9 +338,15 @@ export async function checkDynamoDbTable(
  * @throws Error naming the problem when the table won't do, or what AWS answered
  */
 export async function openDynamoDbBackend(config: DynamoDbStoreConfig): Promise<CredentialBackend> {
-  const region = config.region === undefined ? {} : { region: config.region }
-  const dynamo = new DynamoDBClient(region)
-  const problem = await checkDynamoDbTable(dynamo, new KMSClient(region), config.table)
+  // The SDK's HTTP handler waits forever by default: a lost network would hang every read pi makes
+  // instead of failing over to the last version read.
+  const options = {
+    ...(config.region === undefined ? {} : { region: config.region }),
+    maxAttempts: AWS_ATTEMPTS,
+    requestHandler: { connectionTimeout: CONNECT_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS }
+  }
+  const dynamo = new DynamoDBClient(options)
+  const problem = await checkDynamoDbTable(dynamo, new KMSClient(options), config.table)
   if (problem !== undefined) throw new Error(problem)
   return new DynamoDbCredentialBackend(dynamo, config)
 }

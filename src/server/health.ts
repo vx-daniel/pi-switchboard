@@ -177,7 +177,15 @@ const sharedStoreSchema = z
         'Whether the last call to the store succeeded. `false` fails the check: the proxy serves ' +
         'the logins it last read until their tokens expire, and refreshes none until it is back.'
     }),
-    error: z.string().trim().optional().meta({ description: 'Why, while unreachable.' }),
+    error: z
+      .string()
+      .trim()
+      .optional()
+      .meta({
+        description:
+          "While unreachable: the failure's code or name (`ETIMEDOUT`, `AccessDeniedException`); " +
+          'the message is in the proxy log.'
+      }),
     instance: z.string().trim().meta({
       description: 'This proxy, as its leases name it: its `label`, or a random ID; never a host.'
     }),

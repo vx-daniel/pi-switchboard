@@ -13,8 +13,13 @@
  *   clock skew, and then the version condition still decides.
  * - A store that can't be reached serves the last version read, and refuses every write, so no
  *   refresh starts until it is reached again.
- * - Reads are cached briefly ({@link READ_CACHE_MS}): an access token stays good after another
- *   instance refreshes it, and a refresh always re-reads under the lease.
+ * - Every read asks the backend for the latest version (principle III: "Reads MUST return the
+ *   latest version"); only when it can't be reached is the last version read served.
+ * - In one process, `modify` and `delete` run one at a time per login: the lease names the
+ *   process, so it can't keep two of the process's own calls apart.
+ * - Once pi's function returns a refreshed credential, pi has spent the old refresh token, so its
+ *   write is retried ({@link WRITE_ATTEMPTS}); if it still fails, the credential is kept in memory,
+ *   served, and written at the next read or write (conditional on the version read, as any).
  *
  * @packageDocumentation
  */
@@ -30,7 +35,7 @@ import type {
 } from '@earendil-works/pi-ai'
 import { proxyLogger } from '@proxy/logging'
 import type { CredentialBackend, Lease, StoredLogin } from '@proxy/pi/credential-store/backend'
-import { errorMessage } from '@proxy/utils/guards'
+import { errorMessage, isRecord } from '@proxy/utils/guards'
 
 /** Logger for the shared store: login names, versions and holder IDs, never a credential. */
 const storeLogger = proxyLogger('pi', 'credential-store')
@@ -49,14 +54,10 @@ const FIRST_RETRY_MS = 100
 const MAX_RETRY_MS = 1000
 /** How much each pause grows over the last. */
 const RETRY_GROWTH = 2
-/** How long a read is served from memory before the backend is asked again. */
-export const READ_CACHE_MS = 10_000
-
-/** A login as last read, and when. */
-interface CachedLogin {
-  readonly login: StoredLogin
-  readonly readAt: number
-}
+/** How many times a write is tried before its credential is kept in memory to write later. */
+export const WRITE_ATTEMPTS = 4
+/** The pause before a write's second attempt; it grows by {@link RETRY_GROWTH}. */
+const FIRST_WRITE_RETRY_MS = 250
 
 /** One login's place in the store, for health and the console: never its credential. */
 export interface StoredLoginStatus {
@@ -112,6 +113,18 @@ function holderName(lease: Lease): string {
   return lease.label ?? lease.holder
 }
 
+/**
+ * Names a backend failure for health: its code (`ECONNREFUSED`) or name
+ * (`AccessDeniedException`), never its message.
+ *
+ * @param error - the failure
+ * @returns the code or name
+ */
+function failureCode(error: unknown): string {
+  if (isRecord(error) && typeof error['code'] === 'string') return error['code']
+  return error instanceof Error ? error.name : 'Error'
+}
+
 /** pi's credential store over a shared backend; see the module comment for its rules. */
 export class SharedCredentialStore implements CredentialStore {
   /** This process's lease holder ID: random, so two processes on one directory never share one. */
@@ -120,7 +133,11 @@ export class SharedCredentialStore implements CredentialStore {
   readonly #label: string | undefined
   readonly #now: () => number
   readonly #sleep: (milliseconds: number, signal: AbortSignal | undefined) => Promise<void>
-  readonly #cache = new Map<string, CachedLogin>()
+  readonly #cache = new Map<string, StoredLogin>()
+  /** Credentials pi returned whose write failed: each as the version read under the lease. */
+  readonly #unsaved = new Map<string, StoredLogin>()
+  /** Each login's last `modify` or `delete` in this process, which the next one waits for. */
+  readonly #queues = new Map<string, Promise<void>>()
   #listed = false
   #failure: string | undefined
 
@@ -137,8 +154,8 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
-   * Reads a login's credential: from memory when read lately, else from the backend, else (when
-   * the backend can't be reached) the last version read.
+   * Reads a login's latest credential from the backend; when it can't be reached, the last version
+   * read. A credential whose write failed is written first, and served until it is.
    *
    * @param providerId - the login's provider ID
    * @param options - cancels the read
@@ -147,16 +164,18 @@ export class SharedCredentialStore implements CredentialStore {
    */
   async read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
     options?.signal?.throwIfAborted()
-    const cached = this.#cache.get(providerId)
-    if (cached !== undefined && this.#now() - cached.readAt < READ_CACHE_MS) {
-      return cached.login.credential
+    if (this.#unsaved.has(providerId)) {
+      await this.#serialized(providerId, () => this.#flush(providerId))
     }
+    const unsaved = this.#unsaved.get(providerId)
+    if (unsaved !== undefined) return unsaved.credential
+    const cached = this.#cache.get(providerId)
     try {
       const login = await this.#reach(() => this.#backend.get(providerId))
       this.#remember(login ?? this.#absent(providerId))
       return login?.credential
     } catch (error) {
-      if (cached !== undefined) return cached.login.credential
+      if (cached !== undefined) return cached.credential
       throw error
     }
   }
@@ -178,7 +197,7 @@ export class SharedCredentialStore implements CredentialStore {
       if (!this.#listed) throw error
     }
     const infos: CredentialInfo[] = []
-    for (const { login } of this.#cache.values()) {
+    for (const login of this.#cache.values()) {
       if (login.credential !== undefined) {
         infos.push({ providerId: login.login, type: login.credential.type })
       }
@@ -202,14 +221,18 @@ export class SharedCredentialStore implements CredentialStore {
     fn: (current: Credential | undefined) => Promise<Credential | undefined>,
     options?: AuthOperationOptions
   ): Promise<Credential | undefined> {
-    const login = await this.#lease(providerId, options?.signal)
-    try {
-      const next = await fn(login.credential)
-      if (next === undefined) return login.credential
-      return await this.#write(login, next)
-    } finally {
-      await this.#release(providerId)
-    }
+    return this.#serialized(providerId, async () => {
+      const leased = await this.#lease(providerId, options?.signal)
+      try {
+        // A credential pi returned earlier but couldn't be written goes first: pi sees it.
+        const login = await this.#settleUnsaved(leased)
+        const next = await fn(login.credential)
+        if (next === undefined) return login.credential
+        return await this.#write(login, next)
+      } finally {
+        await this.#release(providerId)
+      }
+    })
   }
 
   /**
@@ -220,11 +243,37 @@ export class SharedCredentialStore implements CredentialStore {
    * @throws Error when the lease can't be taken in time or the backend can't be reached
    */
   async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
-    const login = await this.#lease(providerId, options?.signal)
+    await this.#serialized(providerId, async () => {
+      this.#unsaved.delete(providerId)
+      const login = await this.#lease(providerId, options?.signal)
+      try {
+        if (login.credential !== undefined) await this.#write(login, undefined)
+      } finally {
+        await this.#release(providerId)
+      }
+    })
+  }
+
+  /**
+   * Runs `run` after this process's earlier `modify` or `delete` of the same login has settled.
+   *
+   * @typeParam Result - what `run` returns
+   * @param providerId - the login's provider ID
+   * @param run - the operation
+   * @returns what `run` returns
+   */
+  async #serialized<Result>(providerId: string, run: () => Promise<Result>): Promise<Result> {
+    const previous = this.#queues.get(providerId) ?? Promise.resolve()
+    const result = previous.then(run)
+    const settled = result.then(
+      () => undefined,
+      () => undefined
+    )
+    this.#queues.set(providerId, settled)
     try {
-      if (login.credential !== undefined) await this.#write(login, undefined)
+      return await result
     } finally {
-      await this.#release(providerId)
+      if (this.#queues.get(providerId) === settled) this.#queues.delete(providerId)
     }
   }
 
@@ -235,7 +284,7 @@ export class SharedCredentialStore implements CredentialStore {
    */
   status(): SharedStoreStatus {
     const logins: StoredLoginStatus[] = []
-    for (const { login } of this.#cache.values()) {
+    for (const login of this.#cache.values()) {
       if (login.credential === undefined) continue
       const { lease } = login
       const held = lease !== undefined && lease.expiresAt > this.#now()
@@ -295,28 +344,70 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
-   * Writes a credential conditional on the version read under the lease; when a newer version
-   * dropped it, reads and returns that one.
+   * Writes a credential conditional on the version read under the lease, retrying a write that
+   * fails; when a newer version dropped it, reads and returns that one.
+   *
+   * @remarks
+   * A retry is safe past the lease: it is conditional on the same version, and one whose first try
+   * landed unseen finds its own version and returns it. A sign-in or refresh still unwritten after
+   * {@link WRITE_ATTEMPTS} is kept in memory, served, and written by the next read or write, since
+   * pi has spent the token it replaces; a logout that can't be written fails.
    *
    * @param login - the login as read under the lease
    * @param credential - the new credential, or `undefined` for a logout
-   * @returns the stored credential after the write
+   * @returns the stored credential after the write, or the unsaved one
+   * @throws Error when a logout can't be written
    */
   async #write(
     login: StoredLogin,
     credential: Credential | undefined
   ): Promise<Credential | undefined> {
-    const written = await this.#reach(() =>
-      this.#backend.write(login.login, credential, login.version)
-    )
-    if (written) {
-      this.#remember({ ...login, credential, version: login.version + 1 })
-      storeLogger.debug('Wrote {login} as version {version}', {
-        login: login.login,
-        version: login.version + 1
-      })
-      return credential
+    let pauseMs = FIRST_WRITE_RETRY_MS
+    let failure: unknown
+    for (let attempt = 1; attempt <= WRITE_ATTEMPTS; attempt += 1) {
+      try {
+        const written = await this.#reach(() =>
+          this.#backend.write(login.login, credential, login.version)
+        )
+        return written ? this.#wrote(login, credential) : await this.#dropped(login)
+      } catch (error) {
+        failure = error
+        if (attempt < WRITE_ATTEMPTS) await this.#sleep(pauseMs, undefined)
+        pauseMs *= RETRY_GROWTH
+      }
     }
+    if (credential === undefined) throw failure
+    this.#unsaved.set(login.login, { ...login, credential })
+    storeLogger.error(
+      'Could not write {login} to the shared credential store; serving it from memory until it can be written',
+      { login: login.login, version: login.version }
+    )
+    return credential
+  }
+
+  /**
+   * Records a write that landed.
+   *
+   * @param login - the login as read under the lease
+   * @param credential - what was written
+   * @returns the credential
+   */
+  #wrote(login: StoredLogin, credential: Credential | undefined): Credential | undefined {
+    this.#remember({ ...login, credential, version: login.version + 1 })
+    storeLogger.debug('Wrote {login} as version {version}', {
+      login: login.login,
+      version: login.version + 1
+    })
+    return credential
+  }
+
+  /**
+   * Reads back the newer version that dropped a write.
+   *
+   * @param login - the login as read under the lease
+   * @returns the stored credential
+   */
+  async #dropped(login: StoredLogin): Promise<Credential | undefined> {
     const latest = await this.#reach(() => this.#backend.get(login.login))
     this.#remember(latest ?? this.#absent(login.login))
     storeLogger.warn(
@@ -324,6 +415,51 @@ export class SharedCredentialStore implements CredentialStore {
       { login: login.login, version: latest?.version ?? 0, readVersion: login.version }
     )
     return latest?.credential
+  }
+
+  /**
+   * Writes a login's unsaved credential under the lease, if it is still the version read when pi
+   * returned it; a newer version drops it.
+   *
+   * @param login - the login as read under the lease
+   * @returns the login after the write
+   * @throws Error when the backend can't be reached; the credential stays unsaved
+   */
+  async #settleUnsaved(login: StoredLogin): Promise<StoredLogin> {
+    const unsaved = this.#unsaved.get(login.login)
+    if (unsaved === undefined) return login
+    if (unsaved.version === login.version) {
+      const written = await this.#reach(() =>
+        this.#backend.write(login.login, unsaved.credential, login.version)
+      )
+      if (written) {
+        this.#unsaved.delete(login.login)
+        this.#wrote(login, unsaved.credential)
+        return { ...login, credential: unsaved.credential, version: login.version + 1 }
+      }
+    }
+    this.#unsaved.delete(login.login)
+    await this.#dropped(unsaved)
+    return (await this.#reach(() => this.#backend.get(login.login))) ?? this.#absent(login.login)
+  }
+
+  /**
+   * Writes a login's unsaved credential, under its lease; still unreachable, it stays unsaved.
+   *
+   * @param providerId - the login's provider ID
+   */
+  async #flush(providerId: string): Promise<void> {
+    if (!this.#unsaved.has(providerId)) return
+    try {
+      const login = await this.#lease(providerId, undefined)
+      try {
+        await this.#settleUnsaved(login)
+      } finally {
+        await this.#release(providerId)
+      }
+    } catch {
+      // Unreachable or leased elsewhere still: the credential stays unsaved and served.
+    }
   }
 
   /**
@@ -335,8 +471,8 @@ export class SharedCredentialStore implements CredentialStore {
     try {
       await this.#reach(() => this.#backend.releaseLease(providerId, this.holder))
       const cached = this.#cache.get(providerId)
-      if (cached?.login.lease?.holder === this.holder) {
-        this.#remember({ ...cached.login, lease: undefined })
+      if (cached?.lease?.holder === this.holder) {
+        this.#remember({ ...cached, lease: undefined })
       }
     } catch (error) {
       storeLogger.warn('Could not release the lease on {login}; it lapses on its own: {error}', {
@@ -369,7 +505,8 @@ export class SharedCredentialStore implements CredentialStore {
           error: reason
         })
       }
-      this.#failure = reason
+      // Health shows the code or name only: AWS messages can name the account, role and endpoint.
+      this.#failure = failureCode(error)
       throw error
     }
   }
@@ -380,7 +517,7 @@ export class SharedCredentialStore implements CredentialStore {
    * @param login - the login
    */
   #remember(login: StoredLogin): void {
-    this.#cache.set(login.login, { login, readAt: this.#now() })
+    this.#cache.set(login.login, login)
   }
 
   /**

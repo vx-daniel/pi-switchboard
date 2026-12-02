@@ -23,7 +23,7 @@ A subscription login (Claude, ChatGPT) keeps a refresh token that works once: wh
 
 One table can hold several pools; a proxy reads and writes only its own pool's items.
 
-**AWS credentials for each proxy**, from the AWS SDK's usual places: an instance role on EC2, `AWS_PROFILE`, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Never from pi's logins. The identity needs this, and nothing more:
+**AWS credentials for each proxy**, from the AWS SDK's usual places: an instance role on EC2, `AWS_PROFILE`, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Never from pi's logins. The identity needs at least this:
 
 ```json
 {
@@ -44,14 +44,19 @@ One table can hold several pools; a proxy reads and writes only its own pool's i
     },
     {
       "Effect": "Allow",
-      "Action": "kms:DescribeKey",
-      "Resource": "arn:aws:kms:REGION:ACCOUNT:key/KEY-ID"
+      "Action": ["kms:DescribeKey", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:REGION:ACCOUNT:key/KEY-ID",
+      "Condition": {
+        "StringEquals": { "kms:ViaService": "dynamodb.REGION.amazonaws.com" }
+      }
     }
   ]
 }
 ```
 
-`dynamodb:LeadingKeys` keeps a proxy to its own pool. `DescribeTable` and `kms:DescribeKey` let the proxy check, at startup, that the table is encrypted under your key. The key's own policy must let DynamoDB use it for the table, as for any customer-managed key.
+`dynamodb:LeadingKeys` keeps a proxy to its own pool. `DescribeTable` and `kms:DescribeKey` let the proxy check, at startup, that the table is encrypted under your key. With a customer-managed key, DynamoDB decrypts the table's key on behalf of each caller, so the proxy's identity also needs `kms:Decrypt` through DynamoDB (`kms:ViaService`), granted here or in the key's own policy, which must also let DynamoDB use the key, as for any customer-managed key.
+
+> **Not yet checked against real AWS.** This policy follows AWS's documentation; it is checked against a real table and key in #401's live check. Until then, an `AccessDeniedException` at startup or on a request points here.
 
 ## Turning it on
 
@@ -83,9 +88,23 @@ The section is read when the proxy starts; restart it after a change. A section 
 
 - **The proxy's `auth.json` is not read.** Its logins are the table's alone; an environment key (`ANTHROPIC_API_KEY`) or a `models.json` key still works as before.
 - **It refuses to start** when its directory is pi's own (`PI_SWITCHBOARD_AGENT_DIR` pointed at `~/.pi/agent`, [Where the files are](configuration.md#where-the-files-are)): a plain `pi` there could spend a refresh token the table holds. It also refuses when the table has other keys, isn't under a customer-managed key, or AWS can't be reached at startup.
-- **Refreshing.** pi still decides when a token needs refreshing. The proxy that refreshes first takes the login's lease in the table (a minute), reads the latest version under it, refreshes, and writes the next version; another proxy that wanted to refresh waits, then uses the new token. A proxy that dies holding a lease loses it after a minute.
-- **The table unreachable.** A proxy keeps serving the logins it last read until their tokens expire, refreshes none, and fails `GET /healthz/creds` until it reaches the table again.
+- **Refreshing.** pi still decides when a token needs refreshing. The proxy that refreshes first takes the login's lease in the table (a minute), reads the latest version under it, refreshes, and writes the next version; another proxy that wanted to refresh waits, then uses the new token. A proxy that dies holding a lease loses it after a minute. A write that fails is retried; one that still fails is kept in memory and served, and written once the table is back, since the old token is already spent.
+- **Every request reads the table.** pi reads a login's credential for each request, and each read asks the table for the latest version: a few milliseconds from the same region, more from far away. Calls to AWS time out after a few seconds.
+- **The table unreachable.** A proxy keeps serving the logins it last read until their tokens expire, refreshes none, and fails `GET /healthz/creds` until it reaches the table again. The health check names the failure by its code (`ETIMEDOUT`, `AccessDeniedException`); the message is in the log.
 - **The pi extension** lists the table's logins too, and needs the same AWS credentials in the environment pi starts from.
+
+## In Docker
+
+The image sets both `PI_SWITCHBOARD_AGENT_DIR` and pi's `PI_CODING_AGENT_DIR` to its volume, so the proxy there runs from pi's own directory, and with the store on it refuses to start. Give pi another directory, which the proxy then never uses:
+
+```yaml
+services:
+  proxy:
+    environment:
+      PI_CODING_AGENT_DIR: /tmp/pi-unused
+```
+
+Sign logins in with the proxy's own console in the container, on another port than the running proxy's: `docker compose exec -it proxy node dist/index.mjs tui --port 4142`, then `n`. Not with the image's `pi` login command, which writes pi's own `auth.json`. Or sign in from any other proxy on the pool. AWS credentials come from the host's instance role, or the usual `AWS_*` variables in `environment`.
 
 ## Signing in
 

@@ -604,7 +604,7 @@
                 "description": "Whether the last call to the store succeeded. `false` fails the check: the proxy serves the logins it last read until their tokens expire, and refreshes none until it is back."
               },
               "error": {
-                "description": "Why, while unreachable.",
+                "description": "While unreachable: the failure's code or name (`ETIMEDOUT`, `AccessDeniedException`); the message is in the proxy log.",
                 "type": "string"
               },
               "instance": {
