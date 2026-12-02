@@ -1,0 +1,198 @@
+/**
+ * The proxy with the shared credential store on (#401): pi's credentials are the store's, never the
+ * proxy's `auth.json`; a sign-in is written to the store; the store's reachability decides
+ * `/healthz/creds`; pi's own directory is refused; and with the section absent, nothing changes and
+ * the AWS SDK never loads. The DynamoDB backend is replaced by the in-memory test double.
+ */
+
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { CredentialBackend } from '@proxy/pi/credential-store/backend'
+import { SharedCredentialStore } from '@proxy/pi/credential-store/shared-store'
+import { syncStoreLogins } from '@proxy/pi/credential-store/watch'
+import { getAvailableModels, getRuntime, initRegistry } from '@proxy/pi/registry'
+import { createApp } from '@proxy/server/app'
+import { fileConfigReader } from '@proxy/server/routes'
+import { runLogin } from '@proxy/tui/login'
+import { isRecord } from '@proxy/utils/guards'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+
+import { writeProxyConfig } from '../fixtures/agent-dir'
+import { scriptedScreens } from '../fixtures/login-screens'
+import { MemoryCredentialBackend } from '../fixtures/memory-credential-backend'
+import { jsonBody, testConfig } from '../helpers'
+
+const opened = vi.hoisted((): { backend: CredentialBackend | undefined; count: number } => ({
+  backend: undefined,
+  count: 0
+}))
+
+vi.mock('@proxy/pi/credential-store/dynamodb', () => ({
+  openDynamoDbBackend: async () => {
+    opened.count += 1
+    await Promise.resolve()
+    return opened.backend
+  }
+}))
+
+/** The proxy's directory for the test. */
+let directory = ''
+/** The table, in memory. */
+let backend = new MemoryCredentialBackend()
+
+/** The proxy's own `auth.json`: an API-key login the store must hide while it is on. */
+const FILE_LOGIN = JSON.stringify({
+  openrouter: { type: 'api_key', key: 'notarealsecret-file-openrouter-key' }
+})
+
+/** The `credentialStore` section that turns the store on. */
+const STORE_ON = { credentialStore: { backend: 'dynamodb', table: 'pool-logins', label: 'box-a' } }
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-store-'))
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', directory)
+  writeFileSync(join(directory, 'auth.json'), FILE_LOGIN, { mode: 0o600 })
+  backend = new MemoryCredentialBackend()
+  backend.seed('groq', { type: 'api_key', key: 'notarealsecret-store-groq-key' })
+  opened.backend = backend
+  opened.count = 0
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(directory, { recursive: true, force: true })
+})
+
+/**
+ * Lists the providers whose models are available.
+ *
+ * @returns their IDs, once each, sorted
+ */
+function servedProviders(): string[] {
+  return [...new Set(getAvailableModels().map((model) => model.provider))].toSorted()
+}
+
+/**
+ * Asks the proxy for `/healthz/creds`.
+ *
+ * @returns its status, its body, and the body's `credentialStore`
+ */
+async function credsHealth(): Promise<{ status: number; body: unknown; store: unknown }> {
+  const response = await createApp(testConfig(), fileConfigReader).request('/healthz/creds')
+  const body = await jsonBody(response)
+  return {
+    status: response.status,
+    body,
+    store: isRecord(body) ? body['credentialStore'] : undefined
+  }
+}
+
+describe('with the shared credential store on', () => {
+  // Catches the proxy serving its auth.json beside the store (a second spender of a login the
+  // store holds), or a sign-in written to the file instead of the store, where no other instance
+  // sees it.
+  test("serves the store's logins, not auth.json's, and a sign-in goes to the store", async () => {
+    writeProxyConfig(directory, STORE_ON)
+    await initRegistry()
+    const before = servedProviders()
+    const { screens } = scriptedScreens({
+      choose: 'unused',
+      answer: 'notarealsecret-second-groq-key',
+      signal: new AbortController().signal
+    })
+
+    await runLogin(
+      getRuntime(),
+      { providerId: 'groq-2', type: 'api_key', deviceId: () => 'device' },
+      screens
+    )
+
+    expect({
+      before,
+      stored: backend.peek('groq-2'),
+      file: readFileSync(join(directory, 'auth.json'), 'utf-8')
+    }).toEqual({
+      before: ['groq'],
+      stored: {
+        login: 'groq-2',
+        credential: { type: 'api_key', key: 'notarealsecret-second-groq-key' },
+        version: 1,
+        lease: undefined
+      },
+      file: FILE_LOGIN
+    })
+  })
+
+  // Catches an unreachable store reading as healthy (a pool would keep routing to an instance
+  // that can't refresh), or the report naming a credential.
+  test('/healthz/creds fails while the store is unreachable, and reports logins by version', async () => {
+    writeProxyConfig(directory, STORE_ON)
+    await initRegistry()
+    const up = await credsHealth()
+    backend.unreachable = true
+    const down = await credsHealth()
+
+    expect({
+      up: { status: up.status, store: up.store },
+      down: { status: down.status, reachable: isRecord(down.store) && down.store['reachable'] },
+      leaked: JSON.stringify([up.body, down.body]).includes('notarealsecret')
+    }).toEqual({
+      up: {
+        status: 200,
+        store: { reachable: true, instance: 'box-a', logins: [{ login: 'groq', version: 1 }] }
+      },
+      down: { status: 503, reachable: false },
+      leaked: false
+    })
+  })
+
+  // Catches the store used from pi's own directory, where a plain `pi` could refresh a login the
+  // store holds (one login, one spender).
+  test("refuses to start from pi's own directory, before reaching the store", async () => {
+    vi.stubEnv('PI_CODING_AGENT_DIR', directory)
+    writeProxyConfig(directory, STORE_ON)
+
+    await expect(initRegistry()).rejects.toThrow(
+      "the shared credential store is on, but the proxy runs from pi's own directory"
+    )
+    expect(opened.count).toBe(0)
+  })
+
+  // Catches a login made on another instance served here only after a restart (a headless
+  // instance could never pick one up), or a login logged out elsewhere still served here.
+  test('serves a login another instance signs in, and stops serving one it logs out', async () => {
+    writeProxyConfig(directory, STORE_ON)
+    await initRegistry()
+    const elsewhere = new SharedCredentialStore({ backend, label: 'box-b' })
+    const known = new Set(['groq'])
+
+    await elsewhere.modify('groq-2', async () => ({
+      type: 'api_key',
+      key: 'notarealsecret-elsewhere-groq-key'
+    }))
+    const signedIn = (await syncStoreLogins(getRuntime(), known)) && servedProviders()
+    await elsewhere.delete('groq')
+    const loggedOut = (await syncStoreLogins(getRuntime(), known)) && servedProviders()
+
+    expect({ signedIn, loggedOut }).toEqual({
+      signedIn: ['groq', 'groq-2'],
+      loggedOut: ['groq-2']
+    })
+  })
+})
+
+describe('with the shared credential store off', () => {
+  // Catches the store reaching a proxy that never turned it on: its auth.json would go unserved,
+  // or the AWS SDK would load in every proxy.
+  test('serves auth.json as before, and never opens the store', async () => {
+    writeProxyConfig(directory, {})
+    await initRegistry()
+
+    expect({ providers: servedProviders(), opened: opened.count }).toEqual({
+      providers: ['openrouter'],
+      opened: 0
+    })
+  })
+})

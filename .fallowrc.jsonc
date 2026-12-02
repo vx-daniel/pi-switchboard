@@ -17,6 +17,7 @@
     "src/openai/model-exposure.ts",
     "src/logging/index.ts",
     "src/sync/zed.ts",
+    "src/pi/credential-store/open.ts",
     // The standalone binary's entry, compiled by `scripts/build-binary.ts` (`bun build --compile`), not by tsdown.
     "src/standalone/main.ts",
     // The admin UI's page (#367): `src/admin/web/index.html` loads both, built by `vite.admin.config.ts`, whose

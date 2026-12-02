@@ -47,6 +47,7 @@ import {
   getCredentialStatuses,
   getLoginRegistration,
   getModelsJsonError,
+  getSharedStoreStatus,
   providerCredentialStatusSchema
 } from '@proxy/pi/registry'
 import { cooldownView, cooldownViewSchema } from '@proxy/server/cooldowns'
@@ -168,6 +169,34 @@ const credentialQuotaSchema = z
       'it reports none. A window that has reset since is left out.'
   })
 
+/** The shared credential store's part of `/healthz/creds` (#401). Documents; never parsed. */
+const sharedStoreSchema = z
+  .object({
+    reachable: z.boolean().meta({
+      description:
+        'Whether the last call to the store succeeded. `false` fails the check: the proxy serves ' +
+        'the logins it last read until their tokens expire, and refreshes none until it is back.'
+    }),
+    error: z.string().trim().optional().meta({ description: 'Why, while unreachable.' }),
+    instance: z.string().trim().meta({
+      description: 'This proxy, as its leases name it: its `label`, or a random ID; never a host.'
+    }),
+    logins: z.array(
+      z.object({
+        login: z.string().trim(),
+        version: z.int().meta({ description: 'How many writes the login has had.' }),
+        leaseHolder: z.string().trim().optional().meta({
+          description: 'Who holds its write lease now, by label or random ID.'
+        })
+      })
+    )
+  })
+  .meta({
+    description:
+      'Only with the shared credential store on: the logins it holds, as this proxy last read ' +
+      'them, never a credential.'
+  })
+
 /** `GET /healthz/creds`'s body. Documents the response; never parsed. */
 const credentialsHealthSchema = z
   .object({
@@ -188,7 +217,8 @@ const credentialsHealthSchema = z
           "With `loginsRegistered: false`: the failure's error code or name (`EACCES`, " +
           '`TimeoutError`); the message is in the proxy log.'
       }),
-    providers: z.array(providerCredentialStatusSchema.extend({ quota: credentialQuotaSchema }))
+    providers: z.array(providerCredentialStatusSchema.extend({ quota: credentialQuotaSchema })),
+    credentialStore: sharedStoreSchema.optional()
   })
   .meta({ id: 'CredentialsHealth' })
 
@@ -392,8 +422,9 @@ async function checkModels(
  *
  * @remarks
  * The route and `pi-switchboard doctor --verify` (#299) both read it. It fails when no provider
- * has a credential, or a verified one fails. Never a credential: provider IDs, how each is
- * configured, and for a failed verification a summary safe for a response.
+ * has a credential, a verified one fails, or the shared credential store (#401) can't be reached.
+ * Never a credential: provider IDs, how each is configured, for a failed verification a summary
+ * safe for a response, and the store's login versions and lease holders.
  *
  * @param verify - whether to resolve each credential now, which may refresh an OAuth token over
  *   the network
@@ -404,7 +435,11 @@ export async function credentialsHealthReport(
   verify: boolean
 ): Promise<HealthReport<CredentialsHealth>> {
   const providers = await getCredentialStatuses(verify)
-  const healthy = providers.length > 0 && providers.every((provider) => provider.verified !== false)
+  const store = await getSharedStoreStatus()
+  const healthy =
+    providers.length > 0 &&
+    providers.every((provider) => provider.verified !== false) &&
+    store?.reachable !== false
   const logins = getLoginRegistration()
   const body: CredentialsHealth = {
     status: healthy ? 'ok' : 'unavailable',
@@ -415,7 +450,8 @@ export async function credentialsHealthReport(
     providers: providers.map((provider) => ({
       ...provider,
       quota: credentialQuota(providerQuota(provider.provider))
-    }))
+    })),
+    ...(store === undefined ? {} : { credentialStore: { ...store, logins: [...store.logins] } })
   }
   return { body, healthy }
 }

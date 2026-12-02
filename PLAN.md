@@ -929,6 +929,40 @@ key command that resolves to nothing, pi's message names the command
 (`… from shell command: <command>`). Keep secrets out of key commands themselves (read them from a
 file or a secret manager the command calls).
 
+### Shared credential store (#401)
+
+Opt-in (`credentialStore` in `proxy-config.json`, read at startup); absent, pi's `auth.json` in the
+proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
+(`src/pi/credential-store/shared-store.ts`) through `ModelRuntime.create({ credentials })`, and
+`auth.json` is not read. The rules are constitution principle III's:
+
+- pi decides when to refresh and runs the refresh; the store only reads and writes. `modify` takes
+  the login's lease (60 s), reads its latest version under it, runs pi's function only with at least
+  30 s of lease left (pi bounds a refresh at 15 s), and writes the next version only if the stored
+  one is still the one read. A write that finds a newer version is dropped, and the newer
+  credential is what pi gets. A lease another holder keeps is waited on for up to 30 s, as pi waits
+  for `auth.json`'s lock.
+- Reads are served from memory for 10 s: an access token stays good after another instance
+  refreshes it, and a refresh always re-reads under the lease. A backend that can't be reached
+  serves the last version read and refuses every write, so no refresh starts; `/healthz/creds` fails
+  and its `credentialStore` section says so.
+- The lease holder is a random ID per process (two processes on one directory never share one),
+  shown by the operator's `label` when set, never a host.
+- Every 30 s the proxy lists the store (`src/pi/credential-store/watch.ts`): a login another
+  instance signed in gets its `{provider}-N` provider registered and is served, one logged out stops
+  being served, without a restart.
+- The one backend is DynamoDB (`dynamodb.ts`): partition key `pool`, sort key `login`, conditional
+  `UpdateItem`s, strongly consistent reads. At startup the table must have those keys and be
+  encrypted under a customer-managed KMS key (`DescribeTable`, `kms:DescribeKey`), and the proxy's
+  directory must not be pi's; otherwise it refuses to start. The AWS SDK loads only when the store
+  is on. Offline tests use an in-memory backend with DynamoDB's conditions
+  (`test/fixtures/memory-credential-backend.ts`).
+- The pi extension builds its model registry over the store too.
+- Not built yet: seeding a proxy's `auth.json` logins into the store, through the console (#401's
+  second part). Until then, logins are signed in again with the store on.
+
+User docs: [`docs/shared-credentials.md`](docs/shared-credentials.md).
+
 ### Per-request override
 
 Do not use the standard `Authorization: Bearer ...` header for upstream provider overrides.

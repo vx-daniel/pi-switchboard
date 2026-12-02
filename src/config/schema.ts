@@ -15,14 +15,22 @@ import { resolve } from 'node:path'
 import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
 import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
+import {
+  DynamoDbStoreConfigSchema,
+  readCredentialStore
+} from '@proxy/config/credential-store-schema'
 import type { FieldReader } from '@proxy/config/field-reader'
 import { BudgetSchema, BudgetsSchema, ProjectLabelSchema } from '@proxy/config/projects'
 import { validEntries, validList } from '@proxy/config/repair'
+import { readZedSync, ZED_DEFAULTS, ZedSyncConfigSchema } from '@proxy/config/zed-schema'
 import { proxyLogger } from '@proxy/logging'
 import { REASONING_EFFORTS, type ReasoningEffort } from '@proxy/openai/schemas'
 import { errorCode, isRecord, parseJsonOrUndefined } from '@proxy/utils/guards'
 import { MS_PER_SECOND } from '@proxy/utils/time'
 import * as z from 'zod'
+
+// Part of the package's `./config` entry, as it was before the section moved to its own module.
+export type { ZedSyncConfig } from '@proxy/config/zed-schema'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
@@ -155,17 +163,6 @@ export function parseIntText(text: string, schema: z.ZodInt): number | undefined
   const parsed = schema.safeParse(Number(trimmed))
   return parsed.success ? parsed.data : undefined
 }
-
-/** The `zed` section of the config: syncing the proxy's models into Zed's settings. */
-const ZedSyncConfigSchema = z.object({
-  /** Provider label in Zed's `openai_compatible` section. Trimmed; never empty. */
-  providerName: z.string().trim().min(1),
-  /** Sync models to Zed's settings.json when the config changes. */
-  autoSync: z.boolean()
-})
-
-/** The `zed` section of the config, as validated. */
-export type ZedSyncConfig = z.infer<typeof ZedSyncConfigSchema>
 
 /**
  * The upstream failures an alias's fallback chain can name (#67). A failure before the response
@@ -436,7 +433,9 @@ export const ProxyConfigSchema = z.object({
   logLevel: LogLevelSchema,
   routing: RoutingConfigSchema,
   zed: ZedSyncConfigSchema,
-  adminUi: AdminUiConfigSchema
+  adminUi: AdminUiConfigSchema,
+  /** The opt-in shared credential store (#401); absent means off, `auth.json` only. */
+  credentialStore: DynamoDbStoreConfigSchema.optional()
 })
 
 /** The proxy's config file contents, every field present and valid. */
@@ -500,10 +499,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   budgets: {},
   logLevel: 'info',
   routing: { reserve: {}, logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] } },
-  zed: {
-    providerName: 'Pi Proxy',
-    autoSync: false
-  },
+  zed: ZED_DEFAULTS,
   adminUi: ADMIN_UI_DEFAULTS
 }
 
@@ -643,22 +639,6 @@ function reportCorrections(corrected: readonly string[]): void {
 }
 
 /**
- * Reads the `zed` section, repairing invalid fields.
- *
- * @param raw - The section's raw value.
- * @param corrected - Collects the paths of repaired fields; appended to.
- * @returns The valid section.
- */
-function normalizeZedSyncConfig(raw: unknown, corrected: string[]): ZedSyncConfig {
-  const field = fieldReader<keyof ZedSyncConfig>(raw, corrected, 'zed')
-  const fields = ZedSyncConfigSchema.shape
-  return {
-    providerName: field('providerName', fields.providerName, () => DEFAULT_CONFIG.zed.providerName),
-    autoSync: field('autoSync', fields.autoSync, () => DEFAULT_CONFIG.zed.autoSync)
-  }
-}
-
-/**
  * Reads the `routing.logins` section, repairing invalid fields.
  *
  * @param raw - The section's raw value.
@@ -754,8 +734,12 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
     budgets: field('budgets', fields.budgets, validBudgets),
     logLevel: field('logLevel', fields.logLevel, () => DEFAULT_CONFIG.logLevel),
     routing: normalizeRoutingConfig(isRecord(raw) ? raw['routing'] : undefined, corrected),
-    zed: normalizeZedSyncConfig(isRecord(raw) ? raw['zed'] : undefined, corrected),
-    adminUi: readAdminUi(isRecord(raw) ? raw['adminUi'] : undefined, corrected, fieldReader)
+    zed: readZedSync(isRecord(raw) ? raw['zed'] : undefined, corrected, fieldReader),
+    adminUi: readAdminUi(isRecord(raw) ? raw['adminUi'] : undefined, corrected, fieldReader),
+    credentialStore: readCredentialStore(
+      isRecord(raw) ? raw['credentialStore'] : undefined,
+      corrected
+    )
   }
   reportCorrections(corrected)
   return config
