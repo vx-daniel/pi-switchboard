@@ -176,18 +176,28 @@ async function confirmMove(
  * @returns the question
  */
 function removalQuestion(leftovers: Leftovers): string {
-  const count = leftovers.same.length + leftovers.different.length
-  const same =
-    leftovers.same.length === 0
-      ? ''
-      : ` The same credential as the store's, so nothing is lost: ${leftovers.same.join(', ')}.`
-  const different =
-    leftovers.different.length === 0
-      ? ''
-      : ` Not the store's credential (another account, or an older copy of the same one): ${leftovers.different.join(', ')}. For another account, sign it in again under another name first.`
+  const { same, different, loggedOut } = leftovers
+  const count = same.length + different.length + loggedOut.length
+  /**
+   * Says one group's sentence, or nothing for an empty group.
+   *
+   * @param logins - the group
+   * @param lead - what the group is
+   * @param tail - what to do about it, if anything
+   * @returns the sentence
+   */
+  const sentence = (logins: readonly string[], lead: string, tail = ''): string =>
+    logins.length === 0 ? '' : ` ${lead}: ${logins.join(', ')}.${tail}`
   return (
     `Remove ${String(count)} logins from auth.json, keeping the store's records of them? ` +
-    `With the store on, these copies are never served.${same}${different}`
+    `With the store on, these copies are never served.${sentence(
+      same,
+      "The same credential as the store's, so nothing is lost"
+    )}${sentence(
+      different,
+      "Not the store's credential (another account, or an older copy of the same one)",
+      ' For another account, sign it in again under another name first.'
+    )}${sentence(loggedOut, 'Logged out across the pool', ' To use one again, sign in again.')}`
   )
 }
 

@@ -197,7 +197,7 @@ describe('seeding the shared store from auth.json', () => {
       stored: undefined,
       file: ['anthropic'],
       asked: expect.stringMatching(
-        /^Remove 1 logins from auth\.json.*Not the store's credential.*: anthropic\./u
+        /^Remove 1 logins from auth\.json.*With the store on, these copies are never served\. Logged out across the pool: anthropic\. To use one again, sign in again\.$/u
       )
     })
   })
@@ -307,6 +307,28 @@ describe('seeding the shared store from auth.json', () => {
 
     expect({ removed: report.removed, file: await loginsIn(file) }).toEqual({
       removed: [{ login: 'groq', result: 'kept' }],
+      file: ['groq']
+    })
+  })
+
+  // Catches the removal question sorting from this process's remembered copies when the store
+  // can't be reached: the logins were just read, so a cached read would quietly succeed.
+  test('when the store becomes unreachable before the removal question, says so and asks nothing', async () => {
+    const { file, backend, store } = await setUp(['groq'], ['groq'])
+    const { screens, asked } = scripted({ remove: REMOVE })
+    await store.read('groq')
+    const listing = backend.list.bind(backend)
+    backend.list = async () => {
+      const logins = await listing()
+      backend.unreachable = true
+      return logins
+    }
+
+    const report = await runSeed(screens, { store, ...PLACE }, file)
+
+    expect({ report, asked, file: await loginsIn(file) }).toEqual({
+      report: { moved: [], removed: [] },
+      asked: [expect.stringMatching(/^Couldn't compare auth\.json with the store: /u)],
       file: ['groq']
     })
   })
