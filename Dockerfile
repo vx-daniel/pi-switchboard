@@ -52,9 +52,10 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /src/dist ./dist
 COPY package.json ./
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/pi-switchboard-entrypoint
-# Docker initializes a new named volume from this directory, ownership included. The node user is
-# UID 1000, as in the earlier number-5 images, so their login volumes keep working.
-RUN mkdir -p /home/node/.pi/agent && chown -R node:node /home/node/.pi
+# Docker initializes a new named volume from this directory, ownership and mode included. The node
+# user is UID 1000, as in the earlier number-5 images, so their login volumes keep working. 0700:
+# the volume holds the logins and the token, and the proxy warns about a directory others can read.
+RUN mkdir -p /home/node/.pi && mkdir -m 700 /home/node/.pi/agent && chown -R node:node /home/node/.pi
 USER node
 EXPOSE 4141
 # /healthz is the proxy's unauthenticated liveness check: the process listens and pi's model

@@ -142,6 +142,8 @@ The login, `proxy-config.json` and the stats stay in the volume. `docker compose
 
 An existing login volume from an earlier deployment works unchanged when it was mounted at the same path for the same UID: declare it in `compose.yaml` as an `external` volume under its name.
 
+A volume made by an image before #408 is open to other users (mode `755`), and the proxy says so in a warning at every start. Narrow it once: `docker compose exec proxy chmod 700 /home/node/.pi/agent`. A new volume is `700` already.
+
 ## When it doesn't start
 
 | Symptom | Cause |
