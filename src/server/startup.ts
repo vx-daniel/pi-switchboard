@@ -12,6 +12,7 @@
 import type { ServerType } from '@hono/node-server'
 import { serve } from '@hono/node-server'
 import { getLogLevels, isLogLevel } from '@logtape/logtape'
+import { ensureSwitchboardAgentDir } from '@proxy/config/agent-dir'
 import {
   type CliOverrides,
   type InvalidAuthCause,
@@ -330,6 +331,9 @@ export function loadConfigWithLogging(args: CliArgs, output: LogOutput): ServerC
     'info'
   )
   configureLogging({ level: earlyLogLevel, format, write })
+  // A first run has no directory yet: create it owner-only before the console's log file, the
+  // config file or the stats file opens there (#408).
+  ensureSwitchboardAgentDir()
 
   const config = reloadConfig(args)
   if (config === undefined) return undefined

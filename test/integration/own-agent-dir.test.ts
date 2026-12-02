@@ -4,15 +4,32 @@
  * no login says how to sign in; pointed at pi's directory on purpose, it serves pi's as before.
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
+import { saveConfigToFile, DEFAULT_CONFIG } from '@proxy/config/schema'
 import { configureLogging } from '@proxy/logging'
+import { rotatingFileSink } from '@proxy/logging/rotating-file'
 import { getAvailableModels, getEnabledModels, initRegistry } from '@proxy/pi/registry'
+import { loadConfigWithLogging } from '@proxy/server/startup'
 import { isRecord } from '@proxy/utils/guards'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+
+/** Permission bits of an owner-only directory. */
+const OWNER_ONLY_DIR = 0o700
+/** Masks a mode down to its permission bits. */
+const PERMISSION_BITS = 0o777
 
 /** An API-key login for a built-in provider: its models are served wherever this file is read. */
 const PI_LOGIN = JSON.stringify({
@@ -157,5 +174,40 @@ describe("the proxy's own directory", () => {
     await initRegistry()
 
     expect(warnings).toEqual([])
+  })
+})
+
+describe('a first run, with no directory yet', () => {
+  // Catches the console's log file failing on a first run (#409 review): it opens before pi's
+  // runtime creates the directory, and a sink whose file won't open stops for good.
+  test('startup creates the directory owner-only, before the console log opens there', () => {
+    const write = vi.fn<(line: string) => void>()
+    loadConfigWithLogging({}, { format: 'json', write })
+    const logPath = join(proxyDirectory, 'pi-switchboard.log')
+    const failures: unknown[] = []
+    const sink = rotatingFileSink(logPath, 1000, (error) => failures.push(error))
+    sink({
+      category: ['pi-switchboard', 'server'],
+      level: 'info',
+      message: ['first run'],
+      rawMessage: 'first run',
+      properties: {},
+      timestamp: Date.now()
+    })
+    sink[Symbol.dispose]()
+
+    expect({
+      mode: statSync(proxyDirectory).mode & PERMISSION_BITS,
+      logged: existsSync(logPath),
+      failures
+    }).toEqual({ mode: OWNER_ONLY_DIR, logged: true, failures: [] })
+  })
+
+  // Catches the first save (the console's Settings, the extension's panel) creating the directory
+  // with the process's default mode, readable by other users.
+  test('saving the config first creates the directory owner-only', () => {
+    expect(saveConfigToFile(DEFAULT_CONFIG)).toBe(true)
+
+    expect(statSync(proxyDirectory).mode & PERMISSION_BITS).toBe(OWNER_ONLY_DIR)
   })
 })

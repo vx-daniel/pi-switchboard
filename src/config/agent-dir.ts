@@ -16,6 +16,7 @@
  * @packageDocumentation
  */
 
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -92,4 +93,23 @@ export function piAgentDir(): string {
  */
 export function switchboardAgentDir(): string {
   return resolveDir(process.env.PI_SWITCHBOARD_AGENT_DIR, join(homedir(), '.pi-switchboard'))
+}
+
+/** The proxy's directory holds its logins: the operator's alone to read and write. */
+const OWNER_ONLY_DIR = 0o700
+
+/**
+ * Creates the proxy's directory (#408) if it is missing, owner-only, and returns it.
+ *
+ * @remarks
+ * Called before any of the proxy's files opens: on a first run the directory doesn't exist yet,
+ * and the console's log file would fail to open, or the config file or the extension's PID file
+ * would create it with the process's default mode. An existing directory keeps its mode.
+ *
+ * @returns the proxy's directory
+ */
+export function ensureSwitchboardAgentDir(): string {
+  const directory = switchboardAgentDir()
+  mkdirSync(directory, { recursive: true, mode: OWNER_ONLY_DIR })
+  return directory
 }

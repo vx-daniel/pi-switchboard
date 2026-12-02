@@ -158,6 +158,9 @@ function readPid(): number | undefined {
   }
 }
 
+/** The proxy's directory holds its logins: the operator's alone to read and write. */
+const OWNER_ONLY_DIR = 0o700
+
 /**
  * Writes `pid` to the PID file, creating its directory.
  *
@@ -165,7 +168,8 @@ function readPid(): number | undefined {
  */
 function writePid(pid: number): void {
   const pidPath = getPidPath()
-  mkdirSync(dirname(pidPath), { recursive: true })
+  // Owner-only, as the proxy creates it, should the extension be first to (#408).
+  mkdirSync(dirname(pidPath), { recursive: true, mode: OWNER_ONLY_DIR })
   writeFileSync(pidPath, String(pid), 'utf-8')
   processLogger.debug('Wrote PID {pid} to {pidPath}', { pid, pidPath })
 }

@@ -9,12 +9,12 @@
  * @packageDocumentation
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
-import { switchboardAgentDir } from '@proxy/config/agent-dir'
+import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import type { FieldReader } from '@proxy/config/field-reader'
 import { BudgetSchema, BudgetsSchema, ProjectLabelSchema } from '@proxy/config/projects'
 import { validEntries, validList } from '@proxy/config/repair'
@@ -976,7 +976,7 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
     : normalized
   const tempPath = `${configPath}.tmp`
   try {
-    mkdirSync(dirname(configPath), { recursive: true })
+    ensureSwitchboardAgentDir()
     writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, 'utf-8')
     renameSync(tempPath, configPath)
     configLogger.debug('Saved config file {path}', { path: configPath })
