@@ -9,7 +9,7 @@
  * @packageDocumentation
  */
 
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { isLogLevel, type LogLevel } from '@logtape/logtape'
@@ -981,6 +981,8 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
   try {
     ensureSwitchboardAgentDir()
     writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, { mode: OWNER_ONLY_FILE })
+    // `mode` applies only to a new file: a temp file a crash left behind keeps its own.
+    chmodSync(tempPath, OWNER_ONLY_FILE)
     renameSync(tempPath, configPath)
     configLogger.debug('Saved config file {path}', { path: configPath })
     return true

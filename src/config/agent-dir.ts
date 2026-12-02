@@ -156,7 +156,7 @@ export function warnPiConfigLeftBehind(): void {
   const piConfigPath = join(piDirectory, CONFIG_FILE_NAME)
   if (existsSync(join(directory, CONFIG_FILE_NAME)) || !existsSync(piConfigPath)) return
   configLogger.warn(
-    'pi-switchboard no longer reads {piConfigPath} (#408), and its own directory {agentDir} has no config file, so it starts on default settings. To keep your token, aliases and routing: cp {piConfigPath} {agentDir}/',
+    'pi-switchboard no longer reads {piConfigPath} (#408), and its own directory {agentDir} has no config file, so it starts on default settings. To keep your token, aliases and routing: install -m 600 {piConfigPath} {agentDir}/',
     { piConfigPath, agentDir: directory }
   )
 }

@@ -225,6 +225,19 @@ describe('a first run, with no directory yet', () => {
       file: statSync(join(proxyDirectory, 'proxy-config.json')).mode & PERMISSION_BITS
     }).toEqual({ directory: OWNER_ONLY_DIR, file: OWNER_ONLY_FILE })
   })
+
+  // Catches a save reusing a temp file a crash left behind with a wider mode: the rename would
+  // make the config file, and the token in it, readable by other users.
+  test('a save narrows a temp file a crash left behind', () => {
+    mkdirSync(proxyDirectory, { recursive: true, mode: OWNER_ONLY_DIR })
+    writeFileSync(join(proxyDirectory, 'proxy-config.json.tmp'), '{}', { mode: 0o644 })
+
+    expect(saveConfigToFile(DEFAULT_CONFIG)).toBe(true)
+
+    expect(statSync(join(proxyDirectory, 'proxy-config.json')).mode & PERMISSION_BITS).toBe(
+      OWNER_ONLY_FILE
+    )
+  })
 })
 
 /**
