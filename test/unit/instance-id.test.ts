@@ -1,14 +1,33 @@
 /**
- * The proxy's instance ID (#612): made once in its directory, kept across restarts, replaced only
- * when the file holds no ID. A client counts a proxy reached by two addresses once by this ID.
+ * The proxy's instance ID (Viaanix/number-5#612): made once in its directory, kept across restarts,
+ * replaced only when the file holds no ID, one ID however many processes start at once. A client
+ * counts a proxy reached by two addresses once by this ID.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type * as fs from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { readInstanceId } from '@proxy/config/instance-id'
-import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+
+/** When set, another process keeps this ID just before this one links its own into place. */
+const rival = vi.hoisted((): { id: string | undefined } => ({ id: undefined }))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof fs>()
+  return {
+    ...real,
+    linkSync: (existingPath: fs.PathLike, newPath: fs.PathLike): void => {
+      if (rival.id !== undefined) {
+        real.writeFileSync(newPath, `${rival.id}\n`)
+        rival.id = undefined
+      }
+      real.linkSync(existingPath, newPath)
+    }
+  }
+})
 
 /** A lower-case version 4 UUID, as the instance ID is. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
@@ -65,6 +84,20 @@ describe('readInstanceId', () => {
     const made = readInstanceId(path)
 
     expect(made).toMatch(UUID_PATTERN)
-    expect(readInstanceId(path)).toBe(made)
+    expect(readFileSync(path, 'utf-8').trim()).toBe(made)
+  })
+
+  // Catches two proxies starting together on one directory each keeping their own ID: the one on
+  // disk would differ from the one an earlier process serves for its whole life.
+  test('a proxy that finds the file kept by another meanwhile serves that ID, and leaves no temp file', () => {
+    const path = join(directory, 'pi-switchboard-instance-id')
+    const theirs = '6f1d3c2a-9b8e-4c7d-a6f5-0e1d2c3b4a59'
+    // The other process keeps its ID after this one found no file, before this one links its own.
+    rival.id = theirs
+
+    expect({ served: readInstanceId(path), files: readdirSync(directory) }).toEqual({
+      served: theirs,
+      files: ['pi-switchboard-instance-id']
+    })
   })
 })

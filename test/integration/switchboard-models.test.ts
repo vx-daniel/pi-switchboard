@@ -4,10 +4,10 @@
  * capabilities instead of hard-coding them.
  */
 
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { readInstanceId } from '@proxy/config/instance-id'
+import { processId } from '@proxy/config/instance-id'
 import { createApp } from '@proxy/server/app'
 import { fileConfigReader } from '@proxy/server/routes'
 import { isRecord } from '@proxy/utils/guards'
@@ -121,17 +121,22 @@ describe("GET /v1/switchboard/models: pi's catalogue entry per model", () => {
   })
 })
 
-describe("GET /v1/switchboard/models: the proxy's instance ID (#612)", () => {
-  // Catches the answer leaving the ID out, or a different one from the proxy's directory's file: a
-  // client reaching this proxy by two addresses counts it once only by a shared ID.
-  test("the answer names the ID kept in the proxy's directory, on every answer", async () => {
-    const kept = readInstanceId(join(agentDir.path, 'pi-switchboard-instance-id'))
+describe('GET /v1/switchboard/models: which proxy answered (Viaanix/number-5#612)', () => {
+  // Catches the answer leaving either ID out, an instance other than the one kept in the proxy's
+  // directory, or a process ID that changes between answers: a client groups answers by both.
+  test("the answer names the directory's ID and this process's, the same on every answer", async () => {
     const app = createApp(testConfig(), fileConfigReader)
 
     const first: unknown = await (await app.request('/v1/switchboard/models')).json()
     const second: unknown = await (await app.request('/v1/switchboard/models')).json()
+    const ids = (answer: unknown): unknown =>
+      isRecord(answer) ? { instance: answer['instance'], process: answer['process'] } : undefined
 
-    expect(isRecord(first) ? first['instance'] : undefined).toBe(kept)
-    expect(isRecord(second) ? second['instance'] : undefined).toBe(kept)
+    const kept = readFileSync(join(agentDir.path, 'pi-switchboard-instance-id'), 'utf-8').trim()
+    expect([ids(first), ids(second)]).toEqual([
+      { instance: kept, process: processId() },
+      { instance: kept, process: processId() }
+    ])
+    expect(processId()).not.toBe(kept)
   })
 })

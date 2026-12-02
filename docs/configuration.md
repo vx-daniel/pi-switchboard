@@ -30,7 +30,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | `models.json` | pi, for the proxy | Providers and models of your own, and overrides of pi's |
 | `settings.json` | pi, for the proxy | The proxy reads only `enabledModels`, for `scoped` exposure |
 | `proxy-config.json` | pi-switchboard | The settings below. A missing file means every default |
-| `pi-switchboard-instance-id` | pi-switchboard | This proxy's instance ID (#612): a UUID made on its first start, read by `GET /v1/switchboard/models` as `instance`. Keep it with the volume, so a restart keeps it |
+| `pi-switchboard-instance-id` | pi-switchboard | This proxy's instance ID (Viaanix/number-5#612): a UUID made on its first start, read by `GET /v1/switchboard/models` as `instance`. Keep it with the volume, so a restart keeps it |
 | `pi-switchboard-stats.sqlite` | pi-switchboard | Per-minute traffic stats for the console and the usage route, kept 30 days (`stats`) |
 | `pi-switchboard.log`, `pi-switchboard.log.1` | pi-switchboard | `pi-switchboard tui`'s log as JSON Lines, 20 MiB each at most (`consoleLog`, [Logging](#logging)) |
 
