@@ -87,8 +87,15 @@ function keepNewId(path: string, made: string): string {
       linkSync(tempPath, path)
       return made
     } catch (error) {
-      // No hard links here: the read-then-rename this replaced, so the ID is still kept.
-      if (!alreadyExists(error)) return readKeptId(path) ?? renamed(tempPath, path, made)
+      if (!alreadyExists(error)) {
+        // No hard links here: the read-then-rename this replaced, so the ID is still kept. The
+        // start race is open again on this filesystem; the line says why, should it show.
+        configLogger.debug('No hard links on {path} ({code}); keeping the instance ID by rename', {
+          path,
+          code: isRecord(error) ? error['code'] : undefined
+        })
+        return readKeptId(path) ?? renamed(tempPath, path, made)
+      }
       const kept = readKeptId(path)
       if (kept !== undefined) return kept
       return renamed(tempPath, path, made)

@@ -26,12 +26,12 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...real,
     linkSync: (existingPath: fs.PathLike, newPath: fs.PathLike): void => {
-      if (linkPlan.noHardLinks) {
-        throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' })
-      }
       if (linkPlan.rival !== undefined) {
         real.writeFileSync(newPath, `${linkPlan.rival}\n`)
         linkPlan.rival = undefined
+      }
+      if (linkPlan.noHardLinks) {
+        throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' })
       }
       real.linkSync(existingPath, newPath)
     }
@@ -122,6 +122,24 @@ describe('readInstanceId', () => {
         kept: made,
         files: ['pi-switchboard-instance-id']
       })
+    } finally {
+      linkPlan.noHardLinks = false
+    }
+  })
+
+  // Catches the rename fallback overwriting an ID another process kept meanwhile, on a filesystem
+  // without hard links: the file would change under the process that kept it.
+  test('on a filesystem without hard links, an ID kept by another meanwhile is served', () => {
+    const path = join(directory, 'pi-switchboard-instance-id')
+    const theirs = '6f1d3c2a-9b8e-4c7d-a6f5-0e1d2c3b4a59'
+    linkPlan.rival = theirs
+    linkPlan.noHardLinks = true
+    try {
+      expect({
+        served: readInstanceId(path),
+        kept: readFileSync(path, 'utf-8').trim(),
+        files: readdirSync(directory)
+      }).toEqual({ served: theirs, kept: theirs, files: ['pi-switchboard-instance-id'] })
     } finally {
       linkPlan.noHardLinks = false
     }
