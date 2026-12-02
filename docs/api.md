@@ -230,6 +230,13 @@ Model objects follow the standard OpenAI shape (`id`, `object`, `created`, `owne
 
 `GET /v1/switchboard/models` (not part of OpenAI's API; proxy token, if set) lists what pi knows about each exposed model and alias beyond that: its pi catalogue entry, with any `models.json` values. An alias shows its target's entry.
 
+Beside the list, the answer names the proxy that gave it, so a client reaching one proxy by two addresses counts it once ([Viaanix/number-5#612](https://github.com/Viaanix/number-5/issues/612)):
+
+- `instance`: a UUID kept in the proxy's directory (`pi-switchboard-instance-id`), the same after a restart or an upgrade, and different for a proxy on another directory. It names the directory, not the process: proxies sharing one (the console opened beside a running proxy, two containers on one volume) report the same, and serve the same logins.
+- `process`: a UUID made when the process starts, never kept. Two proxies on one directory differ by it; one proxy reached by two addresses doesn't. So answers with the same `instance` and `process` come from one proxy, and the same `instance` with another `process` from another proxy on the same directory.
+
+The table below describes each model's entry in `data`.
+
 | Field | Meaning |
 |---|---|
 | `provider` | pi's provider (`owned_by` on `/v1/models`) |

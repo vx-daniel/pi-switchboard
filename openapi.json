@@ -719,14 +719,24 @@
             "items": {
               "$ref": "#/components/schemas/ModelCapabilities"
             }
+          },
+          "instance": {
+            "type": "string",
+            "description": "This proxy's instance ID (Viaanix/number-5#612): a UUID kept in its directory, so a restart keeps it and a proxy on another directory has its own. It names the directory: proxies sharing one (the console beside a running proxy, two containers on one volume) report the same, and serve the same logins; `process` tells them apart."
+          },
+          "process": {
+            "type": "string",
+            "description": "This proxy process's ID: a UUID made at its start and never kept. One proxy reached by two addresses reports the same; two proxies on one directory differ by it."
           }
         },
         "required": [
           "object",
-          "data"
+          "data",
+          "instance",
+          "process"
         ],
         "additionalProperties": false,
-        "description": "Each exposed model, with its capabilities."
+        "description": "Each exposed model, with its capabilities, and the proxy it comes from."
       },
       "ModelCapabilities": {
         "type": "object",
