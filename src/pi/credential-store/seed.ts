@@ -95,15 +95,52 @@ export async function planSeed(file: SeedFile, store: SharedCredentialStore): Pr
 }
 
 /**
- * Says whether the store's answer after a move is the credential the move wrote, not another
- * writer's that dropped it.
+ * Says whether two credentials are the same one: the same refresh token for a subscription login,
+ * the same key for an API key. By content, so a credential the store decoded afresh (a write that
+ * landed but whose answer was lost, then retried) still counts as the one written.
  *
- * @param written - what the move gave the store
- * @param after - what the store returned
+ * @param first - one credential
+ * @param second - the other, if any
  * @returns whether they are one credential
  */
-function sameCredential(written: Credential, after: Credential | undefined): boolean {
-  return after === written
+function sameCredential(first: Credential, second: Credential | undefined): boolean {
+  if (second === undefined || first.type !== second.type) return false
+  if (first.type === 'oauth' && second.type === 'oauth') return first.refresh === second.refresh
+  return first.type === 'api_key' && second.type === 'api_key' && first.key === second.key
+}
+
+/** The logins left in both places, by whether the file's copy is the store's credential. */
+export interface Leftovers {
+  /** The same credential in both: removing the file's copy loses nothing. */
+  readonly same: readonly string[]
+  /** Another credential in the store (another account, or an older copy), or none. */
+  readonly different: readonly string[]
+}
+
+/**
+ * Sorts the logins left in both places by whether the file's copy is the store's credential, for
+ * the operator to see which ones need a second look; shows neither credential.
+ *
+ * @param file - pi's storage over the proxy's `auth.json`
+ * @param store - the shared store
+ * @param logins - the logins left in both places
+ * @returns them, sorted
+ * @throws Error when the store can't be reached
+ */
+export async function compareLeftovers(
+  file: SeedFile,
+  store: SharedCredentialStore,
+  logins: readonly string[]
+): Promise<Leftovers> {
+  const same: string[] = []
+  const different: string[] = []
+  for (const login of logins) {
+    const copy = await file.read(login)
+    const stored = await store.read(login)
+    if (copy !== undefined && sameCredential(copy, stored)) same.push(login)
+    else different.push(login)
+  }
+  return { same, different }
 }
 
 /** What the move found under the lease. */

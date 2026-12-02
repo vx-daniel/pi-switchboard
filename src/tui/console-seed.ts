@@ -15,6 +15,8 @@
 
 import { openFileLogins, type SeedFile } from '@proxy/pi/credential-store/file-logins'
 import {
+  compareLeftovers,
+  type Leftovers,
   planSeed,
   type RemovalOutcome,
   removeFromFile,
@@ -167,6 +169,29 @@ async function confirmMove(
 }
 
 /**
+ * Writes the removal question, listing apart the copies that match the store's credential and
+ * those that don't, so the operator sees which ones need a second look.
+ *
+ * @param leftovers - the logins left in both places, sorted
+ * @returns the question
+ */
+function removalQuestion(leftovers: Leftovers): string {
+  const count = leftovers.same.length + leftovers.different.length
+  const same =
+    leftovers.same.length === 0
+      ? ''
+      : ` The same credential as the store's, so nothing is lost: ${leftovers.same.join(', ')}.`
+  const different =
+    leftovers.different.length === 0
+      ? ''
+      : ` Not the store's credential (another account, or an older copy of the same one): ${leftovers.different.join(', ')}. For another account, sign it in again under another name first.`
+  return (
+    `Remove ${String(count)} logins from auth.json, keeping the store's records of them? ` +
+    `With the store on, these copies are never served.${same}${different}`
+  )
+}
+
+/**
  * Offers to remove from `auth.json` the logins left in both places, once the operator confirms.
  *
  * @param screens - where it asks and tells
@@ -182,11 +207,14 @@ async function confirmRemoval(
   left: readonly string[]
 ): Promise<readonly RemovalOutcome[]> {
   if (left.length === 0) return []
-  const question =
-    `Remove ${String(left.length)} logins from auth.json, keeping the store's records of them: ${left.join(', ')}? ` +
-    'The store already has, or logged out, each of these names, so these copies are never served with the store on. ' +
-    'For one that is another account, sign it in again under another name first.'
-  if ((await screens.select(question, [REMOVE, KEEP])) !== REMOVE) return []
+  let leftovers: Leftovers
+  try {
+    leftovers = await compareLeftovers(file, target.store, left)
+  } catch (error) {
+    await notice(screens, `Couldn't compare auth.json with the store: ${errorMessage(error)}`)
+    return []
+  }
+  if ((await screens.select(removalQuestion(leftovers), [REMOVE, KEEP])) !== REMOVE) return []
   const removed = await removeFromFile(file, target.store, left)
   await notice(screens, removed.map((outcome) => outcomeLine(outcome, REMOVAL_TEXT)).join('\n'))
   return removed

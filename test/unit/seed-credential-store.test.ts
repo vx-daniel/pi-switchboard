@@ -196,7 +196,9 @@ describe('seeding the shared store from auth.json', () => {
       moved: [],
       stored: undefined,
       file: ['anthropic'],
-      asked: expect.stringMatching(/^Remove 1 logins from auth\.json.*: anthropic\?/u)
+      asked: expect.stringMatching(
+        /^Remove 1 logins from auth\.json.*Not the store's credential.*: anthropic\./u
+      )
     })
   })
 
@@ -248,9 +250,11 @@ describe('seeding the shared store from auth.json', () => {
   })
 
   // Catches logins left in both places with no way out but editing auth.json by hand: with the
-  // store on, the console's other keys reach only the store. The store's copy must stay.
+  // store on, the console's other keys reach only the store. The store's copy must stay, and the
+  // question tells a copy that is the store's credential from one that isn't.
   test('offers to remove the logins left in both places from auth.json only, once confirmed', async () => {
-    const { file, backend, store } = await setUp(['anthropic', 'groq'], ['groq'])
+    const { file, backend, store } = await setUp(['anthropic', 'groq', 'mistral'], ['groq'])
+    backend.seed('mistral', oauth('file-mistral'))
     const { screens, asked } = scripted({ move: MOVE, remove: REMOVE })
 
     const report = await runSeed(screens, { store, ...PLACE }, file)
@@ -261,13 +265,31 @@ describe('seeding the shared store from auth.json', () => {
       groq: refreshOf(backend.peek('groq')?.credential),
       question: asked.find((title) => title.startsWith('Remove'))
     }).toEqual({
-      removed: [{ login: 'groq', result: 'removed' }],
+      removed: [
+        { login: 'groq', result: 'removed' },
+        { login: 'mistral', result: 'removed' }
+      ],
       file: [],
       groq: 'store-groq',
-      question: expect.stringContaining(
-        "Remove 1 logins from auth.json, keeping the store's records of them: groq?"
+      question: expect.stringMatching(
+        /^Remove 2 logins from auth\.json.*The same credential as the store's, so nothing is lost: mistral\. Not the store's credential .*: groq\./u
       )
     })
+  })
+
+  // Catches a move whose write landed but whose answer was lost reported as held: the retry finds
+  // its own credential in the store, which is this move's.
+  test('a move whose write landed but lost its answer is reported moved', async () => {
+    const { file, backend, store } = await setUp(['anthropic'], [])
+    backend.loseNextAnswer = true
+
+    const report = await runSeed(scripted({ move: MOVE }).screens, { store, ...PLACE }, file)
+
+    expect({
+      result: report.moved[0]?.result,
+      file: await loginsIn(file),
+      stored: refreshOf(backend.peek('anthropic')?.credential)
+    }).toEqual({ result: 'moved', file: [], stored: 'file-anthropic' })
   })
 
   // Catches a removal taking a copy the store no longer knows: it may be that login's only one.
