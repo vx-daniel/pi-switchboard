@@ -488,6 +488,19 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
+   * Reads how many writes a login has had: 0 for a name the store never held, more for one it
+   * holds or one logged out across the pool, whose record keeps its version.
+   *
+   * @param login - the login's provider ID
+   * @returns the version
+   * @throws Error when the backend can't be reached
+   */
+  async storedVersion(login: string): Promise<number> {
+    const stored = await this.#reach(() => this.#backend.get(login))
+    return stored?.version ?? 0
+  }
+
+  /**
    * Lists the logins whose refreshed credential the backend hasn't taken yet.
    *
    * @returns their provider IDs

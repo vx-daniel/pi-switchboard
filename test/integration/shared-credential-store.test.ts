@@ -349,7 +349,7 @@ describe('seeding the shared store from the proxy’s auth.json', () => {
     expect({
       warned,
       served,
-      outcomes: outcomes.map(({ login, result }) => ({ login, result })),
+      outcomes: outcomes.moved.map(({ login, result }) => ({ login, result })),
       file: JSON.parse(readFileSync(join(directory, 'auth.json'), 'utf-8')),
       stored: backend.peek('openrouter')?.credential,
       after: servedProviders()

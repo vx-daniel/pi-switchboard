@@ -51,6 +51,15 @@ export class MemoryCredentialBackend implements CredentialBackend {
   }
 
   /**
+   * Removes a login's record, as deleting its item by hand would: the store no longer knows it.
+   *
+   * @param login - the login's provider ID
+   */
+  forget(login: string): void {
+    this.#logins.delete(login)
+  }
+
+  /**
    * Reads a login as stored, for assertions.
    *
    * @param login - the login's provider ID

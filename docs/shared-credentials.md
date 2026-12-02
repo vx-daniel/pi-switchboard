@@ -112,11 +112,13 @@ A headless proxy (in Docker, on a server) needs no terminal of its own: sign in 
 
 ## Moving your logins in
 
-A proxy that turns the store on serves the store's logins only: the ones in its own `auth.json` wait, unserved, and the proxy says so when it starts ("auth.json holds N logins the shared credential store doesn't serve"). Move them in once, from that proxy's console: `pi-switchboard tui`, then `m`.
+A proxy that turns the store on serves the store's logins only: the ones in its own `auth.json` wait, unserved. At startup it says which ones the table doesn't have yet ("move them in") and which ones it has under the same name ("remove them from auth.json"). Both are handled from that proxy's console: `pi-switchboard tui`, then `m`.
 
 - **It asks first.** It lists the logins it will move, and the ones it will leave, then waits for **Move them**. It never moves anything at startup or on its own.
 - **A moved login leaves `auth.json`.** Once the table has it, its copy in `auth.json` is removed, so only one copy of the refresh token remains. It doesn't come back if you turn the store off later: the proxy is then signed out of it until you sign in again.
-- **A name the table already holds is left alone,** in both places. Names such as `anthropic-2` are local, so it may be a different account. Sign in again under that name, or log out of one of them, then press `m` again.
+- **A name the table already holds is not moved.** Names such as `anthropic-2` are local, so it may be a different account. If it is, sign it in again under another name first.
+- **A name logged out across the pool is not moved back in.** The logout may have been deliberate (a credential you suspect is compromised). Sign in again instead.
+- **Then it offers to remove the leftovers from `auth.json`.** Logins left in both places (a held name, a pool logout, or a copy whose removal failed) can only be removed from `auth.json` here, as `x` and `n` reach the table and not the file. It lists them and waits for **Remove them from auth.json**; the table's records stay. A copy whose name the table no longer knows is kept, as it may be the only one.
 - **Nothing is lost when the table can't be written.** The login stays in `auth.json`, the table gets nothing, and `m` can be pressed again.
 
 Move each proxy's logins from its own console. A login moved from one proxy is served by every proxy on the pool.
