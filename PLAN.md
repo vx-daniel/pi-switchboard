@@ -968,8 +968,14 @@ proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
   is on. Offline tests use an in-memory backend with DynamoDB's conditions
   (`test/fixtures/memory-credential-backend.ts`).
 - The pi extension builds its model registry over the store too.
-- Not built yet: seeding a proxy's `auth.json` logins into the store, through the console (#401's
-  second part). Until then, logins are signed in again with the store on.
+- Seeding (`src/pi/credential-store/seed.ts`, the console's `m` in `src/tui/console-seed.ts`) moves
+  this proxy's `auth.json` logins into the store, only after the operator confirms the list. Each
+  login goes in through the store's own `modify`: whether the store holds the name is decided under
+  its lease, so a held name (perhaps another account) is left in both places. The file's copy is
+  removed once the store has it. A write the store never took is discarded from memory (the file
+  still holds it), so a later write can't add a second spender. At startup, a proxy with the store
+  on warns when `auth.json` holds logins it doesn't serve. The file is read through pi's own
+  storage (a second runtime with no models, `readStoredCredential`).
 
 User docs: [`docs/shared-credentials.md`](docs/shared-credentials.md).
 

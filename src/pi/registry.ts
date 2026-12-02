@@ -21,6 +21,7 @@ import { loadConfigFromFile } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { registerStoredAccounts } from '@proxy/pi/accounts'
 import { openCredentialStore } from '@proxy/pi/credential-store/open'
+import { warnUnseeded } from '@proxy/pi/credential-store/seed'
 import type {
   SharedCredentialStore,
   SharedStoreStatus
@@ -44,6 +45,22 @@ let settingsManager: SettingsManager | undefined
 let loginListingFailure: string | undefined
 /** The shared credential store (#401) when it is on; set by {@link initRegistry}. */
 let sharedStore: SharedCredentialStore | undefined
+/** Where the shared store keeps its logins, while it is on. */
+let sharedStorePlace: { readonly table: string; readonly pool: string } | undefined
+
+/**
+ * Returns the shared credential store when it is on (#401), and where it keeps its logins, for the
+ * console's seeding.
+ *
+ * @returns the store, its table and pool; `undefined` with the store off
+ */
+export function getSharedStore():
+  | { readonly store: SharedCredentialStore; readonly table: string; readonly pool: string }
+  | undefined {
+  return sharedStore === undefined || sharedStorePlace === undefined
+    ? undefined
+    : { store: sharedStore, ...sharedStorePlace }
+}
 /** Stops listing the shared store for logins made elsewhere; set by {@link initRegistry}. */
 let stopStoreWatch: (() => void) | undefined
 
@@ -170,6 +187,8 @@ export async function initRegistry(): Promise<string | undefined> {
   const storeConfig = loadConfigFromFile().credentialStore
   // With the shared store on (#401), pi's logins are the store's alone: auth.json is not read.
   sharedStore = storeConfig === undefined ? undefined : await openCredentialStore(storeConfig)
+  sharedStorePlace =
+    storeConfig === undefined ? undefined : { table: storeConfig.table, pool: storeConfig.pool }
   runtime = await ModelRuntime.create({
     ...(sharedStore === undefined
       ? { authPath: join(directory, 'auth.json') }
@@ -222,17 +241,31 @@ export async function initRegistry(): Promise<string | undefined> {
     settingsCwd: cwd,
     modelsJsonLoaded: loadError === undefined
   })
-  if (stored.listed && stored.stored === 0 && availableModelCount === 0) {
-    if (storeConfig === undefined) warnNoLogins(directory)
-    else {
-      // pi's own login command would write an auth.json this proxy doesn't read.
-      registryLogger.warn(
-        'No logins in the shared credential store (table {table}, pool {pool}). Sign in with `pi-switchboard tui` (press n), here or on any proxy of the pool',
-        { table: storeConfig.table, pool: storeConfig.pool }
-      )
-    }
-  }
+  const empty = stored.listed && stored.stored === 0 && availableModelCount === 0
+  await warnAtStart(directory, empty)
   return loadError
+}
+
+/**
+ * Says, at startup, what an operator must do before the proxy serves its logins: sign in when it
+ * has none, and with the shared store on, seed the `auth.json` logins it no longer serves.
+ *
+ * @param directory - the proxy's directory
+ * @param empty - whether it has no stored login and no model
+ */
+async function warnAtStart(directory: string, empty: boolean): Promise<void> {
+  if (sharedStore === undefined || sharedStorePlace === undefined) {
+    if (empty) warnNoLogins(directory)
+    return
+  }
+  if (empty) {
+    // pi's own login command would write an auth.json this proxy doesn't read.
+    registryLogger.warn(
+      'No logins in the shared credential store (table {table}, pool {pool}). Sign in with `pi-switchboard tui` (press n), here or on any proxy of the pool',
+      sharedStorePlace
+    )
+  }
+  await warnUnseeded(sharedStore)
 }
 
 /**

@@ -4,8 +4,6 @@ Several pi-switchboard instances (on different machines, one of them in AWS, say
 
 It is off unless you set it up. With it off, each proxy keeps its logins in its own `auth.json`, as always.
 
-> **Status.** The store, the DynamoDB table, refreshing and signing in work. Moving a proxy's existing `auth.json` logins into the table (seeding, through the console) is not built yet: until it is, sign each login in again with the store on ([Signing in](#signing-in)).
-
 ## Why not copy `auth.json`
 
 A subscription login (Claude, ChatGPT) keeps a refresh token that works once: whoever refreshes first gets a new one, and every other copy of the old one is dead. Two proxies with a copy of the same `auth.json` refresh independently, and one of them loses the login. The shared store lets exactly one proxy refresh at a time, writes the new token where every proxy reads it, and refuses a write from a proxy that read an older version.
@@ -111,6 +109,17 @@ Sign logins in with the proxy's own console in the container, on another port th
 Sign in once, from any proxy on the pool: `pi-switchboard tui`, then `n`. The login is written to the table, and every proxy on the pool serves it without a restart. Don't use `pi auth login` for these logins: a plain `pi` writes its own `auth.json`, which the proxy doesn't read with the store on.
 
 A headless proxy (in Docker, on a server) needs no terminal of its own: sign in from any other proxy on the pool.
+
+## Moving your logins in
+
+A proxy that turns the store on serves the store's logins only: the ones in its own `auth.json` wait, unserved, and the proxy says so when it starts ("auth.json holds N logins the shared credential store doesn't serve"). Move them in once, from that proxy's console: `pi-switchboard tui`, then `m`.
+
+- **It asks first.** It lists the logins it will move, and the ones it will leave, then waits for **Move them**. It never moves anything at startup or on its own.
+- **A moved login leaves `auth.json`.** Once the table has it, its copy in `auth.json` is removed, so only one copy of the refresh token remains. It doesn't come back if you turn the store off later: the proxy is then signed out of it until you sign in again.
+- **A name the table already holds is left alone,** in both places. Names such as `anthropic-2` are local, so it may be a different account. Sign in again under that name, or log out of one of them, then press `m` again.
+- **Nothing is lost when the table can't be written.** The login stays in `auth.json`, the table gets nothing, and `m` can be pressed again.
+
+Move each proxy's logins from its own console. A login moved from one proxy is served by every proxy on the pool.
 
 ## Checking it
 

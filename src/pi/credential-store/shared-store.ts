@@ -497,13 +497,29 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
+   * Drops a login's unsaved credential and releases its lease: for a credential that is still
+   * kept elsewhere (seeding's, still in `auth.json`), so a later write of it would only add a
+   * second spender.
+   *
+   * @param login - the login's provider ID
+   */
+  async discardUnsaved(login: string): Promise<void> {
+    await this.#serialized(login, async () => {
+      if (this.#unsaved.delete(login)) await this.#release(login)
+    })
+  }
+
+  /**
    * Clears this process's lease on a login; a failure is logged, as the lease lapses anyway.
    *
    * @param providerId - the login's provider ID
    */
   async #release(providerId: string): Promise<void> {
     try {
-      await this.#reach(() => this.#backend.releaseLease(providerId, this.holder))
+      // Always tried, unreachable or not: a lease left behind holds every other instance off.
+      await this.#reach(() => this.#backend.releaseLease(providerId, this.holder), {
+        always: true
+      })
       const cached = this.#cache.get(providerId)
       if (cached?.lease?.holder === this.holder) {
         this.#remember({ ...cached, lease: undefined })
