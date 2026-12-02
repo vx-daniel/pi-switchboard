@@ -52,7 +52,8 @@ import {
   mapFailedCall,
   mapUpstreamError,
   type OpenAIError,
-  PROXY_STOPPING
+  PROXY_STOPPING,
+  STORE_UNREACHABLE
 } from '@proxy/server/errors'
 import {
   HTTP_BAD_GATEWAY,
@@ -82,6 +83,8 @@ import { stream as honoStream } from 'hono/streaming'
 
 /** Logger for chat requests: the same category as the chat route's. */
 const chatLogger = proxyLogger('server', 'chat')
+/** Answers that say nothing about the login (#405, #401): the request ends, nothing recorded. */
+const NO_VERDICT = new Set<FailedAnswer>([PROXY_STOPPING, STORE_UNREACHABLE])
 
 /** The Hono context a route handler gets. */
 export type ProxyContext = Context<ProxyEnv>
@@ -196,13 +199,15 @@ function reportThrownFailure(err: unknown): MappedUpstreamError {
  * the request is refused early, with 502 `upstream_credentials_missing` (#128): the fix is a pi
  * login on the proxy's host, which the client cannot do. pi's reason is logged, never answered: it
  * can quote a key command or an install path. A check the proxy's stop cancelled (#405) is
- * {@link PROXY_STOPPING}, with nothing logged or recorded against the credential; callers end the
- * request on it rather than treat it as a failed attempt.
+ * {@link PROXY_STOPPING}, and one the shared credential store failed (#401) is
+ * {@link STORE_UNREACHABLE}, each with nothing logged or recorded against the credential; callers
+ * end the request on them rather than treat them as a failed attempt.
  *
  * @param model - the pi model
  * @param upstreamApiKey - the `X-Switchboard-Upstream-Api-Key` value, or `undefined` when not sent
  * @returns the 502 answer when no upstream auth is available, {@link PROXY_STOPPING} when the
- *   proxy is stopping, else `undefined`
+ *   proxy is stopping, {@link STORE_UNREACHABLE} when the shared store can't be reached, else
+ *   `undefined`
  */
 async function checkCredential(
   model: ExposedModel['model'],
@@ -220,6 +225,7 @@ async function checkCredential(
     return undefined
   }
   if ('stopping' in requestAuth) return PROXY_STOPPING
+  if ('storeUnreachable' in requestAuth) return STORE_UNREACHABLE
   chatLogger.warn('Rejected chat request: no upstream auth for {provider}: {reason}', {
     provider: model.provider,
     model: canonicalModelId(model),
@@ -307,8 +313,9 @@ export async function findCredentialedStart(
     if (refused === undefined) {
       return { kind: 'ready', candidates: route.candidates.slice(position), attempts }
     }
-    // Stopping is no verdict on this login: no failure, cooldown or fallback is recorded.
-    if (refused === PROXY_STOPPING) return { kind: 'refused', answer: refused }
+    // Stopping, or an unreachable store, is no verdict on this login: no failure, cooldown or
+    // fallback is recorded.
+    if (NO_VERDICT.has(refused)) return { kind: 'refused', answer: refused }
     // A refused credential is an attempt that failed `auth`, as `x_pi.attempts` lists it. Only the
     // proxy's own login is checked (a request's own upstream key always passes), so it cools.
     const key = routeKey(alias, candidate, project)
@@ -584,8 +591,9 @@ async function runAttempt(
   const refused = step.checkFirst
     ? await checkCredential(candidate.model, job.options.upstreamApiKey)
     : undefined
-  if (refused === PROXY_STOPPING) {
-    // The proxy is stopping: the request ends here, with no failure recorded and no next target.
+  if (refused !== undefined && NO_VERDICT.has(refused)) {
+    // The proxy is stopping, or can't reach its credential store: the request ends here, with no
+    // failure recorded and no next target.
     const outcome: AttemptOutcome = {
       kind: 'final',
       response: honoContext.json(refused.body, refused.status)

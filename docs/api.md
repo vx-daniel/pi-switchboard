@@ -299,6 +299,7 @@ Credential answers (#128):
 | The provider rejected the key sent in `X-Switchboard-Upstream-Api-Key` | `401` `authentication_error`, code `upstream_api_key_invalid` |
 | The provider rejected pi's stored login | `502` `server_error`, code `upstream_auth_error` |
 | pi has no usable credential for the model's provider, and no key was sent | `502` `server_error`, code `upstream_credentials_missing`: log in with pi on the proxy's host |
+| The [shared credential store](shared-credentials.md) can't be reached, so pi couldn't read or refresh the login | `503` `server_error`, code `credential_store_unreachable`: retry shortly; nothing is recorded against the login |
 
 So a client that asks its user for a new key on `401` only does so when the key was its own. The last row is answered before any call, and an alias whose `fallbackOn` names `auth` moves past it.
 

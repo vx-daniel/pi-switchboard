@@ -295,6 +295,17 @@ export const PROXY_STOPPING: MappedUpstreamError = {
   status: HTTP_SERVICE_UNAVAILABLE,
   body: upstreamError('The proxy is stopping. Retry once it is back.', 'proxy_stopping')
 }
+/**
+ * The shared credential store can't be reached (#401), so the login's token couldn't be read or
+ * refreshed through it. Says nothing about the login, so nothing is recorded against it.
+ */
+export const STORE_UNREACHABLE: MappedUpstreamError = {
+  status: HTTP_SERVICE_UNAVAILABLE,
+  body: upstreamError(
+    "The proxy can't reach its shared credential store to refresh this login. Retry shortly.",
+    'credential_store_unreachable'
+  )
+}
 /** Upstream unavailable: 503 `provider_unavailable`. */
 const UNAVAILABLE: MappedUpstreamError = {
   status: HTTP_SERVICE_UNAVAILABLE,

@@ -309,6 +309,46 @@ describe('SharedCredentialStore', () => {
     }).toEqual({ listed: [], stored: undefined, version: 4, stale: false })
   })
 
+  // Catches a logout of a login the store never held leaving an item behind (taking its lease
+  // creates one), whose missing version the first write's condition depends on.
+  test('a logout of a login the store never held writes nothing', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+
+    await store.delete('anthropic')
+
+    expect(backend.peek('anthropic')).toBeUndefined()
+  })
+
+  // Catches the lease released while a refreshed credential is still unwritten: another instance
+  // would take it, read the old version and refresh with the token pi already spent.
+  test('a refresh that never lands keeps its lease until it is written, then releases it', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() - 1))
+    backend.failWrites = WRITE_ATTEMPTS
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+    const other = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+    const spent: string[] = []
+
+    await store.modify('anthropic', piRefresh(spent, clock.now))
+    const heldBy = backend.peek('anthropic')?.lease?.holder
+    await expect(other.modify('anthropic', piRefresh(spent, clock.now))).rejects.toThrow(
+      'is held by'
+    )
+    clock.advance(UNREACHABLE_RETRY_MS)
+    await store.list()
+
+    expect({
+      heldBy: heldBy === store.holder,
+      spent,
+      after: backend.peek('anthropic')?.lease,
+      version: backend.peek('anthropic')?.version,
+      unsaved: store.unsavedLogins()
+    }).toEqual({ heldBy: true, spent: ['r0'], after: undefined, version: 2, unsaved: [] })
+  })
+
   // Catches `modify` waiting forever behind a holder that keeps its lease, which would hang a
   // request instead of failing it with who holds the login.
   test('a lease held past the wait fails, naming its holder by label', async () => {

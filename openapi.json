@@ -601,7 +601,7 @@
             "properties": {
               "reachable": {
                 "type": "boolean",
-                "description": "Whether the last call to the store succeeded. `false` fails the check: the proxy serves the logins it last read until their tokens expire, and refreshes none until it is back."
+                "description": "Whether the last call to the store succeeded. `false` fails the check: the proxy serves the logins it last read until they are within pi’s 5 minutes of expiry, and refreshes none until it is back."
               },
               "error": {
                 "description": "While unreachable: the failure's code or name (`ETIMEDOUT`, `AccessDeniedException`); the message is in the proxy log.",

@@ -72,12 +72,14 @@ export interface CredentialBackend {
    * @param login - the login's provider ID
    * @param credential - the new credential, or `undefined` for a logout
    * @param expectedVersion - the version the writer read
+   * @param signal - abandons the call when it fires; the write may still have landed
    * @returns `false` when the stored version had moved on, and nothing was written
    */
   write(
     login: string,
     credential: Credential | undefined,
-    expectedVersion: number
+    expectedVersion: number,
+    signal?: AbortSignal
   ): Promise<boolean>
   /**
    * Clears a login's lease if `holder` still holds it.

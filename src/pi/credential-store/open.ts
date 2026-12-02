@@ -10,6 +10,9 @@
  * @packageDocumentation
  */
 
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { piAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import type { DynamoDbStoreConfig } from '@proxy/config/credential-store-schema'
 import { proxyLogger } from '@proxy/logging'
@@ -17,6 +20,25 @@ import { SharedCredentialStore } from '@proxy/pi/credential-store/shared-store'
 
 /** Logger for opening the store. */
 const storeLogger = proxyLogger('pi', 'credential-store')
+
+/**
+ * Says whether two paths name one directory: the same once resolved (a trailing slash, a relative
+ * path), or, when both exist, the same real path (a symlink, another letter case on a filesystem
+ * that ignores it).
+ *
+ * @param first - a path
+ * @param second - another
+ * @returns whether they are one directory
+ */
+function sameDirectory(first: string, second: string): boolean {
+  if (resolve(first) === resolve(second)) return true
+  try {
+    return realpathSync.native(first) === realpathSync.native(second)
+  } catch {
+    // One doesn't exist yet, so they aren't one directory now.
+    return false
+  }
+}
 
 /** Why a proxy with the shared store on must not start; the message says what to change. */
 export class CredentialStoreRefusal extends Error {
@@ -44,7 +66,7 @@ export async function openCredentialStore(
   config: DynamoDbStoreConfig
 ): Promise<SharedCredentialStore> {
   const directory = switchboardAgentDir()
-  if (directory === piAgentDir()) {
+  if (sameDirectory(directory, piAgentDir())) {
     // In the Docker image both variables name the volume: there, pi's is the one to move.
     const fix =
       process.env.PI_CODING_AGENT_DIR === undefined

@@ -71,6 +71,11 @@ export type RequestAuthResult =
   | { ok: false; error: string }
   /** The check was cancelled because the proxy is stopping (#405): no verdict on the credential. */
   | { ok: false; stopping: true }
+  /**
+   * The shared credential store can't be reached (#401), so pi could not refresh: no verdict on
+   * the credential either.
+   */
+  | { ok: false; storeUnreachable: true }
 
 /** pi appends the file's path to every models.json error after this separator. */
 const MODELS_JSON_FILE_SEPARATOR = '\n\nFile: '
@@ -217,7 +222,16 @@ export async function initRegistry(): Promise<string | undefined> {
     settingsCwd: cwd,
     modelsJsonLoaded: loadError === undefined
   })
-  if (stored.listed && stored.stored === 0 && availableModelCount === 0) warnNoLogins(directory)
+  if (stored.listed && stored.stored === 0 && availableModelCount === 0) {
+    if (storeConfig === undefined) warnNoLogins(directory)
+    else {
+      // pi's own login command would write an auth.json this proxy doesn't read.
+      registryLogger.warn(
+        'No logins in the shared credential store (table {table}, pool {pool}). Sign in with `pi-switchboard tui` (press n), here or on any proxy of the pool',
+        { table: storeConfig.table, pool: storeConfig.pool }
+      )
+    }
+  }
   return loadError
 }
 
@@ -305,6 +319,13 @@ export function stopNewCredentialUse(): void {
  */
 export async function settleCredentialWrites(): Promise<void> {
   await runtime?.settleCredentialWrites()
+  // A refreshed credential the store never took dies with the process: say which, and why.
+  for (const login of sharedStore?.unsavedLogins() ?? []) {
+    registryLogger.error(
+      '{login} was refreshed but the shared credential store never took it; sign it in again',
+      { login }
+    )
+  }
 }
 
 /**
@@ -457,6 +478,8 @@ export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResu
   } catch (error) {
     // Cancelled by the stop (#405), not a credential that failed: nothing to report.
     if (stoppingSignal.aborted) return { ok: false, stopping: true }
+    // The store, not the login, failed: pi could not read or refresh through it.
+    if (sharedStore?.status().reachable === false) return { ok: false, storeUnreachable: true }
     return {
       ok: false,
       error: reportAuthFailure({ action: 'resolution', provider, modelId }, error)

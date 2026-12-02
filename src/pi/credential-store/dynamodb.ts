@@ -220,12 +220,14 @@ export class DynamoDbCredentialBackend implements CredentialBackend {
    * @param login - the login's provider ID
    * @param credential - the credential, or `undefined` for a logout
    * @param expectedVersion - the version the writer read
+   * @param signal - abandons the call when it fires
    * @returns `false` when the stored version had moved on
    */
   async write(
     login: string,
     credential: Credential | undefined,
-    expectedVersion: number
+    expectedVersion: number,
+    signal?: AbortSignal
   ): Promise<boolean> {
     const set =
       credential === undefined
@@ -250,7 +252,8 @@ export class DynamoDbCredentialBackend implements CredentialBackend {
               ? {}
               : { ':credential': { S: encodeCredential(credential) } })
           }
-        })
+        }),
+        signal === undefined ? {} : { abortSignal: signal }
       )
       return true
     } catch (error) {

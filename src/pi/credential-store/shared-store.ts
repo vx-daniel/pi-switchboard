@@ -19,7 +19,8 @@
  *   process, so it can't keep two of the process's own calls apart.
  * - Once pi's function returns a refreshed credential, pi has spent the old refresh token, so its
  *   write is retried ({@link WRITE_ATTEMPTS}); if it still fails, the credential is kept in memory,
- *   served, and written at the next read or write (conditional on the version read, as any).
+ *   served, and written at the next read or write (conditional on the version read, as any). Its
+ *   lease is kept, and renewed at each try, so no other instance refreshes with the spent token.
  *
  * @packageDocumentation
  */
@@ -56,6 +57,11 @@ const MAX_RETRY_MS = 1000
 const RETRY_GROWTH = 2
 /** How many times a write is tried before its credential is kept in memory to write later. */
 export const WRITE_ATTEMPTS = 4
+/**
+ * How long a write may take in all, its retries included: inside the 30 s a stop allows (#405),
+ * since settling credential writes waits for it.
+ */
+const WRITE_BUDGET_MS = 20_000
 /** The pause before a write's second attempt; it grows by {@link RETRY_GROWTH}. */
 const FIRST_WRITE_RETRY_MS = 250
 /** How long an unreachable backend is not called again, its last version read served instead. */
@@ -197,6 +203,10 @@ export class SharedCredentialStore implements CredentialStore {
       const logins = await this.#reach(() => this.#backend.list())
       for (const login of logins) this.#remember(login)
       this.#listed = true
+      // The proxy lists every 30 s: unsaved credentials are retried, renewing their leases.
+      for (const login of this.#unsaved.keys()) {
+        await this.#serialized(login, () => this.#flush(login))
+      }
     } catch (error) {
       if (!this.#listed) throw error
     }
@@ -234,7 +244,9 @@ export class SharedCredentialStore implements CredentialStore {
         if (next === undefined) return login.credential
         return await this.#write(login, next)
       } finally {
-        await this.#release(providerId)
+        // An unsaved credential keeps its lease: another instance would refresh with the token
+        // pi already spent. The lease is renewed at each try to write it (#411 review).
+        if (!this.#unsaved.has(providerId)) await this.#release(providerId)
       }
     })
   }
@@ -249,6 +261,9 @@ export class SharedCredentialStore implements CredentialStore {
   async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
     await this.#serialized(providerId, async () => {
       this.#unsaved.delete(providerId)
+      // A login the store never held has nothing to remove; taking its lease would make an item.
+      const current = await this.#reach(() => this.#backend.get(providerId))
+      if (current?.credential === undefined) return
       const login = await this.#lease(providerId, options?.signal)
       try {
         if (login.credential !== undefined) await this.#write(login, undefined)
@@ -368,17 +383,23 @@ export class SharedCredentialStore implements CredentialStore {
   ): Promise<Credential | undefined> {
     let pauseMs = FIRST_WRITE_RETRY_MS
     let failure: unknown
-    for (let attempt = 1; attempt <= WRITE_ATTEMPTS; attempt += 1) {
+    // Within the stop's grace (#405): settling credential writes waits for this.
+    const deadline = this.#now() + WRITE_BUDGET_MS
+    for (let attempt = 1; attempt <= WRITE_ATTEMPTS && this.#now() < deadline; attempt += 1) {
       try {
         // Always tried, unreachable or not: pi has spent the token this credential replaces.
+        const signal = AbortSignal.timeout(Math.max(1, deadline - this.#now()))
         const written = await this.#reach(
-          () => this.#backend.write(login.login, credential, login.version),
+          () => this.#backend.write(login.login, credential, login.version, signal),
           { always: true }
         )
         return written ? this.#wrote(login, credential) : await this.#dropped(login)
       } catch (error) {
         failure = error
-        if (attempt < WRITE_ATTEMPTS) await this.#sleep(pauseMs, undefined)
+        const left = deadline - this.#now()
+        if (attempt < WRITE_ATTEMPTS && left > 0) {
+          await this.#sleep(Math.min(pauseMs, left), undefined)
+        }
         pauseMs *= RETRY_GROWTH
       }
     }
@@ -457,15 +478,22 @@ export class SharedCredentialStore implements CredentialStore {
   async #flush(providerId: string): Promise<void> {
     if (!this.#unsaved.has(providerId)) return
     try {
+      // Takes the lease this process kept, or again if it lapsed: either way, renewed.
       const login = await this.#lease(providerId, undefined)
-      try {
-        await this.#settleUnsaved(login)
-      } finally {
-        await this.#release(providerId)
-      }
+      await this.#settleUnsaved(login)
+      await this.#release(providerId)
     } catch {
-      // Unreachable or leased elsewhere still: the credential stays unsaved and served.
+      // Unreachable or leased elsewhere still: the credential stays unsaved, served, and leased.
     }
+  }
+
+  /**
+   * Lists the logins whose refreshed credential the backend hasn't taken yet.
+   *
+   * @returns their provider IDs
+   */
+  unsavedLogins(): readonly string[] {
+    return [...this.#unsaved.keys()]
   }
 
   /**

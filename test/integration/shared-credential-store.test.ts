@@ -9,6 +9,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { resetSync } from '@logtape/logtape'
+import { configureLogging } from '@proxy/logging'
+import { activeCooldowns, clearAllCooldowns } from '@proxy/pi/cooldowns'
 import type { CredentialBackend } from '@proxy/pi/credential-store/backend'
 import { SharedCredentialStore } from '@proxy/pi/credential-store/shared-store'
 import { syncStoreLogins } from '@proxy/pi/credential-store/watch'
@@ -149,15 +152,77 @@ describe('with the shared credential store on', () => {
   })
 
   // Catches the store used from pi's own directory, where a plain `pi` could refresh a login the
-  // store holds (one login, one spender).
-  test("refuses to start from pi's own directory, before reaching the store", async () => {
-    vi.stubEnv('PI_CODING_AGENT_DIR', directory)
-    writeProxyConfig(directory, STORE_ON)
+  // store holds (one login, one spender), however the path is written.
+  test.each([
+    ['as is', ''],
+    ['with a trailing slash', '/']
+  ])(
+    "refuses to start from pi's own directory written %s, before reaching the store",
+    async (_case, suffix) => {
+      vi.stubEnv('PI_CODING_AGENT_DIR', directory)
+      vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', `${directory}${suffix}`)
+      writeProxyConfig(directory, STORE_ON)
 
-    await expect(initRegistry()).rejects.toThrow(
-      "the shared credential store is on, but the proxy runs from pi's own directory"
+      await expect(initRegistry()).rejects.toThrow(
+        "the shared credential store is on, but the proxy runs from pi's own directory"
+      )
+      expect(opened.count).toBe(0)
+    }
+  )
+
+  // Catches an outage of the store recorded against the login: pi can't refresh through it, and
+  // the dispatcher would cool the login and call it failing while only the store is down.
+  test('a login that needs refreshing while the store is down answers 503, with nothing recorded', async () => {
+    clearAllCooldowns()
+    backend.seed('anthropic', {
+      type: 'oauth',
+      refresh: 'notarealsecret-refresh',
+      access: 'notarealsecret-access',
+      expires: Date.now() + 60_000
+    })
+    writeProxyConfig(directory, STORE_ON)
+    await initRegistry()
+    const model = getAvailableModels().find(({ provider }) => provider === 'anthropic')
+    backend.unreachable = true
+
+    const response = await createApp(testConfig(), fileConfigReader).request(
+      '/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: `anthropic/${model?.id ?? ''}`,
+          messages: [{ role: 'user', content: 'Say ok' }]
+        })
+      }
     )
-    expect(opened.count).toBe(0)
+    const body = await jsonBody(response)
+
+    expect({
+      status: response.status,
+      code: isRecord(body) && isRecord(body['error']) ? body['error']['code'] : undefined,
+      cooldowns: activeCooldowns()
+    }).toEqual({ status: 503, code: 'credential_store_unreachable', cooldowns: [] })
+  })
+
+  // Catches the no-logins hint telling an operator to sign in with pi, which with the store on
+  // writes an auth.json the proxy doesn't read.
+  test('with no login in the store, the hint names the table and the console', async () => {
+    backend = new MemoryCredentialBackend()
+    opened.backend = backend
+    rmSync(join(directory, 'auth.json'))
+    writeProxyConfig(directory, STORE_ON)
+    const lines: string[] = []
+    configureLogging({ level: 'warning', format: 'json', write: (line) => lines.push(line) })
+
+    await initRegistry()
+    resetSync()
+
+    expect(
+      lines
+        .map((line): unknown => JSON.parse(line))
+        .map((record) => (isRecord(record) ? record['properties'] : undefined))
+    ).toEqual([{ table: 'pool-logins', pool: 'default' }])
   })
 
   // Catches a login made on another instance served here only after a restart (a headless

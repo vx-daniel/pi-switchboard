@@ -175,7 +175,8 @@ const sharedStoreSchema = z
     reachable: z.boolean().meta({
       description:
         'Whether the last call to the store succeeded. `false` fails the check: the proxy serves ' +
-        'the logins it last read until their tokens expire, and refreshes none until it is back.'
+        'the logins it last read until they are within pi’s 5 minutes of expiry, and refreshes ' +
+        'none until it is back.'
     }),
     error: z
       .string()
