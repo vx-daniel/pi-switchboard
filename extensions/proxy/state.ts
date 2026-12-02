@@ -10,7 +10,6 @@ import { dirname, join } from 'node:path'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { ModelRegistry, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent'
 import {
-  adoptPiProxyConfig,
   getConfigPath,
   loadConfigFromFile,
   type ProxyConfig
@@ -43,16 +42,11 @@ function proxyDirectory(): string {
 /**
  * Creates the extension state with the config loaded from disk and no session process.
  *
- * @remarks
- * An upgraded install's config file is carried into the proxy's own directory first, once
- * (`adoptPiProxyConfig`, #408).
- *
  * @param packageRoot - the package root: the directory holding package.json, dist/, and
  *   extensions/
  * @returns a fresh state; `modelRegistry` stays undefined until {@link useModelRegistry} runs
  */
 export function createProxyState(packageRoot: string): ProxyState {
-  adoptPiProxyConfig()
   return {
     config: loadConfigFromFile(),
     sessionProcess: undefined,

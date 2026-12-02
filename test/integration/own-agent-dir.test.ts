@@ -1,7 +1,7 @@
 /**
  * The proxy runs from its own directory (#408): pi's logins, `models.json` and `settings.json` in
- * pi's agent directory never change what it serves, and it writes nothing there. An upgraded
- * install's `proxy-config.json` is carried over once; a directory with no login says how to sign in.
+ * pi's agent directory never change what it serves, and it writes nothing there. A directory with
+ * no login says how to sign in; pointed at pi's directory on purpose, it serves pi's as before.
  */
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,11 +9,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
-import { adoptPiProxyConfig } from '@proxy/config/config-adoption'
 import { configureLogging } from '@proxy/logging'
-import { getAvailableModels, initRegistry } from '@proxy/pi/registry'
+import { getAvailableModels, getEnabledModels, initRegistry } from '@proxy/pi/registry'
 import { isRecord } from '@proxy/utils/guards'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
+
+/** An API-key login for a built-in provider: its models are served wherever this file is read. */
+const PI_LOGIN = JSON.stringify({
+  openrouter: { type: 'api_key', key: 'notarealsecret-pi-only-openrouter-key' }
+})
 
 /** pi's agent directory, as the operator's pi uses it. */
 let piDirectory = ''
@@ -80,25 +84,58 @@ function filesIn(directory: string): Record<string, string> {
   )
 }
 
+/**
+ * Lists the providers whose models are available.
+ *
+ * @returns their IDs, once each, sorted
+ */
+function servedProviders(): string[] {
+  return [...new Set(getAvailableModels().map((model) => model.provider))].toSorted()
+}
+
 describe("the proxy's own directory", () => {
-  // Catches the proxy serving pi's models.json or pi's logins again, or pi's runtime writing its
-  // files (auth.json, models-store.json) into pi's directory: the operator's pi setup would change
-  // what the proxy serves, which #408 exists to stop.
-  test("serves its own directory's models, never pi's, and writes nothing to pi's", async () => {
+  // Catches the proxy serving pi's logins, pi's models.json or pi's enabledModels again, or pi's
+  // runtime writing its files (auth.json, models-store.json) into pi's directory: the operator's
+  // pi setup would change what the proxy serves, which #408 exists to stop.
+  test("serves its own directory's logins, models and settings, never pi's, and writes nothing to pi's", async () => {
+    writeFileSync(join(piDirectory, 'auth.json'), PI_LOGIN, { mode: 0o600 })
     writeFileSync(join(piDirectory, 'models.json'), modelsJson('pi-only'))
     writeFileSync(join(piDirectory, 'settings.json'), JSON.stringify({ enabledModels: ['x/y'] }))
     mkdirSync(proxyDirectory, { recursive: true })
     writeFileSync(join(proxyDirectory, 'models.json'), modelsJson('proxy-only'))
+    writeFileSync(
+      join(proxyDirectory, 'settings.json'),
+      JSON.stringify({ enabledModels: ['acme/proxy-only'] })
+    )
     const piFilesBefore = filesIn(piDirectory)
 
     await initRegistry()
 
     expect({
-      served: getAvailableModels()
+      providers: servedProviders(),
+      acmeModels: getAvailableModels()
         .filter((model) => model.provider === 'acme')
         .map((model) => model.id),
+      enabledModels: await getEnabledModels(),
       piFiles: filesIn(piDirectory)
-    }).toEqual({ served: ['proxy-only'], piFiles: piFilesBefore })
+    }).toEqual({
+      providers: ['acme'],
+      acmeModels: ['proxy-only'],
+      enabledModels: ['acme/proxy-only'],
+      piFiles: piFilesBefore
+    })
+  })
+
+  // Catches PI_SWITCHBOARD_AGENT_DIR not honoured as written: pointing it at pi's directory is the
+  // documented way to keep the old behaviour, serving pi's logins and models.
+  test("pointed at pi's directory on purpose, serves pi's logins and models", async () => {
+    vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', piDirectory)
+    writeFileSync(join(piDirectory, 'auth.json'), PI_LOGIN, { mode: 0o600 })
+    writeFileSync(join(piDirectory, 'models.json'), modelsJson('pi-only'))
+
+    await initRegistry()
+
+    expect(servedProviders()).toEqual(['acme', 'openrouter'])
   })
 
   // Catches an upgraded proxy starting with nothing in its new directory and serving no model
@@ -108,7 +145,7 @@ describe("the proxy's own directory", () => {
 
     expect(warnings.map((warning) => warning.properties)).toEqual([
       { agentDir: proxyDirectory },
-      { piAgentDir: piDirectory }
+      { piAgentDir: piDirectory, agentDir: proxyDirectory }
     ])
   })
 
@@ -120,36 +157,5 @@ describe("the proxy's own directory", () => {
     await initRegistry()
 
     expect(warnings).toEqual([])
-  })
-})
-
-describe('adoptPiProxyConfig', () => {
-  // Catches an upgraded install losing its settings (the token, aliases) on the first start in
-  // its own directory, or a later start overwriting what the operator set there since.
-  test("copies pi's proxy-config.json once, and never over the proxy's own", () => {
-    writeFileSync(join(piDirectory, 'proxy-config.json'), '{"port":5000}')
-    adoptPiProxyConfig()
-    writeFileSync(join(piDirectory, 'proxy-config.json'), '{"port":6000}')
-    adoptPiProxyConfig()
-
-    expect({
-      proxy: readFileSync(join(proxyDirectory, 'proxy-config.json'), 'utf-8'),
-      pi: readFileSync(join(piDirectory, 'proxy-config.json'), 'utf-8'),
-      warnings
-    }).toEqual({ proxy: '{"port":5000}', pi: '{"port":6000}', warnings: [] })
-  })
-
-  // Catches the old behaviour, kept on purpose with the setting pointed at pi's directory, taken
-  // for an upgrade: the copy would fail against the file itself and warn on every start.
-  test('does nothing when the proxy is pointed at pi’s directory', () => {
-    vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', piDirectory)
-    writeFileSync(join(piDirectory, 'proxy-config.json'), '{"port":5000}')
-
-    adoptPiProxyConfig()
-
-    expect({ files: Object.keys(filesIn(piDirectory)), warnings }).toEqual({
-      files: ['proxy-config.json'],
-      warnings: []
-    })
   })
 })

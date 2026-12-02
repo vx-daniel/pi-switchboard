@@ -12,7 +12,6 @@
 import type { ServerType } from '@hono/node-server'
 import { serve } from '@hono/node-server'
 import { getLogLevels, isLogLevel } from '@logtape/logtape'
-import { adoptPiProxyConfig } from '@proxy/config/config-adoption'
 import {
   type CliOverrides,
   type InvalidAuthCause,
@@ -315,8 +314,7 @@ export function reloadConfig(args: CliArgs): ServerConfig | undefined {
  * @remarks
  * Config loading logs too, so logging is configured first with the level the CLI or env asks for,
  * then again with the fully resolved level (which may come from the config file). The logging
- * flags have already been checked ({@link invalidFlag}). In between, an upgraded proxy's config
- * file is carried into its own directory once (`adoptPiProxyConfig`, #408).
+ * flags have already been checked ({@link invalidFlag}).
  *
  * @param args - The parsed CLI flags.
  * @param output - Where log lines go, and in which format.
@@ -332,7 +330,6 @@ export function loadConfigWithLogging(args: CliArgs, output: LogOutput): ServerC
     'info'
   )
   configureLogging({ level: earlyLogLevel, format, write })
-  adoptPiProxyConfig()
 
   const config = reloadConfig(args)
   if (config === undefined) return undefined

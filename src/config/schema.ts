@@ -777,10 +777,6 @@ export function getConfigPath(): string {
   return resolve(switchboardAgentDir(), 'proxy-config.json')
 }
 
-// Re-exported so the pi extension, which reaches only the package's entry points, can carry an
-// upgraded install's config file into the proxy's own directory (#408).
-export { adoptPiProxyConfig } from '@proxy/config/config-adoption'
-
 // ---------------------------------------------------------------------------
 // JSON config file I/O
 // ---------------------------------------------------------------------------

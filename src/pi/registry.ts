@@ -181,8 +181,9 @@ export async function initRegistry(): Promise<string | undefined> {
  *
  * @remarks
  * A proxy upgraded from one that read pi's own directory starts here with nothing, and would
- * otherwise serve no model without saying why. It never copies pi's logins: a copy rotates the
- * refresh token under the other one (#400).
+ * otherwise serve no model without saying why. It never copies anything from pi's directory, nor
+ * reads it: a copied login rotates the refresh token under the other one (#400), and the old
+ * `proxy-config.json` is the operator's to copy.
  *
  * @param directory - the proxy's directory
  */
@@ -194,8 +195,8 @@ function warnNoLogins(directory: string): void {
   )
   if (piDirectory === directory) return
   registryLogger.warn(
-    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408); set PI_SWITCHBOARD_AGENT_DIR={piAgentDir} to serve pi's logins as before",
-    { piAgentDir: piDirectory }
+    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408). To serve pi's logins as before, set PI_SWITCHBOARD_AGENT_DIR={piAgentDir}; to keep only your settings, copy a proxy-config.json from there into {agentDir}",
+    { piAgentDir: piDirectory, agentDir: directory }
   )
 }
 
