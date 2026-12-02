@@ -40,6 +40,10 @@ import {
 import { fakeCommandContext, type Notification } from '../fixtures/extension-context'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/exposure', () => import('@proxy/openai/model-exposure'))
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 vi.mock('@vx-daniel/pi-switchboard/sync/zed', () => import('@proxy/sync/zed'))

@@ -41,6 +41,10 @@ import { fakeCommandContext } from '../fixtures/extension-context'
 import { freePort } from '../fixtures/local-server'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 
 /** The status-bar key the extension owns. */

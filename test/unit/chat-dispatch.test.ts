@@ -3,7 +3,7 @@
  * `src/server/chat-dispatch.ts`).
  */
 
-import { failureClass } from '@proxy/server/chat-dispatch'
+import { failureClass } from '@proxy/server/failure-class'
 import { describe, expect, test } from 'vite-plus/test'
 
 /**

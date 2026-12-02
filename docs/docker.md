@@ -73,6 +73,7 @@ pi runs the login, in the container, and stores it in the volume. In pi, `/login
 - **Stop the proxy before logging in again** (`docker compose stop`), and start it after.
 - **Never seed the volume with a copy of a host `auth.json`.** Refreshing a login rotates its refresh token, and the other copy then stops working.
 - **Several logins per provider** ([`anthropic-2`](logins.md)) aren't covered in the image yet. A second login is made in the proxy's console (`pi-switchboard tui`), not by pi's own `/login`; the image runs the proxy headless, and copying a login made on a host into the volume is ruled out (the point above).
+- **With the [shared credential store](shared-credentials.md#in-docker) on**, logins live in a DynamoDB table, not the volume: set `PI_CODING_AGENT_DIR` to another directory (the proxy refuses to start from pi's own), and sign in through the proxy's console instead of pi.
 
 ## The token is required
 
