@@ -51,15 +51,12 @@ import {
   type MappedUpstreamError,
   mapFailedCall,
   mapUpstreamError,
-  type OpenAIError,
   PROXY_STOPPING,
   STORE_UNREACHABLE
 } from '@proxy/server/errors'
+import { type FailedAnswer, failureClass, logFallback } from '@proxy/server/failure-class'
 import {
-  HTTP_BAD_GATEWAY,
   HTTP_BAD_REQUEST,
-  HTTP_GATEWAY_TIMEOUT,
-  HTTP_NOT_FOUND,
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_TOO_MANY_REQUESTS,
   HTTP_UNAUTHORIZED
@@ -83,56 +80,11 @@ import { stream as honoStream } from 'hono/streaming'
 
 /** Logger for chat requests: the same category as the chat route's. */
 const chatLogger = proxyLogger('server', 'chat')
-/** Answers that say nothing about the login (#405, #401): the request ends, nothing recorded. */
-const NO_VERDICT = new Set<FailedAnswer>([PROXY_STOPPING, STORE_UNREACHABLE])
 
 /** The Hono context a route handler gets. */
 export type ProxyContext = Context<ProxyEnv>
 /** A pi `Context`: system prompt, messages and tools. */
 export type PiContext = ConversionSuccess['context']
-
-/**
- * An answer the client gets when a call fails: a mapped upstream error, the 401 for a client key
- * the provider refused, or the 502 for no credential.
- */
-export interface FailedAnswer {
-  readonly status: MappedUpstreamError['status']
-  readonly body: OpenAIError
-}
-
-/**
- * Each failed answer's class, by status. A 400 is the request's own fault, so it has none: another
- * model is not the answer to it. A 401 is the client's own key refused. A 502 is `upstream_error`
- * unless its code says the credential failed or is missing ({@link failureClass}).
- */
-const FAILURE_BY_STATUS: Readonly<Record<FailedAnswer['status'], FailureClass | undefined>> = {
-  [HTTP_BAD_REQUEST]: undefined,
-  [HTTP_UNAUTHORIZED]: 'auth',
-  [HTTP_NOT_FOUND]: 'refused',
-  [HTTP_TOO_MANY_REQUESTS]: 'rate_limit',
-  [HTTP_BAD_GATEWAY]: 'upstream_error',
-  [HTTP_SERVICE_UNAVAILABLE]: 'unavailable',
-  [HTTP_GATEWAY_TIMEOUT]: 'timeout'
-}
-
-/** The 502 codes that are a credential problem, the `auth` class: refused, or missing (#128). */
-const CREDENTIAL_CODES: ReadonlySet<string | null> = new Set([
-  'upstream_auth_error',
-  CREDENTIALS_MISSING.body.error.code
-])
-
-/**
- * Classifies a failed answer for an alias's `fallbackOn` (#67).
- *
- * @param answer - what the client would get for the failure
- * @returns the failure class, or `undefined` for one that never falls back (a 400)
- */
-export function failureClass(answer: FailedAnswer): FailureClass | undefined {
-  if (answer.status === HTTP_BAD_GATEWAY && CREDENTIAL_CODES.has(answer.body.error.code)) {
-    return 'auth'
-  }
-  return FAILURE_BY_STATUS[answer.status]
-}
 
 /**
  * Logs a mapped upstream failure.
@@ -200,8 +152,8 @@ function reportThrownFailure(err: unknown): MappedUpstreamError {
  * login on the proxy's host, which the client cannot do. pi's reason is logged, never answered: it
  * can quote a key command or an install path. A check the proxy's stop cancelled (#405) is
  * {@link PROXY_STOPPING}, and one the shared credential store failed (#401) is
- * {@link STORE_UNREACHABLE}, each with nothing logged or recorded against the credential; callers
- * end the request on them rather than treat them as a failed attempt.
+ * {@link STORE_UNREACHABLE}, each with nothing logged or recorded against the credential. Callers
+ * end the request on a stop; on an unreachable store the chain may move on, as for `unavailable`.
  *
  * @param model - the pi model
  * @param upstreamApiKey - the `X-Switchboard-Upstream-Api-Key` value, or `undefined` when not sent
@@ -235,37 +187,6 @@ async function checkCredential(
   return CREDENTIALS_MISSING
 }
 
-/** One hop of a fallback chain: the model that failed, the next one, and why (#67). */
-interface FallbackHop {
-  readonly failed: ExposedModel
-  readonly next: ExposedModel
-  /** The failure class, which the hop's `fallbackOn` names (the alias's, or the logins'). */
-  readonly failure: FailureClass
-  /** The attempt number, from 1. */
-  readonly attempt: number
-}
-
-/**
- * Logs one failed attempt the route moves on from.
- *
- * @param alias - the alias whose chain it is, if any
- * @param hop - the model that failed, the next one, the class and the attempt number
- */
-function logFallback(alias: string | undefined, hop: FallbackHop): void {
-  chatLogger.warn(
-    'Alias {alias}: {model} on {login} failed ({failure}); trying {nextModel} on {nextLogin}',
-    {
-      alias,
-      model: hop.failed.canonicalId,
-      login: hop.failed.login,
-      failure: hop.failure,
-      nextModel: hop.next.canonicalId,
-      nextLogin: hop.next.login,
-      attempt: hop.attempt
-    }
-  )
-}
-
 /** Where the chain starts: the first candidate whose credential resolves, or the 502 answer. */
 export type CredentialedStart =
   | {
@@ -274,6 +195,53 @@ export type CredentialedStart =
       readonly attempts: readonly Attempt[]
     }
   | { readonly kind: 'refused'; readonly answer: FailedAnswer }
+
+/** A route whose credentials are checked: its candidates, hops and reserve, alias and project. */
+type CheckedChain = ChatRoute & {
+  readonly reserve: Reserve
+  readonly alias: string | undefined
+  readonly project: string | undefined
+}
+
+/**
+ * Moves a chain past a candidate whose credential check refused it, recording what that says.
+ *
+ * @remarks
+ * A stop (#405) is no verdict on the login and ends the request. A refused credential is an
+ * attempt that failed `auth`, as `x_pi.attempts` lists it; only the proxy's own login is checked
+ * (a request's own upstream key always passes), so it cools. An unreachable store (#401) is no
+ * verdict either: nothing is recorded, but a later target may need no store (an environment key, a
+ * fresh token), so the chain moves on as for `unavailable`.
+ *
+ * @param chain - the route being checked
+ * @param position - the refused candidate's index
+ * @param refused - the answer the check gave
+ * @param attempts - the attempts so far; the refused one is added when the chain moves on
+ * @returns the next candidate's index, or `undefined` to answer with `refused`
+ */
+function passRefused(
+  chain: CheckedChain,
+  position: number,
+  refused: FailedAnswer,
+  attempts: Attempt[]
+): number | undefined {
+  const candidate = chain.candidates[position]
+  if (refused === PROXY_STOPPING || candidate === undefined) return undefined
+  const key = routeKey(chain.alias, candidate, chain.project)
+  const failure: FailureClass = refused === STORE_UNREACHABLE ? 'unavailable' : 'auth'
+  if (failure === 'auth') {
+    recordRouteAttempt(key)
+    recordRouteFailure(key, failureClass(refused))
+    recordCooldown(candidate, 'auth', undefined)
+  }
+  const nextPosition = nextFor(chain.candidates, position, chain, failure)
+  const next = nextPosition === undefined ? undefined : chain.candidates[nextPosition]
+  if (next === undefined) return undefined
+  recordRouteFallback(key)
+  logFallback(chain.alias, { failed: candidate, next, failure, attempt: attempts.length + 1 })
+  attempts.push({ ...attemptOf(candidate), reason: failure })
+  return nextPosition
+}
 
 /**
  * Finds the first candidate whose credential resolves, moving past the others when the hop's
@@ -300,36 +268,21 @@ export async function findCredentialedStart(
   project: string | undefined
 ): Promise<CredentialedStart> {
   const attempts: Attempt[] = []
-  const chain = { ...route, reserve: route.reserve ?? {}, alias }
+  const chain: CheckedChain = { ...route, reserve: route.reserve ?? {}, alias, project }
   let position = 0
   while (position < route.candidates.length) {
-    const candidate = route.candidates[position]
-    if (candidate === undefined) break
     if (skipsCandidate(chain, position, attempts)) {
       position += 1
       continue
     }
+    const candidate = route.candidates[position]
+    if (candidate === undefined) break
     const refused = await checkCredential(candidate.model, upstreamApiKey)
     if (refused === undefined) {
       return { kind: 'ready', candidates: route.candidates.slice(position), attempts }
     }
-    // Stopping, or an unreachable store, is no verdict on this login: no failure, cooldown or
-    // fallback is recorded.
-    if (NO_VERDICT.has(refused)) return { kind: 'refused', answer: refused }
-    // A refused credential is an attempt that failed `auth`, as `x_pi.attempts` lists it. Only the
-    // proxy's own login is checked (a request's own upstream key always passes), so it cools.
-    const key = routeKey(alias, candidate, project)
-    recordRouteAttempt(key)
-    recordRouteFailure(key, failureClass(refused))
-    recordCooldown(candidate, 'auth', undefined)
-    const nextPosition = nextFor(route.candidates, position, route, 'auth')
-    const next = nextPosition === undefined ? undefined : route.candidates[nextPosition]
-    if (nextPosition === undefined || next === undefined) {
-      return { kind: 'refused', answer: refused }
-    }
-    recordRouteFallback(key)
-    logFallback(alias, { failed: candidate, next, failure: 'auth', attempt: attempts.length + 1 })
-    attempts.push({ ...attemptOf(candidate), reason: 'auth' })
+    const nextPosition = passRefused(chain, position, refused, attempts)
+    if (nextPosition === undefined) return { kind: 'refused', answer: refused }
     position = nextPosition
   }
   throw new Error('A chat route has at least one candidate')
@@ -591,9 +544,8 @@ async function runAttempt(
   const refused = step.checkFirst
     ? await checkCredential(candidate.model, job.options.upstreamApiKey)
     : undefined
-  if (refused !== undefined && NO_VERDICT.has(refused)) {
-    // The proxy is stopping, or can't reach its credential store: the request ends here, with no
-    // failure recorded and no next target.
+  if (refused === PROXY_STOPPING) {
+    // The proxy is stopping: the request ends here, with no failure recorded and no next target.
     const outcome: AttemptOutcome = {
       kind: 'final',
       response: honoContext.json(refused.body, refused.status)
@@ -753,6 +705,40 @@ async function tryCandidate(
     return { response: answerWith(outcome.respond, candidate, job, attempts) }
   }
   const failed = failureClass(outcome.answer)
+  const waitMs = recordFailedCall(candidate, job, outcome.answer, captured)
+  const next = moveOn(job, position, failed, attempts)
+  if (next !== undefined) return { next }
+  outcome.report()
+  const { answer, headers } = limitAnswer(outcome.answer, waitMs)
+  return { response: honoContext.json(answer.body, answer.status, headers) }
+}
+
+/**
+ * Records a call that failed against its model and login: availability, the route's failure, the
+ * login's cooldown, and a provider that refused the credential.
+ *
+ * @remarks
+ * An unreachable shared store (#401) records nothing: it is no verdict on the login, and the chain
+ * may still move on past it.
+ *
+ * @param candidate - the candidate that failed
+ * @param job - the route, for the call's options
+ * @param answer - the failed answer
+ * @param captured - the provider's failed response, when there was one
+ * @returns how long the provider asked to wait, when it said
+ */
+function recordFailedCall(
+  candidate: ExposedModel,
+  job: DispatchJob,
+  answer: FailedAnswer,
+  captured: FailedResponse | undefined
+): number | undefined {
+  if (answer === STORE_UNREACHABLE) return undefined
+  const key = routeKey(job.alias, candidate, job.project)
+  const failed = failureClass(answer)
+  // A request with its own upstream key isn't using the proxy's login, so its 429s say nothing
+  // about the login other clients share (#181 review).
+  const sharedLogin = job.options.upstreamApiKey === undefined
   // Only a call that ran says anything; a credential refused before it is the `auth` class.
   noteAvailability(candidate.canonicalId, job.options, failed)
   recordRouteFailure(key, failed)
@@ -760,15 +746,11 @@ async function tryCandidate(
   if (sharedLogin) recordCooldown(candidate, failed, waitMs)
   // The provider refused the login's credential; one pi could not resolve was recorded, with its
   // reason, when it was checked.
-  const missing = outcome.answer.body.error.code === CREDENTIALS_MISSING.body.error.code
+  const missing = answer.body.error.code === CREDENTIALS_MISSING.body.error.code
   if (sharedLogin && failed === 'auth' && !missing) {
     noteCredentialFailure(candidate.login, 'the provider refused the credential (401 or 403)')
   }
-  const next = moveOn(job, position, failed, attempts)
-  if (next !== undefined) return { next }
-  outcome.report()
-  const { answer, headers } = limitAnswer(outcome.answer, waitMs)
-  return { response: honoContext.json(answer.body, answer.status, headers) }
+  return waitMs
 }
 
 /**

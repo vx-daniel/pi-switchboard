@@ -301,6 +301,6 @@ Credential answers (#128):
 | pi has no usable credential for the model's provider, and no key was sent | `502` `server_error`, code `upstream_credentials_missing`: log in with pi on the proxy's host |
 | The [shared credential store](shared-credentials.md) can't be reached, so pi couldn't read or refresh the login | `503` `server_error`, code `credential_store_unreachable`: retry shortly; nothing is recorded against the login |
 
-So a client that asks its user for a new key on `401` only does so when the key was its own. The last row is answered before any call, and an alias whose `fallbackOn` names `auth` moves past it.
+So a client that asks its user for a new key on `401` only does so when the key was its own. `upstream_credentials_missing` is answered before any call, and an alias whose `fallbackOn` names `auth` moves past it. `credential_store_unreachable` is answered before any call too, and an alias whose `fallbackOn` names `unavailable` moves past it, with no failure or cooldown recorded for the login.
 
 The proxy describes its own API as an OpenAPI document (see [API documentation](#api-documentation)). For what each field means, the [OpenAI API reference](https://platform.openai.com/docs/api-reference/chat/create) is the primary documentation, noting the supported subset listed on this page.

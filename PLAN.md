@@ -1786,9 +1786,10 @@ Use an OpenAI-style shape:
 - `503` provider unavailable (`provider_unavailable`, upstream 503) or overloaded
   (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity);
   or `proxy_stopping` (#405): the proxy is stopping and cancelled the request's credential check,
-  so that no token refresh starts while it waits to exit; or `credential_store_unreachable`
-  (#401): the shared credential store can't be reached, so pi couldn't read or refresh the login.
-  Neither records anything against the login: no failure, cooldown or fallback.
+  so that no token refresh starts while it waits to exit, and the request ends there; or
+  `credential_store_unreachable` (#401): the shared credential store can't be reached, so pi
+  couldn't read or refresh the login, and an alias chain moves on as for `unavailable`. Neither
+  records a failure or cooldown against the login.
 - `504` upstream timeout (`timeout`): an upstream 408 or 504, or the provider sent nothing for
   `upstreamTimeoutMs` (an idle timeout that restarts on every upstream event, raw provider events included (#50), not a cap on the call;
   `src/pi/upstream-idle.ts`)

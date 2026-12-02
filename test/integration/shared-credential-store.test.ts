@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 import { writeProxyConfig } from '../fixtures/agent-dir'
 import { scriptedScreens } from '../fixtures/login-screens'
 import { MemoryCredentialBackend } from '../fixtures/memory-credential-backend'
+import { finishChunk, sse, startMockProvider, textChunks } from '../fixtures/mock-provider'
 import { jsonBody, testConfig } from '../helpers'
 
 const opened = vi.hoisted((): { backend: CredentialBackend | undefined; count: number } => ({
@@ -90,6 +91,42 @@ async function credsHealth(): Promise<{ status: number; body: unknown; store: un
     body,
     store: isRecord(body) ? body['credentialStore'] : undefined
   }
+}
+
+/**
+ * Starts the proxy with an Anthropic login in the store whose token pi must refresh now, then
+ * takes the store down.
+ *
+ * @returns the login's model, as its canonical ID
+ */
+async function outageOnRefreshingLogin(): Promise<string> {
+  clearAllCooldowns()
+  backend.seed('anthropic', {
+    type: 'oauth',
+    refresh: 'notarealsecret-refresh',
+    access: 'notarealsecret-access',
+    expires: Date.now() + 60_000
+  })
+  writeProxyConfig(directory, STORE_ON)
+  await initRegistry()
+  const model = getAvailableModels().find(({ provider }) => provider === 'anthropic')
+  backend.unreachable = true
+  return `anthropic/${model?.id ?? ''}`
+}
+
+/**
+ * Sends a chat completion.
+ *
+ * @param model - the model or alias
+ * @returns the status and body
+ */
+async function chat(model: string): Promise<{ status: number; body: unknown }> {
+  const response = await createApp(testConfig(), fileConfigReader).request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Say ok' }] })
+  })
+  return { status: response.status, body: await jsonBody(response) }
 }
 
 describe('with the shared credential store on', () => {
@@ -173,36 +210,57 @@ describe('with the shared credential store on', () => {
   // Catches an outage of the store recorded against the login: pi can't refresh through it, and
   // the dispatcher would cool the login and call it failing while only the store is down.
   test('a login that needs refreshing while the store is down answers 503, with nothing recorded', async () => {
-    clearAllCooldowns()
-    backend.seed('anthropic', {
-      type: 'oauth',
-      refresh: 'notarealsecret-refresh',
-      access: 'notarealsecret-access',
-      expires: Date.now() + 60_000
-    })
-    writeProxyConfig(directory, STORE_ON)
-    await initRegistry()
-    const model = getAvailableModels().find(({ provider }) => provider === 'anthropic')
-    backend.unreachable = true
+    const model = await outageOnRefreshingLogin()
 
-    const response = await createApp(testConfig(), fileConfigReader).request(
-      '/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: `anthropic/${model?.id ?? ''}`,
-          messages: [{ role: 'user', content: 'Say ok' }]
-        })
-      }
-    )
-    const body = await jsonBody(response)
+    const { status, body } = await chat(model)
 
     expect({
-      status: response.status,
+      status,
       code: isRecord(body) && isRecord(body['error']) ? body['error']['code'] : undefined,
       cooldowns: activeCooldowns()
     }).toEqual({ status: 503, code: 'credential_store_unreachable', cooldowns: [] })
+  })
+
+  // Catches an outage ending an alias chain at its first target, when the next needs no store (a
+  // provider keyed in models.json): the chain moves on as for `unavailable`, recording nothing.
+  test('during an outage, an alias chain moves past a login that needs refreshing', async () => {
+    const mock = await startMockProvider({
+      'answer-mock': sse([...textChunks('ok'), finishChunk('stop')])
+    })
+    try {
+      writeFileSync(
+        join(directory, 'models.json'),
+        JSON.stringify({
+          providers: {
+            other: {
+              baseUrl: `${mock.origin}/v1`,
+              api: 'openai-completions',
+              apiKey: 'notarealsecret-other-key',
+              models: [{ id: 'answer-mock' }]
+            }
+          }
+        })
+      )
+      const model = await outageOnRefreshingLogin()
+      writeProxyConfig(directory, {
+        ...STORE_ON,
+        aliases: { both: { targets: [model, 'other/answer-mock'], fallbackOn: ['unavailable'] } }
+      })
+
+      const { status, body } = await chat('both')
+
+      expect({
+        status,
+        attempts: isRecord(body) && isRecord(body['x_pi']) ? body['x_pi']['attempts'] : undefined,
+        cooldowns: activeCooldowns()
+      }).toEqual({
+        status: 200,
+        attempts: [expect.objectContaining({ model, reason: 'unavailable' })],
+        cooldowns: []
+      })
+    } finally {
+      await mock.close()
+    }
   })
 
   // Catches the no-logins hint telling an operator to sign in with pi, which with the store on
