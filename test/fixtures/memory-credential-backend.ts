@@ -35,6 +35,8 @@ export class MemoryCredentialBackend implements CredentialBackend {
   calls = 0
   /** How many of the next writes fail as a lost connection would, before any lands. */
   failWrites = 0
+  /** When set, the next write lands but its answer is lost, as a dropped connection would. */
+  loseNextAnswer = false
   /** Writes that landed, in order: each login and the version it became. */
   readonly writes: { login: string; version: number }[] = []
   readonly #logins = new Map<string, StoredLogin>()
@@ -51,6 +53,15 @@ export class MemoryCredentialBackend implements CredentialBackend {
   }
 
   /**
+   * Removes a login's record, as deleting its item by hand would: the store no longer knows it.
+   *
+   * @param login - the login's provider ID
+   */
+  forget(login: string): void {
+    this.#logins.delete(login)
+  }
+
+  /**
    * Reads a login as stored, for assertions.
    *
    * @param login - the login's provider ID
@@ -61,24 +72,26 @@ export class MemoryCredentialBackend implements CredentialBackend {
   }
 
   /**
-   * Reads one login.
+   * Reads one login, as a fresh copy: DynamoDB decodes each read anew, so the store never gets
+   * back the object it wrote.
    *
    * @param login - the login's provider ID
    * @returns the login, or `undefined`
    */
   async get(login: string): Promise<StoredLogin | undefined> {
     await this.#call()
-    return this.#logins.get(login)
+    const stored = this.#logins.get(login)
+    return stored === undefined ? undefined : structuredClone(stored)
   }
 
   /**
-   * Reads every login.
+   * Reads every login, as fresh copies.
    *
    * @returns the logins
    */
   async list(): Promise<readonly StoredLogin[]> {
     await this.#call()
-    return [...this.#logins.values()]
+    return [...this.#logins.values()].map((stored) => structuredClone(stored))
   }
 
   /**
@@ -129,6 +142,10 @@ export class MemoryCredentialBackend implements CredentialBackend {
     const version = expectedVersion + 1
     this.#logins.set(login, { login, credential, version, lease: current?.lease })
     this.writes.push({ login, version })
+    if (this.loseNextAnswer) {
+      this.loseNextAnswer = false
+      throw lostConnection()
+    }
     return true
   }
 

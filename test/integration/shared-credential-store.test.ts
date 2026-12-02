@@ -13,11 +13,13 @@ import { resetSync } from '@logtape/logtape'
 import { configureLogging } from '@proxy/logging'
 import { activeCooldowns, clearAllCooldowns } from '@proxy/pi/cooldowns'
 import type { CredentialBackend } from '@proxy/pi/credential-store/backend'
+import { openFileLogins } from '@proxy/pi/credential-store/file-logins'
 import { SharedCredentialStore } from '@proxy/pi/credential-store/shared-store'
 import { syncStoreLogins } from '@proxy/pi/credential-store/watch'
-import { getAvailableModels, getRuntime, initRegistry } from '@proxy/pi/registry'
+import { getAvailableModels, getRuntime, getSharedStore, initRegistry } from '@proxy/pi/registry'
 import { createApp } from '@proxy/server/app'
 import { fileConfigReader } from '@proxy/server/routes'
+import { MOVE, runSeed } from '@proxy/tui/console-seed'
 import { runLogin } from '@proxy/tui/login'
 import { isRecord } from '@proxy/utils/guards'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
@@ -316,6 +318,48 @@ describe('with the shared credential store off', () => {
     expect({ providers: servedProviders(), opened: opened.count }).toEqual({
       providers: ['openrouter'],
       opened: 0
+    })
+  })
+})
+
+describe('seeding the shared store from the proxy’s auth.json', () => {
+  // Catches the file's logins waiting unserved without a word at startup, or a seed through pi's
+  // file storage that leaves the login in auth.json or doesn't serve it from the store.
+  test('startup says auth.json holds unseeded logins; seeding moves them in and serves them', async () => {
+    writeProxyConfig(directory, STORE_ON)
+    const lines: string[] = []
+    configureLogging({ level: 'warning', format: 'json', write: (line) => lines.push(line) })
+    await initRegistry()
+    resetSync()
+    const warned = lines
+      .map((line): unknown => JSON.parse(line))
+      .map((record) => (isRecord(record) ? record['properties'] : undefined))
+      .find((properties) => isRecord(properties) && 'loginCount' in properties)
+    const served = servedProviders()
+
+    const outcomes = await runSeed(
+      {
+        select: async (_title, labels) => Promise.resolve(labels.includes(MOVE) ? MOVE : labels[0])
+      },
+      getSharedStore(),
+      await openFileLogins()
+    )
+    await syncStoreLogins(getRuntime(), new Set(['groq']))
+
+    expect({
+      warned,
+      served,
+      outcomes: outcomes.moved.map(({ login, result }) => ({ login, result })),
+      file: JSON.parse(readFileSync(join(directory, 'auth.json'), 'utf-8')),
+      stored: backend.peek('openrouter')?.credential,
+      after: servedProviders()
+    }).toEqual({
+      warned: { loginCount: 1, logins: ['openrouter'] },
+      served: ['groq'],
+      outcomes: [{ login: 'openrouter', result: 'moved' }],
+      file: {},
+      stored: { type: 'api_key', key: 'notarealsecret-file-openrouter-key' },
+      after: ['groq', 'openrouter']
     })
   })
 })

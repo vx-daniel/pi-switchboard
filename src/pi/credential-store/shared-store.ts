@@ -488,6 +488,19 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
+   * Reads how many writes a login has had: 0 for a name the store never held, more for one it
+   * holds or one logged out across the pool, whose record keeps its version.
+   *
+   * @param login - the login's provider ID
+   * @returns the version
+   * @throws Error when the backend can't be reached
+   */
+  async storedVersion(login: string): Promise<number> {
+    const stored = await this.#reach(() => this.#backend.get(login))
+    return stored?.version ?? 0
+  }
+
+  /**
    * Lists the logins whose refreshed credential the backend hasn't taken yet.
    *
    * @returns their provider IDs
@@ -497,13 +510,29 @@ export class SharedCredentialStore implements CredentialStore {
   }
 
   /**
+   * Drops a login's unsaved credential and releases its lease: for a credential that is still
+   * kept elsewhere (seeding's, still in `auth.json`), so a later write of it would only add a
+   * second spender.
+   *
+   * @param login - the login's provider ID
+   */
+  async discardUnsaved(login: string): Promise<void> {
+    await this.#serialized(login, async () => {
+      if (this.#unsaved.delete(login)) await this.#release(login)
+    })
+  }
+
+  /**
    * Clears this process's lease on a login; a failure is logged, as the lease lapses anyway.
    *
    * @param providerId - the login's provider ID
    */
   async #release(providerId: string): Promise<void> {
     try {
-      await this.#reach(() => this.#backend.releaseLease(providerId, this.holder))
+      // Always tried, unreachable or not: a lease left behind holds every other instance off.
+      await this.#reach(() => this.#backend.releaseLease(providerId, this.holder), {
+        always: true
+      })
       const cached = this.#cache.get(providerId)
       if (cached?.lease?.holder === this.holder) {
         this.#remember({ ...cached, lease: undefined })
