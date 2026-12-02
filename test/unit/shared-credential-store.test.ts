@@ -10,6 +10,7 @@ import {
   LEASE_MS,
   LEASE_WAIT_MS,
   SharedCredentialStore,
+  UNREACHABLE_RETRY_MS,
   WRITE_ATTEMPTS
 } from '@proxy/pi/credential-store/shared-store'
 import { describe, expect, test } from 'vite-plus/test'
@@ -169,6 +170,7 @@ describe('SharedCredentialStore', () => {
     )
     const down = store.status()
     backend.unreachable = false
+    clock.advance(UNREACHABLE_RETRY_MS)
     await store.list()
 
     expect({
@@ -240,13 +242,13 @@ describe('SharedCredentialStore', () => {
     const clock = fakeClock()
     const backend = new MemoryCredentialBackend()
     backend.seed('anthropic', oauth('r0', clock.now() - 1))
-    // Every retry fails, and so does the first read's attempt to write it.
-    backend.failWrites = WRITE_ATTEMPTS + 1
+    backend.failWrites = WRITE_ATTEMPTS
     const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
 
     await store.modify('anthropic', piRefresh([], clock.now))
     const served = await store.read('anthropic')
     const unwritten = backend.peek('anthropic')?.version
+    clock.advance(UNREACHABLE_RETRY_MS)
     await store.read('anthropic')
 
     const stored = backend.peek('anthropic')
@@ -256,6 +258,37 @@ describe('SharedCredentialStore', () => {
       written: stored?.credential?.type === 'oauth' ? stored.credential.refresh : '',
       version: stored?.version
     }).toEqual({ served: 'r0+1', unwritten: 1, written: 'r0+1', version: 2 })
+  })
+
+  // Catches every request waiting out the AWS timeouts for the whole outage before the last
+  // version read is served: after a failure the backend is left alone for a while, then probed.
+  test('while unreachable, reads are served without calling the backend, then it is probed again', async () => {
+    const clock = fakeClock()
+    const backend = new MemoryCredentialBackend()
+    backend.seed('anthropic', oauth('r0', clock.now() + LEASE_MS * 60))
+    const store = new SharedCredentialStore({ backend, now: clock.now, sleep: clock.sleep })
+    await store.read('anthropic')
+    backend.unreachable = true
+    const before = backend.calls
+
+    const served: (Credential | undefined)[] = []
+    for (const _request of [1, 2, 3, 4, 5]) served.push(await store.read('anthropic'))
+    const duringOutage = backend.calls - before
+    clock.advance(UNREACHABLE_RETRY_MS)
+    backend.unreachable = false
+    await store.read('anthropic')
+
+    expect({
+      served: served.map((credential) => (credential?.type === 'oauth' ? credential.refresh : '')),
+      duringOutage,
+      probed: backend.calls - before - duringOutage,
+      reachable: store.status().reachable
+    }).toEqual({
+      served: ['r0', 'r0', 'r0', 'r0', 'r0'],
+      duringOutage: 1,
+      probed: 1,
+      reachable: true
+    })
   })
 
   // Catches a logout that deletes the login's record, so a stale instance's write at the old

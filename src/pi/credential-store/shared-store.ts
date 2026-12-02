@@ -58,6 +58,8 @@ const RETRY_GROWTH = 2
 export const WRITE_ATTEMPTS = 4
 /** The pause before a write's second attempt; it grows by {@link RETRY_GROWTH}. */
 const FIRST_WRITE_RETRY_MS = 250
+/** How long an unreachable backend is not called again, its last version read served instead. */
+export const UNREACHABLE_RETRY_MS = 5000
 
 /** One login's place in the store, for health and the console: never its credential. */
 export interface StoredLoginStatus {
@@ -140,6 +142,8 @@ export class SharedCredentialStore implements CredentialStore {
   readonly #queues = new Map<string, Promise<void>>()
   #listed = false
   #failure: string | undefined
+  /** While the backend is unreachable: when it may be tried again. */
+  #retryAt = 0
 
   /**
    * Builds the store.
@@ -366,8 +370,10 @@ export class SharedCredentialStore implements CredentialStore {
     let failure: unknown
     for (let attempt = 1; attempt <= WRITE_ATTEMPTS; attempt += 1) {
       try {
-        const written = await this.#reach(() =>
-          this.#backend.write(login.login, credential, login.version)
+        // Always tried, unreachable or not: pi has spent the token this credential replaces.
+        const written = await this.#reach(
+          () => this.#backend.write(login.login, credential, login.version),
+          { always: true }
         )
         return written ? this.#wrote(login, credential) : await this.#dropped(login)
       } catch (error) {
@@ -485,12 +491,25 @@ export class SharedCredentialStore implements CredentialStore {
   /**
    * Calls the backend, recording whether it could be reached.
    *
+   * @remarks
+   * Once a call fails, the next ones fail at once for {@link UNREACHABLE_RETRY_MS}, without
+   * calling: each would otherwise wait out the SDK's timeouts, on every request for the whole
+   * outage, before the last version read is served. Then one call probes again. A write whose
+   * credential pi already refreshed passes `always`, and is tried regardless.
+   *
    * @typeParam Result - what the call returns
    * @param call - the backend call
+   * @param options - `always` calls the backend even while it is unreachable
    * @returns the call's result
-   * @throws what the call throws, after recording it
+   * @throws what the call throws, after recording it; while unreachable, an error saying so
    */
-  async #reach<Result>(call: () => Promise<Result>): Promise<Result> {
+  async #reach<Result>(
+    call: () => Promise<Result>,
+    options: { readonly always?: boolean } = {}
+  ): Promise<Result> {
+    if (options.always !== true && this.#failure !== undefined && this.#now() < this.#retryAt) {
+      throw new Error(`The shared credential store is unreachable (${this.#failure})`)
+    }
     try {
       const result = await call()
       if (this.#failure !== undefined) {
@@ -507,6 +526,7 @@ export class SharedCredentialStore implements CredentialStore {
       }
       // Health shows the code or name only: AWS messages can name the account, role and endpoint.
       this.#failure = failureCode(error)
+      this.#retryAt = this.#now() + UNREACHABLE_RETRY_MS
       throw error
     }
   }

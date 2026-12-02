@@ -946,7 +946,9 @@ proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
   reached serves the last version read and refuses every write, so no refresh starts;
   `/healthz/creds` lists the store, fails, and names the failure by code or name only (an AWS
   message can name the account and endpoint). AWS calls time out (3 s connect, 5 s request, 3
-  attempts), so a lost network fails over instead of hanging requests.
+  attempts), and after a failure the backend is not called for 5 s (the last version read is
+  served), then probed again, so an outage doesn't cost each request the timeouts. A write of a
+  credential pi already refreshed is tried regardless.
 - In one process, `modify` and `delete` of a login run one at a time: the lease names the process,
   so it can't keep the process's own concurrent refreshes apart.
 - A write after pi's function returned is retried (4 attempts): pi has already spent the old

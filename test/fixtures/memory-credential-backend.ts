@@ -31,6 +31,8 @@ function lostConnection(): Error {
 export class MemoryCredentialBackend implements CredentialBackend {
   /** When set, every call rejects as an unreachable table would. */
   unreachable = false
+  /** How many calls reached the backend, failed or not. */
+  calls = 0
   /** How many of the next writes fail as a lost connection would, before any lands. */
   failWrites = 0
   /** Writes that landed, in order: each login and the version it became. */
@@ -149,6 +151,7 @@ export class MemoryCredentialBackend implements CredentialBackend {
    */
   async #call(): Promise<void> {
     await Promise.resolve()
+    this.calls += 1
     if (this.unreachable) throw lostConnection()
   }
 }
