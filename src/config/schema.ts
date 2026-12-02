@@ -27,6 +27,9 @@ import * as z from 'zod'
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
 
+/** The config file holds the proxy token: the operator's alone (the rename keeps this mode). */
+const OWNER_ONLY_FILE = 0o600
+
 // ---------------------------------------------------------------------------
 // Schema: the values each field accepts, and the source of the config types
 // ---------------------------------------------------------------------------
@@ -977,7 +980,7 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
   const tempPath = `${configPath}.tmp`
   try {
     ensureSwitchboardAgentDir()
-    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, 'utf-8')
+    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, { mode: OWNER_ONLY_FILE })
     renameSync(tempPath, configPath)
     configLogger.debug('Saved config file {path}', { path: configPath })
     return true

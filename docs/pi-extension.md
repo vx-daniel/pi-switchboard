@@ -6,7 +6,7 @@ Install as a pi package to get the `/proxy` command family. It needs the GitHub 
 pi install npm:@vx-daniel/pi-switchboard
 ```
 
-The extension runs inside pi, but the proxy it starts serves the proxy's own logins and models, from its own directory (`~/.pi-switchboard`, [Where the files are](configuration.md#where-the-files-are)), not pi's: your `/login` logins stay pi's. Sign the proxy in once with `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>` or `pi-switchboard tui` (`n`). `/proxy verify`, `/proxy models`, `/proxy zed-sync` and the model picker list the proxy's models, and `scoped` exposure reads the `enabledModels` in the proxy's directory. To serve pi's own logins as before, set `PI_SWITCHBOARD_AGENT_DIR=~/.pi/agent` in the environment pi starts from.
+The extension runs inside pi, but the proxy it starts serves the proxy's own logins and models, from its own directory (`~/.pi-switchboard`, [Where the files are](configuration.md#where-the-files-are)), not pi's: your `/login` logins stay pi's, so after upgrading the extension's model list is empty until you sign the proxy in. Sign it in once with `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>` or `pi-switchboard tui` (`n`). `/proxy verify`, `/proxy models`, `/proxy zed-sync` and the model picker list the proxy's models, and `scoped` exposure reads the `enabledModels` in the proxy's directory. To serve pi's own logins as before, set `PI_SWITCHBOARD_AGENT_DIR=~/.pi/agent` in the environment pi starts from.
 
 ## Command family
 

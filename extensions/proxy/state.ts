@@ -51,7 +51,10 @@ export function createProxyState(packageRoot: string): ProxyState {
     config: loadConfigFromFile(),
     sessionProcess: undefined,
     modelRegistry: undefined,
-    settingsManager: SettingsManager.create(process.cwd(), proxyDirectory()),
+    // As the proxy does: a project's .pi/settings.json never changes what it serves (#408).
+    settingsManager: SettingsManager.create(process.cwd(), proxyDirectory(), {
+      projectTrusted: false
+    }),
     packageRoot
   }
 }

@@ -5,6 +5,7 @@
  */
 
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -30,6 +31,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 const OWNER_ONLY_DIR = 0o700
 /** Masks a mode down to its permission bits. */
 const PERMISSION_BITS = 0o777
+/** Permission bits of an owner-only file. */
+const OWNER_ONLY_FILE = 0o600
 
 /** An API-key login for a built-in provider: its models are served wherever this file is read. */
 const PI_LOGIN = JSON.stringify({
@@ -111,13 +114,21 @@ function servedProviders(): string[] {
 }
 
 describe("the proxy's own directory", () => {
-  // Catches the proxy serving pi's logins, pi's models.json or pi's enabledModels again, or pi's
+  // Catches the proxy serving pi's logins, pi's models.json or pi's enabledModels again, a
+  // project's .pi/settings.json in the directory it starts from choosing its models, or pi's
   // runtime writing its files (auth.json, models-store.json) into pi's directory: the operator's
   // pi setup would change what the proxy serves, which #408 exists to stop.
   test("serves its own directory's logins, models and settings, never pi's, and writes nothing to pi's", async () => {
     writeFileSync(join(piDirectory, 'auth.json'), PI_LOGIN, { mode: 0o600 })
     writeFileSync(join(piDirectory, 'models.json'), modelsJson('pi-only'))
     writeFileSync(join(piDirectory, 'settings.json'), JSON.stringify({ enabledModels: ['x/y'] }))
+    const project = join(proxyDirectory, '..', 'project')
+    mkdirSync(join(project, '.pi'), { recursive: true })
+    writeFileSync(
+      join(project, '.pi', 'settings.json'),
+      JSON.stringify({ enabledModels: ['x/project'] })
+    )
+    vi.spyOn(process, 'cwd').mockReturnValue(project)
     mkdirSync(proxyDirectory, { recursive: true })
     writeFileSync(join(proxyDirectory, 'models.json'), modelsJson('proxy-only'))
     writeFileSync(
@@ -127,6 +138,7 @@ describe("the proxy's own directory", () => {
     const piFilesBefore = filesIn(piDirectory)
 
     await initRegistry()
+    vi.restoreAllMocks()
 
     expect({
       providers: servedProviders(),
@@ -162,7 +174,7 @@ describe("the proxy's own directory", () => {
 
     expect(warnings.map((warning) => warning.properties)).toEqual([
       { agentDir: proxyDirectory },
-      { piAgentDir: piDirectory, agentDir: proxyDirectory }
+      { piAgentDir: piDirectory }
     ])
   })
 
@@ -205,9 +217,53 @@ describe('a first run, with no directory yet', () => {
 
   // Catches the first save (the console's Settings, the extension's panel) creating the directory
   // with the process's default mode, readable by other users.
-  test('saving the config first creates the directory owner-only', () => {
+  test('saving the config first creates the directory owner-only, and the file too', () => {
     expect(saveConfigToFile(DEFAULT_CONFIG)).toBe(true)
 
-    expect(statSync(proxyDirectory).mode & PERMISSION_BITS).toBe(OWNER_ONLY_DIR)
+    expect({
+      directory: statSync(proxyDirectory).mode & PERMISSION_BITS,
+      file: statSync(join(proxyDirectory, 'proxy-config.json')).mode & PERMISSION_BITS
+    }).toEqual({ directory: OWNER_ONLY_DIR, file: OWNER_ONLY_FILE })
+  })
+})
+
+/**
+ * Starts the proxy's config loading, as the CLI and the console do, and collects its warnings.
+ *
+ * @returns each warning's properties
+ */
+function startupWarnings(): unknown[] {
+  const lines: string[] = []
+  loadConfigWithLogging({}, { format: 'json', write: (line) => lines.push(line) })
+  return lines
+    .map((line): unknown => JSON.parse(line))
+    .filter((record) => isRecord(record) && record['level'] === 'WARN')
+    .map((record) => (isRecord(record) ? record['properties'] : undefined))
+}
+
+describe('an upgraded install', () => {
+  // Catches an upgraded proxy that has models (from environment keys, say) starting on default
+  // settings without a word, its aliases and routing gone; or the warning repeated once the
+  // operator has copied the file.
+  test("warns that pi's proxy-config.json is no longer read, until the proxy has its own", () => {
+    writeFileSync(join(piDirectory, 'proxy-config.json'), '{"port":5000}')
+    const before = startupWarnings()
+    writeFileSync(join(proxyDirectory, 'proxy-config.json'), '{"port":5000}', { mode: 0o600 })
+
+    expect({ before, after: startupWarnings() }).toEqual({
+      before: [{ piConfigPath: join(piDirectory, 'proxy-config.json'), agentDir: proxyDirectory }],
+      after: []
+    })
+  })
+
+  // Catches a directory made by hand with `mkdir -p` (the umask's 0755) left open to other users
+  // without a word: it holds the proxy token, the stats and the logs.
+  test('warns once when its directory is open to other users', () => {
+    mkdirSync(proxyDirectory, { recursive: true, mode: 0o755 })
+    chmodSync(proxyDirectory, 0o755)
+
+    expect([...startupWarnings(), ...startupWarnings()]).toEqual([
+      { agentDir: proxyDirectory, mode: '755' }
+    ])
   })
 })

@@ -1,13 +1,13 @@
 <!--
 Sync Impact Report
-Version change: 3.15.0 → 3.15.1 (PATCH)
+Version change: 3.15.0 → 3.16.0 (MINOR)
 Rationale: #408. The proxy ran pi from the operator's own pi agent directory (`~/.pi/agent`, or
 `PI_CODING_AGENT_DIR`), so the operator's pi logins, `models.json` and `enabledModels` decided what
-the proxy served. It now runs pi from an agent directory set only by its own setting or default (`~/.pi-switchboard`,
-or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and environment never move. The Scope says so.
-3.15.0 already required this for the shared credential store; it is now the default everywhere.
-PATCH: a clarification of where pi's credential store and settings are; it changes no rule, and
-principle III's store rules already assumed it.
+the proxy served. It now runs pi from an agent directory set only by its own setting or default
+(`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and environment never
+move, and it ignores a project's `.pi/settings.json`. The Scope says so.
+MINOR: a new constraint on every implementation, and a changed default for every existing
+install; 3.15.0 required it only of the shared credential store.
 Modified sections:
 - Scope: pi runs, for the proxy, from the proxy's own agent directory
 Templates requiring updates:
@@ -251,4 +251,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.15.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01
+**Version**: 3.16.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01

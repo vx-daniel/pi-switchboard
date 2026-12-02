@@ -137,7 +137,9 @@ export async function initRegistry(): Promise<string | undefined> {
     authPath: join(directory, 'auth.json'),
     modelsPath: join(directory, 'models.json')
   })
-  settingsManager = SettingsManager.create(cwd, directory)
+  // A project's .pi/settings.json (pi merges it over the global one) must not change what the
+  // proxy serves: only the proxy's own directory does (#408).
+  settingsManager = SettingsManager.create(cwd, directory, { projectTrusted: false })
   const rawError = runtime.getError()
   const loadError = rawError === undefined ? undefined : describeModelsJsonError(rawError)
   if (rawError !== undefined) {
@@ -181,9 +183,9 @@ export async function initRegistry(): Promise<string | undefined> {
  *
  * @remarks
  * A proxy upgraded from one that read pi's own directory starts here with nothing, and would
- * otherwise serve no model without saying why. It never copies anything from pi's directory, nor
- * reads it: a copied login rotates the refresh token under the other one (#400), and the old
- * `proxy-config.json` is the operator's to copy.
+ * otherwise serve no model without saying why. It never copies a login from pi's directory: a
+ * copy rotates the refresh token under the other one (#400). A `proxy-config.json` left there has
+ * its own warning (`warnPiConfigLeftBehind`), since a proxy with models still needs it.
  *
  * @param directory - the proxy's directory
  */
@@ -195,8 +197,8 @@ function warnNoLogins(directory: string): void {
   )
   if (piDirectory === directory) return
   registryLogger.warn(
-    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408). To serve pi's logins as before, set PI_SWITCHBOARD_AGENT_DIR={piAgentDir}; to keep only your settings, copy a proxy-config.json from there into {agentDir}",
-    { piAgentDir: piDirectory, agentDir: directory }
+    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408). To serve pi's logins as before, set PI_SWITCHBOARD_AGENT_DIR={piAgentDir}",
+    { piAgentDir: piDirectory }
   )
 }
 

@@ -16,10 +16,15 @@
  * @packageDocumentation
  */
 
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { proxyLogger } from '@proxy/logging'
+
+/** Logs about the proxy's own directory. */
+const configLogger = proxyLogger('config')
 
 /** The home-relative prefix pi expands in a configured path. */
 const HOME_PREFIX = '~/'
@@ -95,8 +100,19 @@ export function switchboardAgentDir(): string {
   return resolveDir(process.env.PI_SWITCHBOARD_AGENT_DIR, join(homedir(), '.pi-switchboard'))
 }
 
-/** The proxy's directory holds its logins: the operator's alone to read and write. */
+/** The proxy's directory holds its logins and token: the operator's alone to read and write. */
 const OWNER_ONLY_DIR = 0o700
+/** The permission bits that give a group or other users any access. */
+const OPEN_TO_OTHERS = 0o077
+/** Masks a mode down to its permission bits. */
+const PERMISSION_BITS = 0o777
+/** Modes read as octal, as `chmod` takes them. */
+const OCTAL = 8
+/** The proxy's config file's name, in its directory and in pi's. */
+const CONFIG_FILE_NAME = 'proxy-config.json'
+
+/** Whether this process has already warned about a directory others can reach. */
+let warnedOpenDirectory = false
 
 /**
  * Creates the proxy's directory (#408) if it is missing, owner-only, and returns it.
@@ -104,12 +120,43 @@ const OWNER_ONLY_DIR = 0o700
  * @remarks
  * Called before any of the proxy's files opens: on a first run the directory doesn't exist yet,
  * and the console's log file would fail to open, or the config file or the extension's PID file
- * would create it with the process's default mode. An existing directory keeps its mode.
+ * would create it with the process's default mode. An existing directory keeps its mode, but one
+ * that a group or other users can reach (made by hand with `mkdir -p`, say) is warned about once:
+ * it holds the proxy token, the stats and the logs. Windows has no such bits to check.
  *
  * @returns the proxy's directory
  */
 export function ensureSwitchboardAgentDir(): string {
   const directory = switchboardAgentDir()
   mkdirSync(directory, { recursive: true, mode: OWNER_ONLY_DIR })
+  if (warnedOpenDirectory || process.platform === 'win32') return directory
+  const mode = statSync(directory).mode & PERMISSION_BITS
+  if ((mode & OPEN_TO_OTHERS) === 0) return directory
+  warnedOpenDirectory = true
+  configLogger.warn(
+    "pi-switchboard's directory {agentDir} is open to other users (mode {mode}), and holds the proxy token, stats and logs; make it yours alone: chmod 700 {agentDir}",
+    { agentDir: directory, mode: mode.toString(OCTAL) }
+  )
   return directory
+}
+
+/**
+ * Warns when the proxy's directory has no `proxy-config.json` but pi's has one (#408): an upgraded
+ * proxy would otherwise start on default settings (no aliases, exposure or routing, and no token
+ * from that file) and say nothing, even when it has models to serve.
+ *
+ * @remarks
+ * It checks only that the files exist, and never reads pi's: the copy is the operator's to make.
+ * Nothing is said when the proxy is pointed at pi's directory.
+ */
+export function warnPiConfigLeftBehind(): void {
+  const directory = switchboardAgentDir()
+  const piDirectory = piAgentDir()
+  if (piDirectory === directory) return
+  const piConfigPath = join(piDirectory, CONFIG_FILE_NAME)
+  if (existsSync(join(directory, CONFIG_FILE_NAME)) || !existsSync(piConfigPath)) return
+  configLogger.warn(
+    'pi-switchboard no longer reads {piConfigPath} (#408), and its own directory {agentDir} has no config file, so it starts on default settings. To keep your token, aliases and routing: cp {piConfigPath} {agentDir}/',
+    { piConfigPath, agentDir: directory }
+  )
 }

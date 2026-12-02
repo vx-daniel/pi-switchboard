@@ -143,7 +143,7 @@ The proxy runs pi's SDK over three files of pi's format, in its own directory ([
 | `auth.json` | the console (`n`), or `PI_CODING_AGENT_DIR=<the proxy's directory> pi auth login <provider>` | API keys and subscription logins for each provider (Anthropic, OpenAI, Google, etc.) |
 | `models.json` | pi built-in + your edits | Model definitions, capabilities, and pricing |
 
-From `settings.json` there the proxy reads only `enabledModels`, for `scoped` exposure; pi's `/scoped-models` writes it when pi runs with `PI_CODING_AGENT_DIR` set to the proxy's directory. It does **not** read installed packages, enabled extensions, or session-level model filters (`--models` flag).
+From `settings.json` there the proxy reads only `enabledModels`, for `scoped` exposure; pi's `/scoped-models` writes it when pi runs with `PI_CODING_AGENT_DIR` set to the proxy's directory. It does **not** read installed packages, enabled extensions, session-level model filters (`--models` flag), or a project's `.pi/settings.json` in the directory it starts from.
 
 ## Local models
 
