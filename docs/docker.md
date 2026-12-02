@@ -13,7 +13,7 @@ The image runs the proxy headless, with its own pi login in a volume. You need D
 | **Base** | `node:24` (Debian bookworm, slim), pinned by digest in the [`Dockerfile`](../Dockerfile), so a rebuild can't change the runtime silently |
 | **Runs as** | `node`, UID 1000; everything outside the login volume is owned by root and read-only to it |
 | **Listens on** | `0.0.0.0:4141` inside the container (`PI_SWITCHBOARD_HOST`, `PI_SWITCHBOARD_PORT`) |
-| **Keeps its state in** | `/home/node/.pi/agent` (`PI_CODING_AGENT_DIR`): pi's login, `proxy-config.json` and the stats file |
+| **Keeps its state in** | `/home/node/.pi/agent` (`PI_SWITCHBOARD_AGENT_DIR`, and `PI_CODING_AGENT_DIR` for the `pi` login command): the proxy's login, `proxy-config.json` and the stats file |
 | **Labels** | The OCI `org.opencontainers.image.*` labels: source, version, the commit it was built from, license |
 
 Each image is built from its release tag by the release workflow ([`image.yml`](../.github/workflows/image.yml)), and its index carries buildx's build provenance attestations. `docker buildx imagetools inspect vxdaniel/pi-switchboard:<version>` shows the platforms and the digest.
@@ -141,6 +141,8 @@ docker compose up -d --wait
 The login, `proxy-config.json` and the stats stay in the volume. `docker compose down` keeps the volume; `down -v` deletes it, and the login with it.
 
 An existing login volume from an earlier deployment works unchanged when it was mounted at the same path for the same UID: declare it in `compose.yaml` as an `external` volume under its name.
+
+A volume made by an image before #408 is open to other users (mode `755`), and the proxy says so in a warning at every start. Narrow it once: `docker compose exec proxy chmod 700 /home/node/.pi/agent`. A new volume is `700` already.
 
 ## When it doesn't start
 

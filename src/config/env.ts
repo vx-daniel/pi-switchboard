@@ -12,7 +12,7 @@
  * config file that exists but cannot be read or parsed when no flag or env var sets the token: the
  * file may hold one.
  *
- * The JSON config file (`proxy-config.json` in `$PI_CODING_AGENT_DIR`, default `~/.pi/agent`) is
+ * The JSON config file (`proxy-config.json` in `$PI_SWITCHBOARD_AGENT_DIR`, default `~/.pi-switchboard`) is
  * the shared config written by the pi extension's /proxy config panel. Env vars and CLI args
  * override it for one-off adjustments or container use.
  *

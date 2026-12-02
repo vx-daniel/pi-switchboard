@@ -2,7 +2,7 @@
  * The `/proxy settings` panel's changes (`extensions/proxy/settings-panel.ts`): what each choice
  * writes to `proxy-config.json`, and the descriptions the panel shows for the new config.
  *
- * The config file lives in a fixture agent directory (`PI_CODING_AGENT_DIR`), never the real one.
+ * The config file lives in a fixture agent directory (`PI_SWITCHBOARD_AGENT_DIR`), never the real one.
  * The extension imports the package through its published subpaths; these tests point them at the
  * sources, as `extension-reports.test.ts` does.
  */

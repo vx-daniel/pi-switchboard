@@ -4,7 +4,7 @@
  * each reports, and which process each signals. Spawning a proxy is in `extension-start.test.ts`.
  *
  * Every process signalled here is a child this file spawns; the PID file lives in a temp agent
- * dir (`PI_CODING_AGENT_DIR`), so a real proxy or the developer's `~/.pi` are never touched.
+ * dir (`PI_SWITCHBOARD_AGENT_DIR`), so a real proxy or the developer's `~/.pi` are never touched.
  * The extension imports the package through its published subpaths, which resolve to `dist/`;
  * these tests point them at the sources, so they run before any build.
  */
@@ -144,7 +144,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-proxy-process-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
   responder = healthy(2)
   children = []
 })

@@ -2,6 +2,16 @@
 
 ## From 0.5 to the next release (unreleased)
 
+### pi-switchboard runs from its own directory (#408)
+
+The proxy no longer reads pi's agent directory (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`). It runs from its own, `~/.pi-switchboard`, or the directory `PI_SWITCHBOARD_AGENT_DIR` names, so your pi setup no longer changes what it serves ([Where the files are](configuration.md#where-the-files-are)).
+
+- **Sign the proxy in again.** Its logins are its own now: on the first start it has none, and says so in its log, naming both directories. Use `pi-switchboard tui` (`n`), or `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>`. Never copy pi's `auth.json` across: a token refresh in one copy kills the login in the other.
+- **Or keep the old behaviour:** set `PI_SWITCHBOARD_AGENT_DIR=~/.pi/agent`, and the proxy serves pi's logins, `models.json` and `enabledModels` as before.
+- **Copy your settings yourself.** Nothing moves on its own: the proxy doesn't read pi's directory. To keep your token, aliases and routing, `mkdir -m 700 -p ~/.pi-switchboard && install -m 600 ~/.pi/agent/proxy-config.json ~/.pi-switchboard/` before the first start (the file holds your token: keep the directory yours alone; the proxy warns if others can reach it). Until you do, the proxy warns on each start that it isn't reading pi's copy. Copy `models.json` and `settings.json` (`enabledModels`, for `scoped` exposure) the same way if the proxy should keep them. The stats file starts afresh.
+- **The pi extension** starts the proxy in the same directory, lists the proxy's models rather than pi's in `/proxy verify`, `/proxy models`, `/proxy zed-sync` and the model picker, and keeps its PID file there. Stop a proxy it started detached before upgrading: the new extension looks for the PID file in the new directory.
+- **Docker keeps its volume.** The image sets `PI_SWITCHBOARD_AGENT_DIR` to its volume, which keeps its path. A volume made by an earlier image is open to other users and the proxy warns about it at every start: `docker compose exec proxy chmod 700 /home/node/.pi/agent` ([Upgrading](docker.md#upgrading)).
+
 ### Upgrade every pi-switchboard that shares an agent directory
 
 The stats file is now schema version 3: it also counts each [project](projects.md)'s usage (#366). The first new proxy to start migrates a version 2 file in place and keeps its rows; a 0.5 proxy can't open a version 3 file, logs `newer than this proxy's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.5.

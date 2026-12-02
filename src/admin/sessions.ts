@@ -24,7 +24,7 @@ import { join } from 'node:path'
 import type { AdminSession } from '@proxy/admin/api'
 import { currentRole, type RoleLists } from '@proxy/admin/roles'
 import type { Sealer } from '@proxy/admin/sealed'
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import { proxyLogger } from '@proxy/logging'
 import { errorMessage } from '@proxy/utils/guards'
 import * as z from 'zod'
@@ -32,7 +32,7 @@ import * as z from 'zod'
 /** Logger for sign-in and sign-out. */
 const authLogger = proxyLogger('admin', 'auth')
 
-/** The file the revoked sessions are kept in, in pi's agent directory. */
+/** The file the revoked sessions are kept in, in the proxy's directory. */
 const REVOKED_FILE = 'pi-switchboard-admin-revoked.json'
 /** Only the owner reads and writes the file. */
 const OWNER_ONLY = 0o600
@@ -117,12 +117,12 @@ function readStore(path: string, now: number): StoreRead {
  * refused instead, and the file is written afresh with that time, so it holds after the next
  * restart too. Operators sign in again.
  *
- * @param path - the file; pi's agent directory's by default
+ * @param path - the file; the proxy's directory's by default
  * @param now - the time the file is read at
  * @returns the revocations
  */
 export function fileRevocations(
-  path: string = join(piAgentDir(), REVOKED_FILE),
+  path: string = join(switchboardAgentDir(), REVOKED_FILE),
   now: number = Date.now()
 ): Revocations {
   const read = readStore(path, now)

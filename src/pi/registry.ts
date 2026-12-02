@@ -2,16 +2,21 @@
  * Pi ModelRuntime and SettingsManager integration.
  *
  * @remarks
- * Initializes pi's model runtime (file-based auth and models.json storage), reads the global
- * `enabledModels` setting from pi's SettingsManager, and exposes lookup functions used by the
- * proxy routes. pi's async `ModelRuntime` (pi 1.x) owns credentials, catalogs and request
- * authentication in one place.
+ * Initializes pi's model runtime (file-based auth and models.json storage) and reads the
+ * `enabledModels` setting from pi's SettingsManager, both from the proxy's own directory
+ * (`switchboardAgentDir`, #408), never pi's: the paths are passed to pi, so the operator's pi
+ * setup and `PI_CODING_AGENT_DIR` don't change what the proxy serves. It exposes lookup functions
+ * used by the proxy routes. pi's async `ModelRuntime` (pi 1.x) owns credentials, catalogs and
+ * request authentication in one place.
  *
  * @packageDocumentation
  */
 
+import { join } from 'node:path'
+
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent'
+import { piAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import { proxyLogger } from '@proxy/logging'
 import { registerStoredAccounts } from '@proxy/pi/accounts'
 import { noteCredentialFailure, noteCredentialOk } from '@proxy/pi/login-health'
@@ -115,19 +120,26 @@ export function describeModelsJsonError(error: string): string {
 const CREDENTIAL_LIST_TIMEOUT_MS = 15_000
 
 /**
- * Initializes the runtime and settings. Call once at startup.
+ * Initializes the runtime and settings from the proxy's directory. Call once at startup.
  *
  * @remarks
  * Every `{provider}-N` credential in pi's store gets its provider registered (#227) before
  * the availability snapshot is taken. A store that cannot be listed is not retried; see
- * {@link getLoginRegistration}.
+ * {@link getLoginRegistration}. A directory with no login and no model says why and how to sign
+ * in ({@link warnNoLogins}).
  *
  * @returns the models.json error ({@link describeModelsJsonError}), or `undefined` on success
  */
 export async function initRegistry(): Promise<string | undefined> {
   const cwd = process.cwd()
-  runtime = await ModelRuntime.create()
-  settingsManager = SettingsManager.create(cwd)
+  const directory = switchboardAgentDir()
+  runtime = await ModelRuntime.create({
+    authPath: join(directory, 'auth.json'),
+    modelsPath: join(directory, 'models.json')
+  })
+  // A project's .pi/settings.json (pi merges it over the global one) must not change what the
+  // proxy serves: only the proxy's own directory does (#408).
+  settingsManager = SettingsManager.create(cwd, directory, { projectTrusted: false })
   const rawError = runtime.getError()
   const loadError = rawError === undefined ? undefined : describeModelsJsonError(rawError)
   if (rawError !== undefined) {
@@ -155,12 +167,39 @@ export async function initRegistry(): Promise<string | undefined> {
       })
     }
   }
+  const availableModelCount = runtime.getAvailableSnapshot().length
   registryLogger.info('Model runtime ready with {availableModelCount} available models', {
-    availableModelCount: runtime.getAvailableSnapshot().length,
+    availableModelCount,
+    agentDir: directory,
     settingsCwd: cwd,
     modelsJsonLoaded: loadError === undefined
   })
+  if (stored.listed && stored.stored === 0 && availableModelCount === 0) warnNoLogins(directory)
   return loadError
+}
+
+/**
+ * Says that the proxy's directory has no login, where it is, and how to sign in (#408).
+ *
+ * @remarks
+ * A proxy upgraded from one that read pi's own directory starts here with nothing, and would
+ * otherwise serve no model without saying why. It never copies a login from pi's directory: a
+ * copy rotates the refresh token under the other one (#400). A `proxy-config.json` left there has
+ * its own warning (`warnPiConfigLeftBehind`), since a proxy with models still needs it.
+ *
+ * @param directory - the proxy's directory
+ */
+function warnNoLogins(directory: string): void {
+  const piDirectory = piAgentDir()
+  registryLogger.warn(
+    "No logins in pi-switchboard's directory {agentDir}. Sign in with `pi-switchboard tui` (press n), or `PI_CODING_AGENT_DIR={agentDir} pi auth login <provider>`",
+    { agentDir: directory }
+  )
+  if (piDirectory === directory) return
+  registryLogger.warn(
+    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408). To serve pi's logins as before, set PI_SWITCHBOARD_AGENT_DIR={piAgentDir}",
+    { piAgentDir: piDirectory }
+  )
 }
 
 /**

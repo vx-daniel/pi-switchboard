@@ -5,24 +5,38 @@
  */
 
 import type { ChildProcess } from 'node:child_process'
+import { dirname, join } from 'node:path'
 
 import type { Api, Model } from '@earendil-works/pi-ai'
+import { ModelRegistry, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent'
 import {
-  type ExtensionContext,
-  type ModelRegistry,
-  SettingsManager
-} from '@earendil-works/pi-coding-agent'
-import { loadConfigFromFile, type ProxyConfig } from '@vx-daniel/pi-switchboard/config'
+  getConfigPath,
+  loadConfigFromFile,
+  type ProxyConfig
+} from '@vx-daniel/pi-switchboard/config'
 import type { ModelExposureConfig } from '@vx-daniel/pi-switchboard/exposure'
 
 /** Mutable state shared by every /proxy handler for the lifetime of the extension. */
 export interface ProxyState {
   config: ProxyConfig
   sessionProcess: ChildProcess | undefined
+  /** The proxy's models, from its own directory (#408); set by {@link useModelRegistry}. */
   modelRegistry: ModelRegistry | undefined
+  /** The proxy's pi settings (`enabledModels`), from its own directory (#408). */
   readonly settingsManager: SettingsManager
   /** Package root: the directory holding package.json, dist/, and extensions/. */
   readonly packageRoot: string
+}
+
+/**
+ * The proxy's directory (#408): where its `proxy-config.json` is, and so where the proxy it starts
+ * keeps its logins, `models.json` and `settings.json`. Not pi's agent directory: the extension
+ * runs inside pi, but the proxy serves its own logins.
+ *
+ * @returns the directory
+ */
+function proxyDirectory(): string {
+  return dirname(getConfigPath())
 }
 
 /**
@@ -37,40 +51,47 @@ export function createProxyState(packageRoot: string): ProxyState {
     config: loadConfigFromFile(),
     sessionProcess: undefined,
     modelRegistry: undefined,
-    settingsManager: SettingsManager.create(process.cwd()),
+    // As the proxy does: a project's .pi/settings.json never changes what it serves (#408).
+    settingsManager: SettingsManager.create(process.cwd(), proxyDirectory(), {
+      projectTrusted: false
+    }),
     packageRoot
   }
 }
 
 /**
- * Stores the session's model registry on the state and refreshes it without network access.
+ * Loads the proxy's models from its own directory, once, and refreshes them without network
+ * access.
  *
  * @remarks
- * Pi 1.x does not let an extension build its own registry (`AuthStorage` and
- * `ModelRegistry.create()` are gone), so every handler that reads models calls this first with
- * its context. The refresh reloads models.json and stored credentials, so a model list taken at
- * session start does not miss a later `/login`.
+ * Not pi's session registry: the proxy runs from its own directory (#408), so pi's logins and
+ * `models.json` are not what it serves. The registry is built over the proxy's `auth.json` and
+ * `models.json` with the host pi's own `ModelRuntime`, so no second copy of pi loads (#165). The
+ * refresh reloads both, so a model list does not miss a sign-in the proxy made since.
  *
  * @param state - the extension state to update
- * @param context - the handler's extension context, whose `modelRegistry` is used
  */
-export async function useModelRegistry(
-  state: ProxyState,
-  context: ExtensionContext
-): Promise<void> {
-  state.modelRegistry = context.modelRegistry
+export async function useModelRegistry(state: ProxyState): Promise<void> {
+  if (state.modelRegistry === undefined) {
+    const directory = proxyDirectory()
+    const runtime = await ModelRuntime.create({
+      authPath: join(directory, 'auth.json'),
+      modelsPath: join(directory, 'models.json')
+    })
+    state.modelRegistry = new ModelRegistry(runtime)
+  }
   await state.modelRegistry.refresh({ allowNetwork: false })
 }
 
 /**
- * Returns the models pi's live session can use now.
+ * Returns the models the proxy can serve now, from its own directory.
  *
  * @remarks
  * Not the standalone proxy's `getAvailableModels` (`src/pi/registry.ts`), which reads that
  * process's own runtime.
  *
  * @param state - the extension state; {@link useModelRegistry} must have run
- * @returns the session's available models
+ * @returns the available models
  * @throws Error when no model registry has been stored yet
  */
 export function getSessionAvailableModels(state: ProxyState): Model<Api>[] {
@@ -81,9 +102,9 @@ export function getSessionAvailableModels(state: ProxyState): Model<Api>[] {
 }
 
 /**
- * Returns pi's `enabledModels` setting, reloaded from disk.
+ * Returns the proxy's `enabledModels` setting, from its own directory, reloaded from disk.
  *
- * @param state - the extension state holding pi's settings manager
+ * @param state - the extension state holding the proxy's settings manager
  * @returns the enabled model patterns, or undefined when no filter is set
  */
 export async function getSessionEnabledModels(
@@ -94,7 +115,7 @@ export async function getSessionEnabledModels(
 }
 
 /**
- * Builds the model exposure config from the proxy config and pi's `enabledModels` setting.
+ * Builds the model exposure config from the proxy config and its `enabledModels` setting.
  *
  * @param state - the extension state holding the current proxy config
  * @returns the exposure config for `computeModelExposure`

@@ -9,12 +9,12 @@
  * @packageDocumentation
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import type { FieldReader } from '@proxy/config/field-reader'
 import { BudgetSchema, BudgetsSchema, ProjectLabelSchema } from '@proxy/config/projects'
 import { validEntries, validList } from '@proxy/config/repair'
@@ -26,6 +26,9 @@ import * as z from 'zod'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
+
+/** The config file holds the proxy token: the operator's alone (the rename keeps this mode). */
+const OWNER_ONLY_FILE = 0o600
 
 // ---------------------------------------------------------------------------
 // Schema: the values each field accepts, and the source of the config types
@@ -390,10 +393,10 @@ export const ProxyConfigSchema = z.object({
   docsUi: z.boolean(),
   /** Answer the experimental Responses API, `POST /v1/responses` (#140); off by default. */
   responsesApi: z.boolean(),
-  /** Keep per-minute traffic stats in a SQLite file in pi's agent dir, for the console (#216). */
+  /** Keep per-minute traffic stats in a SQLite file in the proxy's directory, for the console (#216). */
   stats: z.boolean(),
   /**
-   * Also write the console's log to a file (#389): `pi-switchboard.log` in pi's agent dir, or
+   * Also write the console's log to a file (#389): `pi-switchboard.log` in the proxy's directory, or
    * `PI_SWITCHBOARD_CONSOLE_LOG_FILE`. `pi-switchboard tui` only; the headless proxy logs to
    * stderr.
    */
@@ -766,15 +769,15 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
  * Returns the path of the JSON config file.
  *
  * @remarks
- * The directory is pi's own agent dir ({@link piAgentDir}): `$PI_CODING_AGENT_DIR` when set and
- * non-empty (a leading `~` expanded), otherwise `.pi/agent` in the user's home directory. Reading
- * `HOME` directly made a relative `./~/.pi/agent` when it was unset (#111). It is resolved without
- * importing pi, as the pi extension loads this module in pi's own process (#165).
+ * The directory is the proxy's own ({@link switchboardAgentDir}, #408): `$PI_SWITCHBOARD_AGENT_DIR`
+ * when set and non-empty (a leading `~` expanded), otherwise `.pi-switchboard` in the user's home
+ * directory. Reading `HOME` directly made a relative path when it was unset (#111). It is resolved
+ * without importing pi, as the pi extension loads this module in pi's own process (#165).
  *
- * @returns `proxy-config.json` in pi's agent dir
+ * @returns `proxy-config.json` in the proxy's directory
  */
 export function getConfigPath(): string {
-  return resolve(piAgentDir(), 'proxy-config.json')
+  return resolve(switchboardAgentDir(), 'proxy-config.json')
 }
 
 // ---------------------------------------------------------------------------
@@ -976,8 +979,10 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
     : normalized
   const tempPath = `${configPath}.tmp`
   try {
-    mkdirSync(dirname(configPath), { recursive: true })
-    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, 'utf-8')
+    ensureSwitchboardAgentDir()
+    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, { mode: OWNER_ONLY_FILE })
+    // `mode` applies only to a new file: a temp file a crash left behind keeps its own.
+    chmodSync(tempPath, OWNER_ONLY_FILE)
     renameSync(tempPath, configPath)
     configLogger.debug('Saved config file {path}', { path: configPath })
     return true

@@ -14,7 +14,10 @@ declare namespace NodeJS {
     CUSTOM_DATA_DIR?: string | undefined
     /** https://no-color.org: any non-empty value turns the console's colors off. */
     NO_COLOR?: string | undefined
+    /** pi's agent directory: the operator's pi, never the proxy's (#408). */
     PI_CODING_AGENT_DIR?: string | undefined
+    /** The directory the proxy runs from (#408); `~/.pi-switchboard` when unset. */
+    PI_SWITCHBOARD_AGENT_DIR?: string | undefined
     /** pi's prompt cache retention: `long` asks for the provider's long cache; read by the doctor. */
     PI_CACHE_RETENTION?: string | undefined
     PI_SWITCHBOARD_HOST?: string | undefined
@@ -26,7 +29,7 @@ declare namespace NodeJS {
     PI_SWITCHBOARD_RESPONSES_API?: string | undefined
     PI_SWITCHBOARD_STATS?: string | undefined
     PI_SWITCHBOARD_CONSOLE_LOG?: string | undefined
-    /** Where `pi-switchboard tui` writes its log file (#389). Unset or empty: in pi's agent dir. */
+    /** Where `pi-switchboard tui` writes its log file (#389). Unset or empty: in the proxy's directory. */
     PI_SWITCHBOARD_CONSOLE_LOG_FILE?: string | undefined
     PI_SWITCHBOARD_MAX_BODY_SIZE?: string | undefined
     PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS?: string | undefined

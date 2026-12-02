@@ -23,7 +23,7 @@ A provider caches a prompt only above a minimum length it sets, so a short reque
 - **Totals.** `GET /v1/switchboard/usage` reports `cache_read_tokens` and `cache_write_tokens` per model and alias, beside `input_tokens` (the uncached input). The console shows the hit rate: per model and alias in the Stats view (`hit`), and since the proxy started in the sidebar's SESSION panel, with the tokens written. For any other cut, read the stats file. It is SQLite, in pi's agent dir (`~/.pi/agent` by default); open it read-only:
 
 ```bash
-sqlite3 -readonly -header -column ~/.pi/agent/pi-switchboard-stats.sqlite "
+sqlite3 -readonly -header -column ~/.pi-switchboard/pi-switchboard-stats.sqlite "
   SELECT model, sum(attempts) AS calls,
     sum(input_tokens) AS uncached, sum(cache_read_tokens) AS cache_read,
     sum(cache_write_tokens) AS cache_write,
@@ -77,7 +77,7 @@ pi asks for the provider's short cache by default: about 5 minutes on Anthropic,
 - **To find out**, look at the writes. A request that writes nearly the whole prompt and reads little, in a conversation that has been going a while, is an expired cache (or a changed prefix). The stats file's per-minute rows give a rough share:
 
 ```bash
-sqlite3 -readonly -header -column ~/.pi/agent/pi-switchboard-stats.sqlite "
+sqlite3 -readonly -header -column ~/.pi-switchboard/pi-switchboard-stats.sqlite "
   SELECT model, sum(cache_write_tokens) AS writes,
     round(100.0 * sum(CASE WHEN cache_write_tokens > cache_read_tokens THEN cache_write_tokens ELSE 0 END)
       / nullif(sum(cache_write_tokens), 0), 1) AS cold_pct

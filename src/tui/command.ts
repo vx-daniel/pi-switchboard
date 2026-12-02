@@ -7,7 +7,7 @@
 
 import { join } from 'node:path'
 
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import type { ServerConfig } from '@proxy/config/env'
 import { settingOverrides } from '@proxy/config/settings'
 import { configureLogging, type LoggingOptions, proxyLogger } from '@proxy/logging'
@@ -30,7 +30,7 @@ import { defineCommand } from 'citty'
 const LOG_LINES_KEPT = 5000
 /** The log lines printed with a failure, for its context. */
 const RECENT_LINES = 20
-/** The console's log file in pi's agent dir, unless `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names one. */
+/** The console's log file in the proxy's directory, unless `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names one. */
 const LOG_FILE = 'pi-switchboard.log'
 
 /** Logger for the console. */
@@ -40,11 +40,11 @@ const consoleLogger = proxyLogger('tui')
  * Names the console's log file (#389).
  *
  * @returns `PI_SWITCHBOARD_CONSOLE_LOG_FILE` when set and not empty, else `pi-switchboard.log` in
- *   pi's agent dir
+ *   the proxy's directory
  */
 function consoleLogPath(): string {
   const named = process.env.PI_SWITCHBOARD_CONSOLE_LOG_FILE
-  return named === undefined || named === '' ? join(piAgentDir(), LOG_FILE) : named
+  return named === undefined || named === '' ? join(switchboardAgentDir(), LOG_FILE) : named
 }
 
 /**
