@@ -48,6 +48,10 @@
     "./sync/zed": {
       "import": "./dist/sync-zed.mjs",
       "types": "./dist/sync-zed.d.mts"
+    },
+    "./credential-store": {
+      "import": "./dist/credential-store.mjs",
+      "types": "./dist/credential-store.d.mts"
     }
   },
   "publishConfig": {
@@ -74,6 +78,8 @@
     "prepublishOnly": "vp test"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1127.0",
+    "@aws-sdk/client-kms": "^3.1127.0",
     "@hono/node-server": "^2.1.6",
     "@hono/swagger-ui": "^0.6.1",
     "@logtape/file": "^2.4.1",

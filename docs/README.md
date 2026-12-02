@@ -22,6 +22,7 @@ pi-switchboard is a local HTTP API over pi's models, logins and providers that s
 | [The HTTP API](api.md) | Endpoints, the API document, usage and health checks, chat completion features, the Responses API, model IDs and exposure, errors |
 | [Routing](routing.md) | Aliases, fallback chains, reasoning effort per alias, family aliases, cooldowns, quota |
 | [Several logins per provider](logins.md) | A second subscription to the same provider, and how the proxy picks the login |
+| [Sharing logins across proxies](shared-credentials.md) | Several proxies serving the same logins from a DynamoDB table, so one can fail without the others losing their models; the table, its IAM policy, and what changes |
 | [Prompt caching](caching.md) | How each provider caches, reading cache hits and writes, keeping a prompt cacheable, routing's effect on the cache, `PI_CACHE_RETENTION` and when it pays; what `pi-switchboard doctor` checks for you |
 | [Projects and budgets](projects.md) | Counting usage per project with `X-Switchboard-Project`, budgets per stats window, and where they show |
 | [The console](console.md) | `pi-switchboard tui`: requests, accounts and logins, stats, models and aliases, settings, and the doctor's findings |

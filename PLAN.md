@@ -929,6 +929,50 @@ key command that resolves to nothing, pi's message names the command
 (`… from shell command: <command>`). Keep secrets out of key commands themselves (read them from a
 file or a secret manager the command calls).
 
+### Shared credential store (#401)
+
+Opt-in (`credentialStore` in `proxy-config.json`, read at startup); absent, pi's `auth.json` in the
+proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
+(`src/pi/credential-store/shared-store.ts`) through `ModelRuntime.create({ credentials })`, and
+`auth.json` is not read. The rules are constitution principle III's:
+
+- pi decides when to refresh and runs the refresh; the store only reads and writes. `modify` takes
+  the login's lease (60 s), reads its latest version under it, runs pi's function only with at least
+  30 s of lease left (pi bounds a refresh at 15 s), and writes the next version only if the stored
+  one is still the one read. A write that finds a newer version is dropped, and the newer
+  credential is what pi gets. A lease another holder keeps is waited on for up to 30 s, as pi waits
+  for `auth.json`'s lock.
+- Every read asks the backend for the latest version (principle III); a backend that can't be
+  reached serves the last version read and refuses every write, so no refresh starts;
+  `/healthz/creds` lists the store, fails, and names the failure by code or name only (an AWS
+  message can name the account and endpoint). AWS calls time out (3 s connect, 5 s request, 3
+  attempts), and after a failure the backend is not called for 5 s (the last version read is
+  served), then probed again, so an outage doesn't cost each request the timeouts. A write of a
+  credential pi already refreshed is tried regardless.
+- In one process, `modify` and `delete` of a login run one at a time: the lease names the process,
+  so it can't keep the process's own concurrent refreshes apart.
+- A write after pi's function returned is retried (4 attempts): pi has already spent the old
+  token. One still unwritten is kept in memory, served, and written under the lease at the next
+  read or `modify`, if its version is still the stored one.
+- The lease holder is a random ID per process (two processes on one directory never share one),
+  shown by the operator's `label` when set, never a host.
+- In the Docker image both directory variables name the volume, so with the store on the image
+  needs `PI_CODING_AGENT_DIR` moved; the refusal says so (`docs/shared-credentials.md`).
+- Every 30 s the proxy lists the store (`src/pi/credential-store/watch.ts`): a login another
+  instance signed in gets its `{provider}-N` provider registered and is served, one logged out stops
+  being served, without a restart.
+- The one backend is DynamoDB (`dynamodb.ts`): partition key `pool`, sort key `login`, conditional
+  `UpdateItem`s, strongly consistent reads. At startup the table must have those keys and be
+  encrypted under a customer-managed KMS key (`DescribeTable`, `kms:DescribeKey`), and the proxy's
+  directory must not be pi's; otherwise it refuses to start. The AWS SDK loads only when the store
+  is on. Offline tests use an in-memory backend with DynamoDB's conditions
+  (`test/fixtures/memory-credential-backend.ts`).
+- The pi extension builds its model registry over the store too.
+- Not built yet: seeding a proxy's `auth.json` logins into the store, through the console (#401's
+  second part). Until then, logins are signed in again with the store on.
+
+User docs: [`docs/shared-credentials.md`](docs/shared-credentials.md).
+
 ### Per-request override
 
 Do not use the standard `Authorization: Bearer ...` header for upstream provider overrides.
@@ -1742,8 +1786,10 @@ Use an OpenAI-style shape:
 - `503` provider unavailable (`provider_unavailable`, upstream 503) or overloaded
   (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity);
   or `proxy_stopping` (#405): the proxy is stopping and cancelled the request's credential check,
-  so that no token refresh starts while it waits to exit. Nothing is recorded against the login:
-  no failure, cooldown or fallback.
+  so that no token refresh starts while it waits to exit, and the request ends there; or
+  `credential_store_unreachable` (#401): the shared credential store can't be reached, so pi
+  couldn't read or refresh the login, and an alias chain moves on as for `unavailable`. Neither
+  records a failure or cooldown against the login.
 - `504` upstream timeout (`timeout`): an upstream 408 or 504, or the provider sent nothing for
   `upstreamTimeoutMs` (an idle timeout that restarts on every upstream event, raw provider events included (#50), not a cap on the call;
   `src/pi/upstream-idle.ts`)

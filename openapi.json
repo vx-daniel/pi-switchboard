@@ -595,6 +595,56 @@
               ],
               "additionalProperties": false
             }
+          },
+          "credentialStore": {
+            "type": "object",
+            "properties": {
+              "reachable": {
+                "type": "boolean",
+                "description": "Whether the last call to the store succeeded. `false` fails the check: the proxy serves the logins it last read until they are within pi’s 5 minutes of expiry, and refreshes none until it is back."
+              },
+              "error": {
+                "description": "While unreachable: the failure's code or name (`ETIMEDOUT`, `AccessDeniedException`); the message is in the proxy log.",
+                "type": "string"
+              },
+              "instance": {
+                "type": "string",
+                "description": "This proxy, as its leases name it: its `label`, or a random ID; never a host."
+              },
+              "logins": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "login": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many writes the login has had."
+                    },
+                    "leaseHolder": {
+                      "description": "Who holds its write lease now, by label or random ID.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "login",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "reachable",
+              "instance",
+              "logins"
+            ],
+            "additionalProperties": false,
+            "description": "Only with the shared credential store on: the logins it holds, as this proxy last read them, never a credential."
           }
         },
         "required": [

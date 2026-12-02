@@ -42,6 +42,10 @@ import { fakeCommandContext } from '../fixtures/extension-context'
 import { freePort, listenOnLoopback } from '../fixtures/local-server'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 
 /** HTTP 401, what a proxy with auth on answers a probe without the right token. */

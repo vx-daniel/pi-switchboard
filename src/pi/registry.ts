@@ -17,8 +17,15 @@ import { join } from 'node:path'
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent'
 import { piAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
+import { loadConfigFromFile } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { registerStoredAccounts } from '@proxy/pi/accounts'
+import { openCredentialStore } from '@proxy/pi/credential-store/open'
+import type {
+  SharedCredentialStore,
+  SharedStoreStatus
+} from '@proxy/pi/credential-store/shared-store'
+import { watchStoreLogins } from '@proxy/pi/credential-store/watch'
 import { noteCredentialFailure, noteCredentialOk } from '@proxy/pi/login-health'
 import { errorMessage } from '@proxy/utils/guards'
 import * as z from 'zod'
@@ -35,6 +42,25 @@ let settingsManager: SettingsManager | undefined
  * there were none); set by {@link initRegistry}.
  */
 let loginListingFailure: string | undefined
+/** The shared credential store (#401) when it is on; set by {@link initRegistry}. */
+let sharedStore: SharedCredentialStore | undefined
+/** Stops listing the shared store for logins made elsewhere; set by {@link initRegistry}. */
+let stopStoreWatch: (() => void) | undefined
+
+/**
+ * Lists the shared credential store when it is on (#401), then reports it: whether it is reachable
+ * now, and each login's version and lease holder, never a credential.
+ *
+ * @returns the status, or `undefined` with the store off
+ */
+export async function getSharedStoreStatus(): Promise<SharedStoreStatus | undefined> {
+  if (sharedStore === undefined) return undefined
+  // A failure is recorded in the status, which is what this reports.
+  await sharedStore
+    .list({ signal: AbortSignal.timeout(CREDENTIAL_LIST_TIMEOUT_MS) })
+    .catch(() => [])
+  return sharedStore.status()
+}
 
 /**
  * Outcome of resolving request auth for a model: usable, or why not. `error` is already
@@ -45,6 +71,11 @@ export type RequestAuthResult =
   | { ok: false; error: string }
   /** The check was cancelled because the proxy is stopping (#405): no verdict on the credential. */
   | { ok: false; stopping: true }
+  /**
+   * The shared credential store can't be reached (#401), so pi could not refresh: no verdict on
+   * the credential either.
+   */
+  | { ok: false; storeUnreachable: true }
 
 /** pi appends the file's path to every models.json error after this separator. */
 const MODELS_JSON_FILE_SEPARATOR = '\n\nFile: '
@@ -126,15 +157,23 @@ const CREDENTIAL_LIST_TIMEOUT_MS = 15_000
  * Every `{provider}-N` credential in pi's store gets its provider registered (#227) before
  * the availability snapshot is taken. A store that cannot be listed is not retried; see
  * {@link getLoginRegistration}. A directory with no login and no model says why and how to sign
- * in ({@link warnNoLogins}).
+ * in ({@link warnNoLogins}). With the shared credential store on (#401), pi's credentials are the
+ * store's, `auth.json` unread; pi's own directory is refused first.
  *
  * @returns the models.json error ({@link describeModelsJsonError}), or `undefined` on success
+ * @throws CredentialStoreRefusal when the shared store is on but can't be used; the proxy must not
+ *   start
  */
 export async function initRegistry(): Promise<string | undefined> {
   const cwd = process.cwd()
   const directory = switchboardAgentDir()
+  const storeConfig = loadConfigFromFile().credentialStore
+  // With the shared store on (#401), pi's logins are the store's alone: auth.json is not read.
+  sharedStore = storeConfig === undefined ? undefined : await openCredentialStore(storeConfig)
   runtime = await ModelRuntime.create({
-    authPath: join(directory, 'auth.json'),
+    ...(sharedStore === undefined
+      ? { authPath: join(directory, 'auth.json') }
+      : { credentials: sharedStore }),
     modelsPath: join(directory, 'models.json')
   })
   // A project's .pi/settings.json (pi merges it over the global one) must not change what the
@@ -167,6 +206,15 @@ export async function initRegistry(): Promise<string | undefined> {
       })
     }
   }
+  // With the shared store on, logins another instance makes or removes are picked up (#401).
+  stopStoreWatch?.()
+  stopStoreWatch =
+    sharedStore === undefined
+      ? undefined
+      : watchStoreLogins(
+          runtime,
+          sharedStore.status().logins.map(({ login }) => login)
+        )
   const availableModelCount = runtime.getAvailableSnapshot().length
   registryLogger.info('Model runtime ready with {availableModelCount} available models', {
     availableModelCount,
@@ -174,7 +222,16 @@ export async function initRegistry(): Promise<string | undefined> {
     settingsCwd: cwd,
     modelsJsonLoaded: loadError === undefined
   })
-  if (stored.listed && stored.stored === 0 && availableModelCount === 0) warnNoLogins(directory)
+  if (stored.listed && stored.stored === 0 && availableModelCount === 0) {
+    if (storeConfig === undefined) warnNoLogins(directory)
+    else {
+      // pi's own login command would write an auth.json this proxy doesn't read.
+      registryLogger.warn(
+        'No logins in the shared credential store (table {table}, pool {pool}). Sign in with `pi-switchboard tui` (press n), here or on any proxy of the pool',
+        { table: storeConfig.table, pool: storeConfig.pool }
+      )
+    }
+  }
   return loadError
 }
 
@@ -262,6 +319,13 @@ export function stopNewCredentialUse(): void {
  */
 export async function settleCredentialWrites(): Promise<void> {
   await runtime?.settleCredentialWrites()
+  // A refreshed credential the store never took dies with the process: say which, and why.
+  for (const login of sharedStore?.unsavedLogins() ?? []) {
+    registryLogger.error(
+      '{login} was refreshed but the shared credential store never took it; sign it in again',
+      { login }
+    )
+  }
 }
 
 /**
@@ -414,6 +478,8 @@ export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResu
   } catch (error) {
     // Cancelled by the stop (#405), not a credential that failed: nothing to report.
     if (stoppingSignal.aborted) return { ok: false, stopping: true }
+    // The store, not the login, failed: pi could not read or refresh through it.
+    if (sharedStore?.status().reachable === false) return { ok: false, storeUnreachable: true }
     return {
       ok: false,
       error: reportAuthFailure({ action: 'resolution', provider, modelId }, error)

@@ -40,6 +40,22 @@ const MASKED_TOKEN = '***'
 const INVALID_TOKEN_SHOWN = '<invalid: not a string>'
 
 /**
+ * Initializes pi's model runtime; `initRegistry` logs a models.json load failure itself. A shared
+ * credential store that is on but can't be used (#401) stops the proxy: logged here.
+ *
+ * @returns whether the proxy may go on starting
+ */
+async function startRegistry(): Promise<boolean> {
+  try {
+    await initRegistry()
+    return true
+  } catch (error) {
+    lifecycleLogger.fatal('Refusing to start: {reason}', { reason: errorMessage(error) })
+    return false
+  }
+}
+
+/**
  * Returns the auth token as `--config` shows it.
  *
  * @param fileToken - The config file's normalized `authToken`.
@@ -102,8 +118,10 @@ const main = defineCommand({
     }
     logEffectiveConfig(config)
 
-    // Initialize pi integration; initRegistry logs a models.json load failure itself.
-    await initRegistry()
+    if (!(await startRegistry())) {
+      process.exitCode = 1
+      return
+    }
     const server = await listen(config).catch((error: unknown): undefined => {
       lifecycleLogger.fatal('Cannot listen on {host}:{port}: {error}', {
         host: config.host,
