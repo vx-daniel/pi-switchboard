@@ -71,7 +71,9 @@ function alreadyExists(error: unknown): boolean {
  * The ID is written to a temp file, which is then linked to the file's name: a link fails when the
  * name exists, so of two processes starting together exactly one ID is kept, and the other process
  * reads it back. A file that is there but holds no ID has no ID to protect, so it is replaced by a
- * rename. The temp file is removed either way.
+ * rename. A filesystem without hard links (vboxsf, exFAT, some SMB and FUSE mounts) refuses the
+ * link with another error: there the ID is kept by a rename unless the file holds one by then,
+ * which leaves the start race open on those filesystems alone. The temp file is removed either way.
  *
  * @param path - the file
  * @param made - the new ID
@@ -85,11 +87,11 @@ function keepNewId(path: string, made: string): string {
       linkSync(tempPath, path)
       return made
     } catch (error) {
-      if (!alreadyExists(error)) throw error
+      // No hard links here: the read-then-rename this replaced, so the ID is still kept.
+      if (!alreadyExists(error)) return readKeptId(path) ?? renamed(tempPath, path, made)
       const kept = readKeptId(path)
       if (kept !== undefined) return kept
-      renameSync(tempPath, path)
-      return made
+      return renamed(tempPath, path, made)
     }
   } catch (error) {
     configLogger.warn(
@@ -104,6 +106,19 @@ function keepNewId(path: string, made: string): string {
       // Renamed away, or never written.
     }
   }
+}
+
+/**
+ * Moves the temp file onto the file's name.
+ *
+ * @param tempPath - the temp file, holding `made`
+ * @param path - the file
+ * @param made - the ID the temp file holds
+ * @returns `made`
+ */
+function renamed(tempPath: string, path: string, made: string): string {
+  renameSync(tempPath, path)
+  return made
 }
 
 /**

@@ -12,17 +12,26 @@ import { join } from 'node:path'
 import { readInstanceId } from '@proxy/config/instance-id'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
-/** When set, another process keeps this ID just before this one links its own into place. */
-const rival = vi.hoisted((): { id: string | undefined } => ({ id: undefined }))
+/**
+ * What the next link does instead: another process keeps this ID just before, or the filesystem
+ * refuses hard links.
+ */
+const linkPlan = vi.hoisted((): { rival: string | undefined; noHardLinks: boolean } => ({
+  rival: undefined,
+  noHardLinks: false
+}))
 
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof fs>()
   return {
     ...real,
     linkSync: (existingPath: fs.PathLike, newPath: fs.PathLike): void => {
-      if (rival.id !== undefined) {
-        real.writeFileSync(newPath, `${rival.id}\n`)
-        rival.id = undefined
+      if (linkPlan.noHardLinks) {
+        throw Object.assign(new Error('operation not permitted, link'), { code: 'EPERM' })
+      }
+      if (linkPlan.rival !== undefined) {
+        real.writeFileSync(newPath, `${linkPlan.rival}\n`)
+        linkPlan.rival = undefined
       }
       real.linkSync(existingPath, newPath)
     }
@@ -93,11 +102,28 @@ describe('readInstanceId', () => {
     const path = join(directory, 'pi-switchboard-instance-id')
     const theirs = '6f1d3c2a-9b8e-4c7d-a6f5-0e1d2c3b4a59'
     // The other process keeps its ID after this one found no file, before this one links its own.
-    rival.id = theirs
+    linkPlan.rival = theirs
 
     expect({ served: readInstanceId(path), files: readdirSync(directory) }).toEqual({
       served: theirs,
       files: ['pi-switchboard-instance-id']
     })
+  })
+
+  // Catches a filesystem without hard links (a VirtualBox share, exFAT) keeping no ID: the proxy
+  // would report a new instance at every start, which the field exists to prevent.
+  test('keeps the ID on a filesystem without hard links', () => {
+    const path = join(directory, 'pi-switchboard-instance-id')
+    linkPlan.noHardLinks = true
+    try {
+      const made = readInstanceId(path)
+
+      expect({ kept: readFileSync(path, 'utf-8').trim(), files: readdirSync(directory) }).toEqual({
+        kept: made,
+        files: ['pi-switchboard-instance-id']
+      })
+    } finally {
+      linkPlan.noHardLinks = false
+    }
   })
 })
