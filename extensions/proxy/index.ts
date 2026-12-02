@@ -158,7 +158,7 @@ export default function proxyExtension(pi: Pick<ExtensionAPI, 'on' | 'registerCo
     extensionLogger.info('Session started; loading config from {configPath}', {
       configPath: getConfigPath()
     })
-    await useModelRegistry(state, context)
+    await useModelRegistry(state)
     state.config = loadConfigFromFile()
     extensionLogger.debug(
       'Config loaded: lifetime {lifetime}, {host}:{port}, exposure {exposure}',
@@ -191,7 +191,7 @@ export default function proxyExtension(pi: Pick<ExtensionAPI, 'on' | 'registerCo
         : null
     },
     handler: async (args, context) => {
-      await useModelRegistry(state, context)
+      await useModelRegistry(state)
       const sub = args.trim().split(/\s+/)[0] ?? ''
       extensionLogger.debug('Dispatching /proxy subcommand {subcommand}', {
         subcommand: sub === '' ? '(panel)' : sub

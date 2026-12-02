@@ -1,50 +1,32 @@
 <!--
 Sync Impact Report
-Version change: 3.14.0 → 3.15.0 (MINOR)
-Rationale: #401, from the #400 spike. Several proxies on different machines (one in AWS) must
-serve the same subscription logins, so one can fail without the j5 pool losing its models. Each
-proxy keeps its credentials in pi's `auth.json`, and copying that file between machines kills
-logins: a refresh spends the single-use refresh token under every other copy (#400 measured it:
-four copies of one seed token spent it four times; one shared file spent each token once). pi's
-lock on `auth.json` coordinates processes on one filesystem only. The Scope said pi "stores every
-credential" and the admin UI's paragraph that every credential stays "in pi and off the network",
-so a store outside the machine needed an amendment.
-The amendment keeps pi in charge of every provider credential: pi runs every login and every
-token refresh and decides when to refresh. What it allows is narrower: the proxy may hand pi a
-credential store (pi's own `CredentialStore` interface, `ModelRuntime.create({ credentials })`)
-that keeps pi's credentials in a backend the operator configures, off by default. Principle III
-bounds it: one refresh token, one spender, across every instance and the operator's own `pi`;
-logins through the proxy's own pi runtime; see III for the rules.
-Considered instead: one `auth.json` on a shared filesystem, which needs no amendment because pi's
-own lock would coordinate. It was rejected because pi's lock (`proper-lockfile`) relies on
-mkdir and mtime semantics that network filesystems don't reliably give, and because the instances
-span a workstation and AWS, where no filesystem is shared.
-MINOR: materially expanded guidance in the Scope and principle III, and one new security
-boundary; no principle added or removed. It loosens a MUST only as far as the new rules allow.
+Version change: 3.15.0 → 3.15.1 (PATCH)
+Rationale: #408. The proxy ran pi from the operator's own pi agent directory (`~/.pi/agent`, or
+`PI_CODING_AGENT_DIR`), so the operator's pi logins, `models.json` and `enabledModels` decided what
+the proxy served. It now runs pi from an agent directory of its own (`~/.pi-switchboard`, or
+`PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and environment never move. The Scope says so.
+3.15.0 already required this for the shared credential store; it is now the default everywhere.
+PATCH: a clarification of where pi's credential store and settings are; it changes no rule, and
+principle III's store rules already assumed it.
 Modified sections:
-- Scope: pi's credential store, by default `auth.json`, may be a shared one the operator opts in
-  to; the proxy holds no provider credential of its own (the store's own access credential is
-  the proxy's); the admin UI's sentence names the proxy's network surfaces
-- III. Local-First Safety: the shared credential store's rules; tests of it use a test double
-- API Compatibility and Security Boundaries: a provider credential leaves the machine only
-  through it, and no route exposes one
+- Scope: pi runs, for the proxy, from the proxy's own agent directory
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" (pi runs every login; the shared store)
-- ⏳ PLAN.md: a "Shared credential store (#401)" section with the store's contract and threat
-  model, in #401's implementation
-- ⏳ docs/security.md, docs/configuration.md, docs/migration.md: the setting, the backend's
-  setup and the IAM policy it needs, in #401's implementation
+- ✅ AGENTS.md: "Core constraints" (the proxy's own directory)
+- ✅ PLAN.md, docs/configuration.md, docs/install.md, docs/migration.md, docs/pi-extension.md
 Follow-up TODOs:
-- #401 implements the store; until it lands nothing changes, and `auth.json` is the only store.
-- #401 depends on #408 and cannot ship before it. With the store on, a proxy runs only from an
-  agent directory set for it by a proxy-only setting or #408's own default; pi's
-  `PI_CODING_AGENT_DIR`, the proxy's only source of the directory today and the one the Docker
-  image sets, does not count.
-- docs/docker.md signs in with a separate `pi` process on the proxy's volume, and the image runs
-  headless. With the store on, a login is made on any instance that can run the console (a
-  workstation's, in its own directory) and the headless instances read it from the store; #401's
-  docs say so. The console binds its listener before taking the terminal, so beside a running
-  instance on the same host it needs another port (else `EADDRINUSE`); the docs say that too.
+- #401 implements the shared store; until it lands `auth.json` is the only store. docs/docker.md
+  signs in with a separate `pi` process on the proxy's volume and the image runs headless; with
+  the store on, a login is made on an instance that can run the console, the others read it from
+  the store, and the console beside a running instance needs another port; #401's docs say so.
+
+3.15.0 (2026-12-01): #401, from the #400 spike. An opt-in shared credential store: the proxy may
+hand pi a store, through pi's own credential-store interface, that keeps pi's credentials in a
+backend the operator configures. pi still runs every login and every refresh. Principle III bounds
+it: one refresh token, one spender, across every instance and the operator's own `pi`, through
+leased version-conditional writes and seeding done in the console; an outbound, encrypted
+connection only the instances may use; no route that exposes a secret. A shared filesystem was
+considered and rejected: pi's file lock is unreliable on network filesystems, and the instances
+share none.
 
 3.14.0 (2026-11-30): #397. The proxy decides every request's effort (an alias target's, else the
 request's, else the new `defaultReasoningEffort`, default `medium`) and, on Claude's Messages API,
@@ -134,7 +116,7 @@ rule, logging limits, the lint-directive ban, verbatim exposure, and commit type
 
 ## Scope
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or refresh tokens, or hold provider credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every provider credential. That store is pi's own `auth.json` unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every provider credential stays in pi's credential store, never exposed through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
+pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or refresh tokens, or hold provider credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every provider credential. The proxy runs pi from an agent directory of its own (#408), never the operator's pi directory, which neither pi's settings nor its environment move: the operator's pi logins, models and settings never change what the proxy serves. That store is the `auth.json` there unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every provider credential stays in pi's credential store, never exposed through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
 
 ## Core Principles
 
@@ -269,4 +251,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.15.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01
+**Version**: 3.15.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01

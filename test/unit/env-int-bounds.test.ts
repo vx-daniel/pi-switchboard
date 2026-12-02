@@ -45,7 +45,7 @@ function warnings(): unknown[] {
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-proxy-env-int-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
   writeProxyConfig(agentDir, {
     port: FILE_PORT,
     maxBodySizeMb: FILE_BODY_MB,

@@ -1,12 +1,17 @@
 /**
- * pi's agent directory, resolved without loading pi (#165).
+ * The agent directories: pi's own, and pi-switchboard's, which the proxy runs from (#408).
  *
  * @remarks
- * The pi extension loads this package's library entry points inside pi's own process. Importing
- * `getAgentDir` from `@earendil-works/pi-coding-agent` there loaded this package's installed copy of
- * pi next to the host's: a second pi runtime in pi's process, which pi warns about. This is pi's
- * `getAgentDir` (1.4.0), Windows shell paths included, and `test/unit/agent-dir.test.ts` checks it
- * against pi's own for each case.
+ * The proxy keeps pi's logins, models, settings and its own files in a directory of its own
+ * ({@link switchboardAgentDir}), so the operator's pi setup never changes how it behaves. pi's
+ * directory ({@link piAgentDir}) is read only to tell an operator upgrading from a proxy that
+ * shared it what moved.
+ *
+ * Both are resolved without loading pi (#165): the pi extension loads this package's library entry
+ * points inside pi's own process, and importing `getAgentDir` from `@earendil-works/pi-coding-agent`
+ * there loaded this package's installed copy of pi next to the host's, a second pi runtime in pi's
+ * process. {@link piAgentDir} is pi's `getAgentDir` (1.4.0), Windows shell paths included, and
+ * `test/unit/agent-dir.test.ts` checks it against pi's own for each case.
  *
  * @packageDocumentation
  */
@@ -40,19 +45,19 @@ function windowsShellPath(path: string): string {
 }
 
 /**
- * Returns pi's agent directory: `$PI_CODING_AGENT_DIR` when set and non-empty, otherwise
- * `.pi/agent` in the user's home directory.
+ * Resolves a configured directory as pi resolves `PI_CODING_AGENT_DIR`.
  *
  * @remarks
- * As pi does, on Windows a shell drive path is converted first; then a configured `~` is the home
- * directory, a leading `~/` (or `~\` on Windows) is joined onto it, and a `file://` URL becomes its
- * path. Any other value is used as written.
+ * On Windows a shell drive path is converted first; then a configured `~` is the home directory, a
+ * leading `~/` (or `~\` on Windows) is joined onto it, and a `file://` URL becomes its path. Any
+ * other value is used as written.
  *
- * @returns the agent directory
+ * @param configured - the variable's value
+ * @param fallback - the directory when it is unset or empty
+ * @returns the directory
  */
-export function piAgentDir(): string {
-  const configured = process.env.PI_CODING_AGENT_DIR
-  if (configured === undefined || configured === '') return join(homedir(), '.pi', 'agent')
+function resolveDir(configured: string | undefined, fallback: string): string {
+  if (configured === undefined || configured === '') return fallback
   const onWindows = process.platform === 'win32'
   const path = onWindows ? windowsShellPath(configured) : configured
   if (path === '~') return homedir()
@@ -61,4 +66,30 @@ export function piAgentDir(): string {
   }
   if (path.startsWith('file://')) return fileURLToPath(path)
   return path
+}
+
+/**
+ * Returns pi's agent directory: `$PI_CODING_AGENT_DIR` when set and non-empty, otherwise
+ * `.pi/agent` in the user's home directory, as pi's `getAgentDir` does.
+ *
+ * @returns pi's agent directory
+ */
+export function piAgentDir(): string {
+  return resolveDir(process.env.PI_CODING_AGENT_DIR, join(homedir(), '.pi', 'agent'))
+}
+
+/**
+ * Returns the directory the proxy runs from (#408): `$PI_SWITCHBOARD_AGENT_DIR` when set and
+ * non-empty, otherwise `.pi-switchboard` in the user's home directory. pi's `PI_CODING_AGENT_DIR`
+ * never changes it, so a shell set up for pi doesn't redirect the proxy.
+ *
+ * @remarks
+ * The directory holds what pi's agent directory holds for pi (`auth.json`, `models.json`,
+ * `settings.json`), which the proxy hands its pi runtime by path, and the proxy's own files:
+ * `proxy-config.json`, the stats file, the console's log and the admin UI's revoked sessions.
+ *
+ * @returns the proxy's directory
+ */
+export function switchboardAgentDir(): string {
+  return resolveDir(process.env.PI_SWITCHBOARD_AGENT_DIR, join(homedir(), '.pi-switchboard'))
 }

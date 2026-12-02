@@ -9,12 +9,13 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { dirname, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { type ExtensionContext, getAgentDir } from '@earendil-works/pi-coding-agent'
+import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
   configToEnv,
   describeConfigFileProblem,
+  getConfigPath,
   loadConfigFromFile,
   parseIntText,
   type ProxyConfig
@@ -83,16 +84,16 @@ function proxyCommand(bin: string): { command: string; args: string[] } {
 // --- PID file ---
 
 /**
- * Returns the PID file path: `proxy.pid` in pi's agent dir, beside the config file.
+ * Returns the PID file path: `proxy.pid` in the proxy's own directory, beside its config file.
  *
  * @remarks
- * The directory is pi's {@link getAgentDir}, as for the config file. Reading `HOME` directly made a
- * relative `./~/.pi/agent` when it was unset (#111).
+ * The directory is the proxy's (#408), not pi's agent directory: the proxy the extension starts
+ * runs from it. It is resolved through `getConfigPath`, which never reads `HOME` directly (#111).
  *
  * @returns the absolute PID file path
  */
 export function getPidPath(): string {
-  return resolve(getAgentDir(), 'proxy.pid')
+  return resolve(dirname(getConfigPath()), 'proxy.pid')
 }
 
 /**

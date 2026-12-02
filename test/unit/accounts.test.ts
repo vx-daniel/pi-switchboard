@@ -314,7 +314,8 @@ describe('registerStoredAccounts', () => {
 
     expect(registered).toEqual({
       listed: true,
-      accounts: ['anthropic-3', 'openai-codex-account-2']
+      accounts: ['anthropic-3', 'openai-codex-account-2'],
+      stored: 4
     })
     expect(ids()).toEqual(['anthropic', 'openai-codex', 'anthropic-3', 'openai-codex-account-2'])
   })
@@ -384,13 +385,15 @@ describe('registerStoredAccounts', () => {
   })
 
   // Catches an empty store reported as a failed listing (the field on /healthz/creds would cry
-  // wolf for every install with a single login).
-  test('an empty store is listed, with no accounts', async () => {
+  // wolf for every install with a single login), or counted as holding a login, which would hide
+  // the no-logins hint (#408).
+  test('an empty store is listed, with no accounts and nothing stored', async () => {
     const { runtime } = fakeRuntime([], ['anthropic'])
 
     await expect(registerStoredAccounts(runtime, new AbortController().signal)).resolves.toEqual({
       listed: true,
-      accounts: []
+      accounts: [],
+      stored: 0
     })
   })
 })

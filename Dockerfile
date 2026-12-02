@@ -35,9 +35,12 @@ RUN corepack enable && pnpm install --prod --frozen-lockfile --ignore-scripts &&
     find node_modules/.pnpm -type f \( -name '*.map' -o -name '*.ts' -o -name '*.mts' -o -name '*.cts' \) -delete
 
 FROM ${NODE_IMAGE}
-# pi keeps its login in PI_CODING_AGENT_DIR, the one writable place (a volume); the proxy keeps its
-# proxy-config.json and its stats file there too. `pi` is on PATH for the login command.
+# The proxy runs from PI_SWITCHBOARD_AGENT_DIR (#408), the one writable place (a volume): its pi
+# login, proxy-config.json and stats file. PI_CODING_AGENT_DIR points `pi`, on PATH for the login
+# command, at the same volume, so a login made with it is the proxy's. The volume keeps its old
+# path, so an existing one keeps working.
 ENV HOME=/home/node \
+    PI_SWITCHBOARD_AGENT_DIR=/home/node/.pi/agent \
     PI_CODING_AGENT_DIR=/home/node/.pi/agent \
     PI_SWITCHBOARD_HOST=0.0.0.0 \
     PI_SWITCHBOARD_PORT=4141 \

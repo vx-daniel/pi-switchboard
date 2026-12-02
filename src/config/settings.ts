@@ -206,7 +206,7 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
   consoleLog: {
     section: 'features',
     label: 'Console log file',
-    help: "Also write pi-switchboard tui's log to pi-switchboard.log in pi's agent dir (PI_SWITCHBOARD_CONSOLE_LOG_FILE moves it): JSON Lines, owner-only, two files of 20 MiB at most. Redacted like every log.",
+    help: "Also write pi-switchboard tui's log to pi-switchboard.log in the proxy's directory (PI_SWITCHBOARD_CONSOLE_LOG_FILE moves it): JSON Lines, owner-only, two files of 20 MiB at most. Redacted like every log.",
     saved: (file) => onOff(file.consoleLog),
     running: (config) => onOff(config.consoleLogEnabled),
     env: 'PI_SWITCHBOARD_CONSOLE_LOG'

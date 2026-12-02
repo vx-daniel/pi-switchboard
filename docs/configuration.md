@@ -17,18 +17,18 @@ The file is also written for you. The pi extension's settings panel (`/proxy con
 
 ## Where the files are
 
-Everything lives in pi's agent directory: `~/.pi/agent` (on Windows, `%USERPROFILE%\.pi\agent`), or the directory `PI_CODING_AGENT_DIR` names. The proxy reads the same directory as pi, so a login made with pi is the proxy's too.
+Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Windows, `%USERPROFILE%\.pi-switchboard`), or the directory `PI_SWITCHBOARD_AGENT_DIR` names. It is not pi's agent directory (`~/.pi/agent`), so your pi setup (its logins, `models.json`, `enabledModels`) doesn't change what the proxy serves, and `PI_CODING_AGENT_DIR` doesn't move it (#408). The proxy has logins of its own: sign in with `pi-switchboard tui` (`n`), or point pi at the proxy's directory for one command, `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>`. Never copy pi's `auth.json` into it: a token refresh in one copy kills the login in the other. To serve pi's own logins as before, set `PI_SWITCHBOARD_AGENT_DIR=~/.pi/agent`.
 
-| Install | Agent directory |
+| Install | Its directory |
 |---|---|
-| npm CLI, pi package, standalone binary | `~/.pi/agent`, or `PI_CODING_AGENT_DIR` |
-| Docker | `/home/node/.pi/agent`, in the `pi-agent` volume ([Docker](docker.md)) |
+| npm CLI, pi package, standalone binary | `~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR` |
+| Docker | `/home/node/.pi/agent`, in the `pi-agent` volume, which the image sets as `PI_SWITCHBOARD_AGENT_DIR` ([Docker](docker.md)) |
 
 | File | Whose | What it holds |
 |---|---|---|
-| `auth.json` | pi | Logins: API keys and subscription tokens (`pi /login`, or `n` and `x` in the console) |
-| `models.json` | pi | Providers and models of your own, and overrides of pi's |
-| `settings.json` | pi | pi's settings; the proxy reads only `enabledModels`, for `scoped` exposure |
+| `auth.json` | pi, for the proxy | The proxy's logins: API keys and subscription tokens (`n` and `x` in the console, or `pi auth login` with `PI_CODING_AGENT_DIR` set to this directory) |
+| `models.json` | pi, for the proxy | Providers and models of your own, and overrides of pi's |
+| `settings.json` | pi, for the proxy | The proxy reads only `enabledModels`, for `scoped` exposure |
 | `proxy-config.json` | pi-switchboard | The settings below. A missing file means every default |
 | `pi-switchboard-stats.sqlite` | pi-switchboard | Per-minute traffic stats for the console and the usage route, kept 30 days (`stats`) |
 | `pi-switchboard.log`, `pi-switchboard.log.1` | pi-switchboard | `pi-switchboard tui`'s log as JSON Lines, 20 MiB each at most (`consoleLog`, [Logging](#logging)) |
@@ -70,9 +70,9 @@ Environment variables with no flag or file key:
 
 | Variable | What it does |
 |---|---|
-| `PI_CODING_AGENT_DIR` | pi's agent directory, where every file above is ([Where the files are](#where-the-files-are)) |
+| `PI_SWITCHBOARD_AGENT_DIR` | The proxy's own directory, where every file above is; `~/.pi-switchboard` when unset ([Where the files are](#where-the-files-are)). `PI_CODING_AGENT_DIR`, pi's, never moves it |
 | `PI_SWITCHBOARD_EXTENSION_LOG_FILE` | Where the pi extension writes its log, which it otherwise keeps quiet ([Logging](#logging)) |
-| `PI_SWITCHBOARD_CONSOLE_LOG_FILE` | Where `pi-switchboard tui` writes its log file, instead of `pi-switchboard.log` in pi's agent dir ([Logging](#logging)) |
+| `PI_SWITCHBOARD_CONSOLE_LOG_FILE` | Where `pi-switchboard tui` writes its log file, instead of `pi-switchboard.log` in the proxy's directory ([Logging](#logging)) |
 | `NO_COLOR` | Any value but empty turns off the console's colors and the pretty log's |
 | `PI_CACHE_RETENTION` | pi's own: `long` asks every provider that has one for its longer prompt cache. pi reads it from the proxy's environment; `pi-switchboard doctor` reads it from its own to judge whether that pays ([Retention](caching.md#retention)) |
 | `PI_SWITCHBOARD_GITHUB_CLIENT_ID`, `PI_SWITCHBOARD_GITHUB_CLIENT_SECRET`, `PI_SWITCHBOARD_ADMIN_SESSION_KEY` (each also as `…_FILE`) | The admin UI's sign-in: its GitHub App and the key that signs its cookies ([Give it its secrets](admin-ui.md#3-give-it-its-secrets)) |
@@ -136,14 +136,14 @@ Every key is optional; one left out takes its default. JSON has no comments, so 
 
 ## What comes from pi
 
-The proxy reads two files from pi's configuration directory (`~/.pi/agent/`):
+The proxy runs pi's SDK over three files of pi's format, in its own directory ([Where the files are](#where-the-files-are)), never pi's `~/.pi/agent`:
 
 | File | Managed by | What the proxy uses |
 |---|---|---|
-| `auth.json` | `pi auth login <provider>` (or `/login` in pi) | API keys for each provider (Anthropic, OpenAI, Google, etc.) |
-| `models.json` | pi built-in + user edits | Model definitions, capabilities, and pricing |
+| `auth.json` | the console (`n`), or `PI_CODING_AGENT_DIR=<the proxy's directory> pi auth login <provider>` | API keys and subscription logins for each provider (Anthropic, OpenAI, Google, etc.) |
+| `models.json` | pi built-in + your edits | Model definitions, capabilities, and pricing |
 
-From pi's `settings.json` the proxy reads only `enabledModels`, for `scoped` exposure. It does **not** read installed packages, enabled extensions, or session-level model filters (`--models` flag).
+From `settings.json` there the proxy reads only `enabledModels`, for `scoped` exposure; pi's `/scoped-models` writes it when pi runs with `PI_CODING_AGENT_DIR` set to the proxy's directory. It does **not** read installed packages, enabled extensions, or session-level model filters (`--models` flag).
 
 ## Local models
 
@@ -177,7 +177,7 @@ Checked on 2026-11-20 against an OpenAI-compatible router serving Qwen models ov
 
 ## What the proxy adds
 
-Proxy-specific settings are configured via CLI flags, environment variables, the JSON config file (`~/.pi/agent/proxy-config.json`), the console's Settings view (`pi-switchboard tui`, `5`), or the `/proxy config` panel (when installed as a pi package). Priority: flag > env var > config file > default:
+Proxy-specific settings are configured via CLI flags, environment variables, the JSON config file (`~/.pi-switchboard/proxy-config.json`), the console's Settings view (`pi-switchboard tui`, `5`), or the `/proxy config` panel (when installed as a pi package). Priority: flag > env var > config file > default:
 
 | Setting | Env variable | Default | Description |
 |---|---|---|---|
@@ -188,7 +188,7 @@ Proxy-specific settings are configured via CLI flags, environment variables, the
 | Remote images | `PI_SWITCHBOARD_REMOTE_IMAGES` | `false` | Fetch remote image URLs server-side and inline them as base64; off, they are rejected with `400`. The proxy then makes requests for its clients, so only public `http`/`https` hosts are allowed (see [Security defaults](security.md#security-defaults)) (`--remote-images`, `remoteImages`) |
 | Responses API | `PI_SWITCHBOARD_RESPONSES_API` | `false` | Answer the experimental `POST /v1/responses` ([Responses API](api.md#responses-api-experimental)) (`--responses-api`, `responsesApi`) |
 | Docs UI | `PI_SWITCHBOARD_DOCS_UI` | `false` | Serve Swagger UI at `/docs` ([API documentation](api.md#api-documentation)); it loads its scripts from a CDN (`--docs-ui`, `docsUi`) |
-| Stats | `PI_SWITCHBOARD_STATS` | `true` | Keep per-minute traffic stats in `pi-switchboard-stats.sqlite` in pi's agent dir for the console's Stats view (#216) and `pi-switchboard doctor`: requests by model, outcome and status, their timings, how many sent a `prompt_cache_key` (a count, never the key), attempts, failures by class, fallbacks, tokens and cost. Never message content, the request's `user`, or a credential; a rejected request's model name, which the client chose, is cut to 128 characters, and past 20 names a minute the rest count as `(other)`. Rows older than 30 days are deleted. A write that can't get the file's lock within 250 ms is dropped, so stats never stall requests. A file that can't be opened (one from a newer pi-switchboard included) is a warning, and the proxy runs without stats; an older one is migrated in place, keeping its rows ([`doctor`](#checking-the-setup-pi-switchboard-doctor)) (`--stats` / `--no-stats`, `stats`) |
+| Stats | `PI_SWITCHBOARD_STATS` | `true` | Keep per-minute traffic stats in `pi-switchboard-stats.sqlite` in the proxy's directory for the console's Stats view (#216) and `pi-switchboard doctor`: requests by model, outcome and status, their timings, how many sent a `prompt_cache_key` (a count, never the key), attempts, failures by class, fallbacks, tokens and cost. Never message content, the request's `user`, or a credential; a rejected request's model name, which the client chose, is cut to 128 characters, and past 20 names a minute the rest count as `(other)`. Rows older than 30 days are deleted. A write that can't get the file's lock within 250 ms is dropped, so stats never stall requests. A file that can't be opened (one from a newer pi-switchboard included) is a warning, and the proxy runs without stats; an older one is migrated in place, keeping its rows ([`doctor`](#checking-the-setup-pi-switchboard-doctor)) (`--stats` / `--no-stats`, `stats`) |
 | Console log file | `PI_SWITCHBOARD_CONSOLE_LOG` | `true` | `pi-switchboard tui` also writes its log to a file (#389); see [Logging](#logging) (`consoleLog`) |
 | Max body size | `PI_SWITCHBOARD_MAX_BODY_SIZE` | `52428800` (50 MB) | Maximum request body size in bytes, `1048576`–`524288000` (`--max-body-size` and `maxBodySizeMb` in the config file take MB, 1–500) |
 | Upstream timeout | `PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS` | `120000` (120s) | How long the upstream provider may send nothing (no stream event of any kind: thinking, text and tool calls, but also chunks pi makes nothing of, such as OpenAI Responses lifecycle events; SSE comment lines and Anthropic `ping` events do not count) before the call is aborted, in milliseconds, `5000`–`600000` (`--upstream-timeout` in seconds and `upstreamTimeoutSec` in the config file, 5–600). The first wait starts with the call, so it includes pi's credential lookup (an OAuth refresh, say); after that it restarts with every event, so it never cuts off a long answer that keeps arriving. A request that hits it before the provider answered gets `504`, streamed or not; a stream that already started gets an error event. |
@@ -243,7 +243,7 @@ Each finding has a `check` (`exposure`, `alias`, `login-routing`, `credentials`,
 
 The exit status is `1` when the general section has an error (what makes `/healthz/models` or `/healthz/creds` answer `503`, or the proxy refuse to start), `2` for a usage error (an unknown flag, an argument, a `--window` it doesn't know), and `0` otherwise: warnings and the cache section never fail it. Log lines go to stderr, errors only unless `--log-level` asks for more.
 
-A stats file from before the doctor (schema version 1) can't be read by it until a proxy has started once and migrated the file. In a new agent dir, loading pi's runtime creates pi's empty `auth.json` and `models-store.json`, as any pi start does.
+A stats file from before the doctor (schema version 1) can't be read by it until a proxy has started once and migrated the file. In a new directory, loading pi's runtime creates pi's empty `auth.json` and `models-store.json`, as any pi start does.
 
 The console (`pi-switchboard tui`) shows the same findings, for the proxy it runs, in its Doctor view (tab `6`): [The console](console.md#the-console-logs-logins-and-status-at-a-terminal).
 
@@ -269,7 +269,7 @@ A failed upstream call's raw error text can quote the request back, so it is log
 
 The pi extension logs nothing by default, because output would corrupt pi's terminal UI. To capture its logs, set `PI_SWITCHBOARD_EXTENSION_LOG_FILE=/path/to/extension.log` before starting pi; the extension then appends JSON Lines there at the configured log level.
 
-`pi-switchboard tui` shows its log in the console, and keeps only the last 5000 lines there. So that a failure's cause outlives the screen and a restart, it also appends every line to `pi-switchboard.log` in pi's agent dir (#389), or to the file `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names. The file takes JSON Lines at the configured log level, with the same redaction as every other log. It is owner-only (`0600`, as `auth.json` is; a file that was there before is narrowed to it), and each line is written as it is logged. Past 20 MiB it becomes `pi-switchboard.log.1`, replacing the one before, so the two take 40 MiB at most. The Requests view says where it writes (`◇ Writing the log to …`). A file that can't be opened or written is one warning in the console, and the proxy runs on without it. `consoleLog: false` (or `PI_SWITCHBOARD_CONSOLE_LOG=false`) turns it off, from the next restart (`r`). The headless `pi-switchboard` writes no file: its stderr goes wherever whatever runs it (systemd, Docker) keeps it.
+`pi-switchboard tui` shows its log in the console, and keeps only the last 5000 lines there. So that a failure's cause outlives the screen and a restart, it also appends every line to `pi-switchboard.log` in the proxy's directory (#389), or to the file `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names. The file takes JSON Lines at the configured log level, with the same redaction as every other log. It is owner-only (`0600`, as `auth.json` is; a file that was there before is narrowed to it), and each line is written as it is logged. Past 20 MiB it becomes `pi-switchboard.log.1`, replacing the one before, so the two take 40 MiB at most. The Requests view says where it writes (`◇ Writing the log to …`). A file that can't be opened or written is one warning in the console, and the proxy runs on without it. `consoleLog: false` (or `PI_SWITCHBOARD_CONSOLE_LOG=false`) turns it off, from the next restart (`r`). The headless `pi-switchboard` writes no file: its stderr goes wherever whatever runs it (systemd, Docker) keeps it.
 
 ## Proxy authentication
 

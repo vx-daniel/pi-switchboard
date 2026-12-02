@@ -2007,10 +2007,11 @@ command and the server run the same pi on one `auth.json`.
   a token, since the CLI prints and exits for those without starting a server. Anything beside
   it goes through the guard.
 - **Writes only to the volume.** UID 1000, `/app` owned by root, and in `compose.yaml` a
-  read-only root filesystem, `/tmp` as tmpfs, `cap_drop: ALL` and `no-new-privileges`. pi's login
-  and its refreshes, and the proxy's `proxy-config.json`, live in the volume at
-  `PI_CODING_AGENT_DIR=/home/node/.pi/agent`. The volume is never seeded from a host `auth.json`,
-  since a refresh rotates the refresh token under the other copy.
+  read-only root filesystem, `/tmp` as tmpfs, `cap_drop: ALL` and `no-new-privileges`. The proxy's
+  login and its refreshes, and its `proxy-config.json`, live in the volume at
+  `PI_SWITCHBOARD_AGENT_DIR=/home/node/.pi/agent` (#408); `PI_CODING_AGENT_DIR` names the same path
+  for the image's `pi` login command. The volume is never seeded from a host `auth.json`, since a
+  refresh rotates the refresh token under the other copy.
 - **No install scripts.** Dependencies install with `--ignore-scripts`. The build output is
   JavaScript, built once on the builder's platform; production dependencies install on the target
   platform, as some ship per-platform binaries. Source maps, type declarations and TypeScript
@@ -2170,8 +2171,9 @@ release workflow, never in `check:all` or the pre-commit hook.
   it, and smoke-tests every target on its own platform against `package.json`'s version; the
   `release` job is skipped, so nothing is uploaded. That is how the workflow is checked before a
   release.
-- **Logins.** The binary uses the logins in pi's `auth.json` (`~/.pi/agent`, or
-  `PI_CODING_AGENT_DIR`), made by pi, the image's pi, or the binary's own console (`tui`, below).
+- **Logins.** The binary uses the logins in the proxy's own `auth.json` (`~/.pi-switchboard`, or
+  `PI_SWITCHBOARD_AGENT_DIR`, #408), made in the binary's own console (`tui`, below), the image's
+  pi, or pi pointed at that directory.
 
 ### Agentic mode
 
@@ -2201,7 +2203,7 @@ src/
 │   ├── setting-writes.ts -- one setting's checked write, for the admin UI (#367)
 │   ├── aliases.ts        -- alias saves, renames and deletes, shared by the console and the admin UI (#230, #367)
 │   ├── login-routing.ts  -- login order, disabling and labels, shared by the console and the admin UI (#233, #367)
-│   └── agent-dir.ts      -- pi's agent directory, resolved without loading pi (#165)
+│   └── agent-dir.ts      -- the proxy's own directory (#408) and pi's, resolved without loading pi (#165)
 ├── doctor/
 │   ├── command.ts        -- `pi-switchboard doctor` (citty): flags, text and JSON output, exit status
 │   ├── collect.ts        -- reads the config, pi's runtime, the health reports and the stats file; judges them
@@ -2553,7 +2555,7 @@ Per-minute counts of the chat traffic, kept across restarts for the console's St
 default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
 
 - **Storage.** `node:sqlite` (`DatabaseSync`), built into Node 24 and into Bun, which compiles the
-  standalone binary: no dependency. The file is `pi-switchboard-stats.sqlite` in pi's agent dir,
+  standalone binary: no dependency. The file is `pi-switchboard-stats.sqlite` in the proxy's directory,
   in WAL mode, so a console can read while proxies in other processes write. The busy timeout is
   250 ms: `node:sqlite` waits synchronously, on the thread that serves requests, so a write that
   can't get the lock in time is dropped rather than stalling every request in flight. `PRAGMA
@@ -2860,7 +2862,7 @@ on a TTY and JSON Lines with a UTC `@timestamp` otherwise; `--log-format` / `PI_
 extension logs to a file only when `PI_SWITCHBOARD_EXTENSION_LOG_FILE` is set.
 
 `pi-switchboard tui` logs to its in-memory buffer (the last 5000 lines) and, unless `consoleLog`
-is off, to a file as well (#389): `pi-switchboard.log` in pi's agent dir or
+is off, to a file as well (#389): `pi-switchboard.log` in the proxy's directory or
 `PI_SWITCHBOARD_CONSOLE_LOG_FILE`, JSON Lines through the same redaction, written per record and
 owner-only, rotated at 20 MiB into one `.1` file (`src/logging/rotating-file.ts`; not
 `@logtape/file`'s rotating sink, which opens each new file with the umask). The path is taken

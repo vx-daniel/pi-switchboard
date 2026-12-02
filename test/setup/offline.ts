@@ -45,6 +45,12 @@ for (const variableName of Object.keys(process.env)) {
 /** The empty agent directory pi is pointed at; deleted after the file's tests. */
 const emptyAgentDir = mkdtempSync(join(tmpdir(), 'pi-proxy-offline-'))
 process.env.PI_CODING_AGENT_DIR = emptyAgentDir
+/**
+ * The proxy's own empty directory (#408), apart from pi's, so a test that reads or writes the
+ * proxy's files never touches pi's, nor the developer's `~/.pi-switchboard`.
+ */
+const emptySwitchboardDir = mkdtempSync(join(tmpdir(), 'pi-proxy-offline-switchboard-'))
+process.env.PI_SWITCHBOARD_AGENT_DIR = emptySwitchboardDir
 
 /** Hosts an offline test may reach: the mock provider, the recorder, the proxy itself. */
 const LOOPBACK: Readonly<Record<string, true>> = {
@@ -75,4 +81,5 @@ globalThis.fetch = (input, init) => {
 
 afterAll(() => {
   rmSync(emptyAgentDir, { recursive: true, force: true })
+  rmSync(emptySwitchboardDir, { recursive: true, force: true })
 })

@@ -29,7 +29,7 @@ let lines: string[] = []
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-switchboard-pre-rename-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
   lines = []
   configureLogging({ level: 'warning', format: 'json', write: (line) => lines.push(line) })
 })
