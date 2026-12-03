@@ -324,13 +324,9 @@ describe('admin logins', () => {
 
   // Catches cooldowns left running, another login's ended, or an unknown login answered as done.
   test('ends a login’s cooldowns', async () => {
+    startCooldown({ provider: 'groq', canonicalId: 'groq/qwen/qwen3.8-27b' }, 'rate_limit', 60_000)
     startCooldown(
-      { provider: 'groq', canonicalId: 'groq/llama-3.1-8b-instant' },
-      'rate_limit',
-      60_000
-    )
-    startCooldown(
-      { provider: 'groq-2', canonicalId: 'groq/llama-3.1-8b-instant' },
+      { provider: 'groq-2', canonicalId: 'groq/qwen/qwen3.8-27b' },
       'rate_limit',
       60_000
     )

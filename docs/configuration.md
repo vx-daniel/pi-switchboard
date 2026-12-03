@@ -134,7 +134,7 @@ Every key is optional; one left out takes its default. JSON has no comments, so 
 ```
 
 - **`lifetime` and `zed` matter only to the pi package**, which starts the proxy from pi and syncs Zed. A standalone proxy (the binary, Docker or the npm CLI) ignores them; leave them out there. **`adminUi` matters to every `pi-switchboard` server, the pi package's included**, but not to the console (`pi-switchboard tui`).
-- **The model IDs are from pi 1.5.2's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
+- **The model IDs are from pi 1.8.0's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
 
 ## What comes from pi
 

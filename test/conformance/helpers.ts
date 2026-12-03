@@ -36,7 +36,8 @@ export interface TestModel {
 const TEST_MODEL_MATRIX: readonly TestModel[] = [
   // Anthropic (direct)
   { id: 'anthropic/claude-haiku-4-5', category: 'fast' },
-  { id: 'anthropic/claude-sonnet-4-5', category: 'mid' },
+  // Claude Sonnet 4.5 left pi's catalog in 1.6 (#422).
+  { id: 'anthropic/claude-sonnet-5', category: 'mid' },
   { id: 'anthropic/claude-sonnet-4-6', category: 'reasoning' },
 
   // Google Gemini: pi's `google` provider (API google-generative-ai). pi (1.3.0, 1.4.0) has no
@@ -45,7 +46,7 @@ const TEST_MODEL_MATRIX: readonly TestModel[] = [
   { id: 'google/gemini-2.5-flash', category: 'mid' },
   { id: 'google/gemini-2.5-pro', category: 'reasoning' },
 
-  // OpenAI / Codex: in pi 1.5.2's catalog (checked for #360). gpt-6-luna is the cheapest, and was
+  // OpenAI / Codex: in pi 1.8.0's catalog (checked for #422). gpt-6-luna is the cheapest, and was
   // measured live on a ChatGPT login (PLAN "Cooldowns (#68)").
   { id: 'openai-codex/gpt-6-luna', category: 'fast' },
   { id: 'openai-codex/gpt-6-sol', category: 'mid' },
