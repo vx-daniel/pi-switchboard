@@ -43,7 +43,7 @@ import {
   targetName
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
-import { effortsOfLevels, type ThinkingLevelsOf } from '@proxy/openai/effort-levels'
+import { effortsOfLevels, effortView, type ThinkingLevelsOf } from '@proxy/openai/effort-levels'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import {
   compareVersions,
@@ -518,7 +518,7 @@ function withEffort(
     return undefined
   }
   if (reasoningEffort === undefined) return model
-  const supported = effortsOfLevels(lookup.thinkingLevels(model.model))
+  const supported = effortsOfLevels(lookup.thinkingLevels(effortView(model.model)))
   if (supported.includes(reasoningEffort)) return { ...model, reasoningEffort }
   diagnostics.push({
     code: 'effort-unsupported',
