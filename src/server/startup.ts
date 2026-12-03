@@ -12,6 +12,7 @@
 import type { ServerType } from '@hono/node-server'
 import { serve } from '@hono/node-server'
 import { getLogLevels, isLogLevel } from '@logtape/logtape'
+import { ensureSwitchboardAgentDir, warnPiConfigLeftBehind } from '@proxy/config/agent-dir'
 import {
   type CliOverrides,
   type InvalidAuthCause,
@@ -96,7 +97,7 @@ export const SERVER_ARGS = {
   'stats': {
     type: 'boolean',
     description:
-      'Keep per-minute traffic stats in pi-switchboard-stats.sqlite in pi’s agent dir, for the console (on by default; --no-stats turns it off)'
+      'Keep per-minute traffic stats in pi-switchboard-stats.sqlite in the proxy’s directory, for the console (on by default; --no-stats turns it off)'
   },
   'max-body-size': {
     type: 'string',
@@ -330,6 +331,10 @@ export function loadConfigWithLogging(args: CliArgs, output: LogOutput): ServerC
     'info'
   )
   configureLogging({ level: earlyLogLevel, format, write })
+  // A first run has no directory yet: create it owner-only before the console's log file, the
+  // config file or the stats file opens there (#408).
+  ensureSwitchboardAgentDir()
+  warnPiConfigLeftBehind()
 
   const config = reloadConfig(args)
   if (config === undefined) return undefined

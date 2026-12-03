@@ -13,7 +13,7 @@ The image runs the proxy headless, with its own pi login in a volume. You need D
 | **Base** | `node:24` (Debian bookworm, slim), pinned by digest in the [`Dockerfile`](../Dockerfile), so a rebuild can't change the runtime silently |
 | **Runs as** | `node`, UID 1000; everything outside the login volume is owned by root and read-only to it |
 | **Listens on** | `0.0.0.0:4141` inside the container (`PI_SWITCHBOARD_HOST`, `PI_SWITCHBOARD_PORT`) |
-| **Keeps its state in** | `/home/node/.pi/agent` (`PI_CODING_AGENT_DIR`): pi's login, `proxy-config.json` and the stats file |
+| **Keeps its state in** | `/home/node/.pi/agent` (`PI_SWITCHBOARD_AGENT_DIR`, and `PI_CODING_AGENT_DIR` for the `pi` login command): the proxy's login, `proxy-config.json` and the stats file |
 | **Labels** | The OCI `org.opencontainers.image.*` labels: source, version, the commit it was built from, license |
 
 Each image is built from its release tag by the release workflow ([`image.yml`](../.github/workflows/image.yml)), and its index carries buildx's build provenance attestations. `docker buildx imagetools inspect vxdaniel/pi-switchboard:<version>` shows the platforms and the digest.
@@ -51,13 +51,15 @@ docker run --rm -it -v pi-agent:/home/node/.pi/agent --entrypoint pi "$image" \
   --no-session --no-tools --no-extensions --offline
 
 # Run the proxy.
-docker run -d --name pi-switchboard --init \
+docker run -d --name pi-switchboard --init --stop-timeout 30 \
   -e PI_SWITCHBOARD_AUTH_TOKEN="$PI_SWITCHBOARD_AUTH_TOKEN" \
   -p 127.0.0.1:4141:4141 \
   -v pi-agent:/home/node/.pi/agent \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   "$image"
 ```
+
+`--stop-timeout 30` (Compose: `stop_grace_period: 30s`) gives the proxy time to stop. Requests in flight get up to 10 s. Then the proxy ends any still running, cancels any credential lookup that hasn't started a token refresh (one waiting on `auth.json`'s lock included, such as behind a `pi` login on the same volume), and saves a refresh pi has already started (up to 15 s) before it exits. With Docker's default of 10 s, a stop during a refresh can kill it after the provider spent the old refresh token and before the new one was saved, and the login then needs signing in again. A second `SIGTERM` or `SIGINT` exits at once, even with a refresh in flight.
 
 `docker run --rm "$image" --version` prints the version and needs no token, and so does `--help`.
 
@@ -71,6 +73,7 @@ pi runs the login, in the container, and stores it in the volume. In pi, `/login
 - **Stop the proxy before logging in again** (`docker compose stop`), and start it after.
 - **Never seed the volume with a copy of a host `auth.json`.** Refreshing a login rotates its refresh token, and the other copy then stops working.
 - **Several logins per provider** ([`anthropic-2`](logins.md)) aren't covered in the image yet. A second login is made in the proxy's console (`pi-switchboard tui`), not by pi's own `/login`; the image runs the proxy headless, and copying a login made on a host into the volume is ruled out (the point above).
+- **With the [shared credential store](shared-credentials.md#in-docker) on**, logins live in a DynamoDB table, not the volume: set `PI_CODING_AGENT_DIR` to another directory (the proxy refuses to start from pi's own), and sign in through the proxy's console instead of pi.
 
 ## The token is required
 
@@ -139,6 +142,8 @@ docker compose up -d --wait
 The login, `proxy-config.json` and the stats stay in the volume. `docker compose down` keeps the volume; `down -v` deletes it, and the login with it.
 
 An existing login volume from an earlier deployment works unchanged when it was mounted at the same path for the same UID: declare it in `compose.yaml` as an `external` volume under its name.
+
+A volume made by an image before #408 is open to other users (mode `755`), and the proxy says so in a warning at every start. Narrow it once: `docker compose exec proxy chmod 700 /home/node/.pi/agent`. A new volume is `700` already.
 
 ## When it doesn't start
 

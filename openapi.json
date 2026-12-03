@@ -595,6 +595,56 @@
               ],
               "additionalProperties": false
             }
+          },
+          "credentialStore": {
+            "type": "object",
+            "properties": {
+              "reachable": {
+                "type": "boolean",
+                "description": "Whether the last call to the store succeeded. `false` fails the check: the proxy serves the logins it last read until they are within pi’s 5 minutes of expiry, and refreshes none until it is back."
+              },
+              "error": {
+                "description": "While unreachable: the failure's code or name (`ETIMEDOUT`, `AccessDeniedException`); the message is in the proxy log.",
+                "type": "string"
+              },
+              "instance": {
+                "type": "string",
+                "description": "This proxy, as its leases name it: its `label`, or a random ID; never a host."
+              },
+              "logins": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "login": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many writes the login has had."
+                    },
+                    "leaseHolder": {
+                      "description": "Who holds its write lease now, by label or random ID.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "login",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "reachable",
+              "instance",
+              "logins"
+            ],
+            "additionalProperties": false,
+            "description": "Only with the shared credential store on: the logins it holds, as this proxy last read them, never a credential."
           }
         },
         "required": [
@@ -669,14 +719,24 @@
             "items": {
               "$ref": "#/components/schemas/ModelCapabilities"
             }
+          },
+          "instance": {
+            "type": "string",
+            "description": "This proxy's instance ID (Viaanix/number-5#612): a UUID kept in its directory, so a restart keeps it and a proxy on another directory has its own. It names the directory: proxies sharing one (the console beside a running proxy, two containers on one volume) report the same, and serve the same logins; `process` tells them apart."
+          },
+          "process": {
+            "type": "string",
+            "description": "This proxy process's ID: a UUID made at its start and never kept. One proxy reached by two addresses reports the same; two proxies on one directory differ by it."
           }
         },
         "required": [
           "object",
-          "data"
+          "data",
+          "instance",
+          "process"
         ],
         "additionalProperties": false,
-        "description": "Each exposed model, with its capabilities."
+        "description": "Each exposed model, with its capabilities, and the proxy it comes from."
       },
       "ModelCapabilities": {
         "type": "object",
@@ -3756,7 +3816,45 @@
                               "const": "tool"
                             },
                             "content": {
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "const": "text"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "prompt_cache_breakpoint": {
+                                        "type": "object",
+                                        "properties": {
+                                          "mode": {
+                                            "type": "string",
+                                            "const": "explicit"
+                                          }
+                                        },
+                                        "required": [
+                                          "mode"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "text"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              ]
                             },
                             "tool_call_id": {
                               "type": "string"

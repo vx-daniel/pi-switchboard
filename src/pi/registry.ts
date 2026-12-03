@@ -2,18 +2,31 @@
  * Pi ModelRuntime and SettingsManager integration.
  *
  * @remarks
- * Initializes pi's model runtime (file-based auth and models.json storage), reads the global
- * `enabledModels` setting from pi's SettingsManager, and exposes lookup functions used by the
- * proxy routes. pi's async `ModelRuntime` (pi 1.x) owns credentials, catalogs and request
- * authentication in one place.
+ * Initializes pi's model runtime (file-based auth and models.json storage) and reads the
+ * `enabledModels` setting from pi's SettingsManager, both from the proxy's own directory
+ * (`switchboardAgentDir`, #408), never pi's: the paths are passed to pi, so the operator's pi
+ * setup and `PI_CODING_AGENT_DIR` don't change what the proxy serves. It exposes lookup functions
+ * used by the proxy routes. pi's async `ModelRuntime` (pi 1.x) owns credentials, catalogs and
+ * request authentication in one place.
  *
  * @packageDocumentation
  */
 
+import { join } from 'node:path'
+
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent'
+import { piAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
+import { loadConfigFromFile } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { registerStoredAccounts } from '@proxy/pi/accounts'
+import { openCredentialStore } from '@proxy/pi/credential-store/open'
+import { warnUnseeded } from '@proxy/pi/credential-store/seed'
+import type {
+  SharedCredentialStore,
+  SharedStoreStatus
+} from '@proxy/pi/credential-store/shared-store'
+import { watchStoreLogins } from '@proxy/pi/credential-store/watch'
 import { noteCredentialFailure, noteCredentialOk } from '@proxy/pi/login-health'
 import { errorMessage } from '@proxy/utils/guards'
 import * as z from 'zod'
@@ -30,12 +43,56 @@ let settingsManager: SettingsManager | undefined
  * there were none); set by {@link initRegistry}.
  */
 let loginListingFailure: string | undefined
+/** The shared credential store (#401) when it is on; set by {@link initRegistry}. */
+let sharedStore: SharedCredentialStore | undefined
+/** Where the shared store keeps its logins, while it is on. */
+let sharedStorePlace: { readonly table: string; readonly pool: string } | undefined
+
+/**
+ * Returns the shared credential store when it is on (#401), and where it keeps its logins, for the
+ * console's seeding.
+ *
+ * @returns the store, its table and pool; `undefined` with the store off
+ */
+export function getSharedStore():
+  | { readonly store: SharedCredentialStore; readonly table: string; readonly pool: string }
+  | undefined {
+  return sharedStore === undefined || sharedStorePlace === undefined
+    ? undefined
+    : { store: sharedStore, ...sharedStorePlace }
+}
+/** Stops listing the shared store for logins made elsewhere; set by {@link initRegistry}. */
+let stopStoreWatch: (() => void) | undefined
+
+/**
+ * Lists the shared credential store when it is on (#401), then reports it: whether it is reachable
+ * now, and each login's version and lease holder, never a credential.
+ *
+ * @returns the status, or `undefined` with the store off
+ */
+export async function getSharedStoreStatus(): Promise<SharedStoreStatus | undefined> {
+  if (sharedStore === undefined) return undefined
+  // A failure is recorded in the status, which is what this reports.
+  await sharedStore
+    .list({ signal: AbortSignal.timeout(CREDENTIAL_LIST_TIMEOUT_MS) })
+    .catch(() => [])
+  return sharedStore.status()
+}
 
 /**
  * Outcome of resolving request auth for a model: usable, or why not. `error` is already
  * summarized (`summarizeAuthError`), so a route may put it in a response.
  */
-export type RequestAuthResult = { ok: true } | { ok: false; error: string }
+export type RequestAuthResult =
+  | { ok: true }
+  | { ok: false; error: string }
+  /** The check was cancelled because the proxy is stopping (#405): no verdict on the credential. */
+  | { ok: false; stopping: true }
+  /**
+   * The shared credential store can't be reached (#401), so pi could not refresh: no verdict on
+   * the credential either.
+   */
+  | { ok: false; storeUnreachable: true }
 
 /** pi appends the file's path to every models.json error after this separator. */
 const MODELS_JSON_FILE_SEPARATOR = '\n\nFile: '
@@ -111,19 +168,36 @@ export function describeModelsJsonError(error: string): string {
 const CREDENTIAL_LIST_TIMEOUT_MS = 15_000
 
 /**
- * Initializes the runtime and settings. Call once at startup.
+ * Initializes the runtime and settings from the proxy's directory. Call once at startup.
  *
  * @remarks
  * Every `{provider}-N` credential in pi's store gets its provider registered (#227) before
  * the availability snapshot is taken. A store that cannot be listed is not retried; see
- * {@link getLoginRegistration}.
+ * {@link getLoginRegistration}. A directory with no login and no model says why and how to sign
+ * in ({@link warnNoLogins}). With the shared credential store on (#401), pi's credentials are the
+ * store's, `auth.json` unread; pi's own directory is refused first.
  *
  * @returns the models.json error ({@link describeModelsJsonError}), or `undefined` on success
+ * @throws CredentialStoreRefusal when the shared store is on but can't be used; the proxy must not
+ *   start
  */
 export async function initRegistry(): Promise<string | undefined> {
   const cwd = process.cwd()
-  runtime = await ModelRuntime.create()
-  settingsManager = SettingsManager.create(cwd)
+  const directory = switchboardAgentDir()
+  const storeConfig = loadConfigFromFile().credentialStore
+  // With the shared store on (#401), pi's logins are the store's alone: auth.json is not read.
+  sharedStore = storeConfig === undefined ? undefined : await openCredentialStore(storeConfig)
+  sharedStorePlace =
+    storeConfig === undefined ? undefined : { table: storeConfig.table, pool: storeConfig.pool }
+  runtime = await ModelRuntime.create({
+    ...(sharedStore === undefined
+      ? { authPath: join(directory, 'auth.json') }
+      : { credentials: sharedStore }),
+    modelsPath: join(directory, 'models.json')
+  })
+  // A project's .pi/settings.json (pi merges it over the global one) must not change what the
+  // proxy serves: only the proxy's own directory does (#408).
+  settingsManager = SettingsManager.create(cwd, directory, { projectTrusted: false })
   const rawError = runtime.getError()
   const loadError = rawError === undefined ? undefined : describeModelsJsonError(rawError)
   if (rawError !== undefined) {
@@ -151,12 +225,71 @@ export async function initRegistry(): Promise<string | undefined> {
       })
     }
   }
+  // With the shared store on, logins another instance makes or removes are picked up (#401).
+  stopStoreWatch?.()
+  stopStoreWatch =
+    sharedStore === undefined
+      ? undefined
+      : watchStoreLogins(
+          runtime,
+          sharedStore.status().logins.map(({ login }) => login)
+        )
+  const availableModelCount = runtime.getAvailableSnapshot().length
   registryLogger.info('Model runtime ready with {availableModelCount} available models', {
-    availableModelCount: runtime.getAvailableSnapshot().length,
+    availableModelCount,
+    agentDir: directory,
     settingsCwd: cwd,
     modelsJsonLoaded: loadError === undefined
   })
+  const empty = stored.listed && stored.stored === 0 && availableModelCount === 0
+  await warnAtStart(directory, empty)
   return loadError
+}
+
+/**
+ * Says, at startup, what an operator must do before the proxy serves its logins: sign in when it
+ * has none, and with the shared store on, seed the `auth.json` logins it no longer serves.
+ *
+ * @param directory - the proxy's directory
+ * @param empty - whether it has no stored login and no model
+ */
+async function warnAtStart(directory: string, empty: boolean): Promise<void> {
+  if (sharedStore === undefined || sharedStorePlace === undefined) {
+    if (empty) warnNoLogins(directory)
+    return
+  }
+  if (empty) {
+    // pi's own login command would write an auth.json this proxy doesn't read.
+    registryLogger.warn(
+      'No logins in the shared credential store (table {table}, pool {pool}). Sign in with `pi-switchboard tui` (press n), here or on any proxy of the pool',
+      sharedStorePlace
+    )
+  }
+  await warnUnseeded(sharedStore)
+}
+
+/**
+ * Says that the proxy's directory has no login, where it is, and how to sign in (#408).
+ *
+ * @remarks
+ * A proxy upgraded from one that read pi's own directory starts here with nothing, and would
+ * otherwise serve no model without saying why. It never copies a login from pi's directory: a
+ * copy rotates the refresh token under the other one (#400). A `proxy-config.json` left there has
+ * its own warning (`warnPiConfigLeftBehind`), since a proxy with models still needs it.
+ *
+ * @param directory - the proxy's directory
+ */
+function warnNoLogins(directory: string): void {
+  const piDirectory = piAgentDir()
+  registryLogger.warn(
+    "No logins in pi-switchboard's directory {agentDir}. Sign in with `pi-switchboard tui` (press n), or `PI_CODING_AGENT_DIR={agentDir} pi auth login <provider>`",
+    { agentDir: directory }
+  )
+  if (piDirectory === directory) return
+  registryLogger.warn(
+    "pi-switchboard runs from its own directory, not pi's {piAgentDir} (#408). To serve pi's logins as before, set PI_SWITCHBOARD_AGENT_DIR={piAgentDir}",
+    { piAgentDir: piDirectory }
+  )
 }
 
 /**
@@ -192,6 +325,40 @@ export function getRuntime(): ModelRuntime {
     throw new Error('ModelRuntime not initialized. Call initRegistry() first.')
   }
   return runtime
+}
+
+/**
+ * Aborted once the proxy stops (#405): a credential resolution that has not started a token
+ * refresh yet is cancelled, waiting for `auth.json`'s lock included, so none starts after it.
+ */
+const stopping = new AbortController()
+
+/** The signal {@link stopNewCredentialUse} aborts; requests in flight end on it. */
+export const stoppingSignal: AbortSignal = stopping.signal
+
+/**
+ * Stops new credential use before the proxy exits (#405): requests in flight end, and a credential
+ * resolution that has not started a token refresh is cancelled. A refresh already started runs on
+ * (pi ignores the signal once the provider may have spent the refresh token), and
+ * {@link settleCredentialWrites} waits for it.
+ */
+export function stopNewCredentialUse(): void {
+  stopping.abort()
+}
+
+/**
+ * Waits for pi's credential writes in flight, such as an OAuth refresh, so exiting does not lose a
+ * rotated token (#405). Before {@link initRegistry} ran there are none, and it resolves at once.
+ */
+export async function settleCredentialWrites(): Promise<void> {
+  await runtime?.settleCredentialWrites()
+  // A refreshed credential the store never took dies with the process: say which, and why.
+  for (const login of sharedStore?.unsavedLogins() ?? []) {
+    registryLogger.error(
+      '{login} was refreshed but the shared credential store never took it; sign it in again',
+      { login }
+    )
+  }
 }
 
 /**
@@ -326,7 +493,7 @@ function reportAuthFailure(source: AuthFailureSource, error: unknown): string {
 export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResult> {
   const { provider, id: modelId } = model
   try {
-    const credentials = await getRuntime().getAuth(model)
+    const credentials = await getRuntime().getAuth(model, { signal: stoppingSignal })
     if (credentials === undefined) {
       registryLogger.debug('No credentials configured for provider {provider}', {
         provider,
@@ -342,6 +509,10 @@ export async function getRequestAuth(model: Model<Api>): Promise<RequestAuthResu
     })
     return { ok: true }
   } catch (error) {
+    // Cancelled by the stop (#405), not a credential that failed: nothing to report.
+    if (stoppingSignal.aborted) return { ok: false, stopping: true }
+    // The store, not the login, failed: pi could not read or refresh through it.
+    if (sharedStore?.status().reachable === false) return { ok: false, storeUnreachable: true }
     return {
       ok: false,
       error: reportAuthFailure({ action: 'resolution', provider, modelId }, error)
@@ -422,7 +593,7 @@ async function verifyProvider(
   provider: string
 ): Promise<Pick<ProviderCredentialStatus, 'verified' | 'error'>> {
   try {
-    const resolved = await getRuntime().getAuth(provider)
+    const resolved = await getRuntime().getAuth(provider, { signal: stoppingSignal })
     if (resolved === undefined) {
       noteCredentialFailure(provider, 'no credentials configured')
       return { verified: false, error: 'no credentials configured' }
@@ -430,6 +601,7 @@ async function verifyProvider(
     if (getRuntime().isUsingOAuth(provider)) noteCredentialOk(provider)
     return { verified: true }
   } catch (error) {
+    if (stoppingSignal.aborted) return { verified: false, error: 'the proxy is stopping' }
     const reason = reportAuthFailure({ action: 'verification', provider }, error)
     noteCredentialFailure(provider, reason)
     return { verified: false, error: reason }

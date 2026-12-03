@@ -44,6 +44,7 @@ import { accountRows, accountsSnapshot, type AccountsView } from '@proxy/tui/acc
 import { inBackground, openLogin, openLogout, openSelected } from '@proxy/tui/console-accounts'
 import { createDoctorSource } from '@proxy/tui/console-doctor'
 import { openSelectedModelsItem } from '@proxy/tui/console-models'
+import { openSeed } from '@proxy/tui/console-seed'
 import {
   currentSettingRows,
   openRestart,
@@ -557,6 +558,7 @@ function keyActions(context: ConsoleContext): readonly (readonly [KeyId, () => v
     ],
     ['n', () => openLogin(context)],
     ['x', () => inBackground(openLogout(context), 'Logout')],
+    ['m', () => inBackground(openSeed(context), 'Moving logins into the shared store')],
     ['v', () => inBackground(context.refresh(true), 'Verifying the logins')],
     ['s', () => (state.sidebarHidden = !state.sidebarHidden)],
     ['c', clearCooldowns],

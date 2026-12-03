@@ -21,6 +21,7 @@
 
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type { ServerConfig } from '@proxy/config/env'
+import { processId, readInstanceId } from '@proxy/config/instance-id'
 import { type FailureClass, loadConfigFromFile, type Reserve } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { convertMessages } from '@proxy/openai/messages'
@@ -475,11 +476,14 @@ async function runChat(
  * @param routes - the app to add them to
  * @param config - the server config, for whether stats are kept
  * @param configReader - where the exposure config comes from
+ * @param instanceId - this proxy's instance ID, which `/v1/switchboard/models` reports with its
+ *   process ID (Viaanix/number-5#612)
  */
 function addSwitchboardRoutes(
   routes: Hono<ProxyEnv>,
   config: ServerConfig,
-  configReader: ExposureConfigReader
+  configReader: ExposureConfigReader,
+  instanceId: string
 ): void {
   // --- GET /v1/switchboard/models ---
   // pi's capabilities for each exposed model, which PLAN keeps off /v1/models.
@@ -495,7 +499,11 @@ function addSwitchboardRoutes(
       })
       const previewOf = (exposed: ExposedModel): RoutePreview =>
         previewRoute(exposed, requestConfig)
-      return context.json(buildPiModelList([...exposure.models, ...exposure.aliases], previewOf))
+      return context.json({
+        ...buildPiModelList([...exposure.models, ...exposure.aliases], previewOf),
+        instance: instanceId,
+        process: processId()
+      })
     }
   )
 
@@ -559,7 +567,7 @@ export function createRoutes(
     return context.json(buildModelList([...exposure.models, ...exposure.aliases]))
   })
 
-  addSwitchboardRoutes(routes, config, configReader)
+  addSwitchboardRoutes(routes, config, configReader, readInstanceId())
 
   // --- GET /v1/models/:model ---
   // `{.+}` lets the ID span slashes (`/v1/models/org/model` as well as `org%2Fmodel`); Hono

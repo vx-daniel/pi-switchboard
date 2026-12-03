@@ -386,11 +386,11 @@ A string alias, and a request that names a model, never fall back.
 
 | Answer | Class |
 |---|---|
-| 429 (`rate_limit` and `insufficient_quota` alike) | `rate_limit` |
+| 429 (`rate_limit` and `insufficient_quota` alike, an upstream 402 included, #356) | `rate_limit` |
 | 503 (and 529, mapped to 503) | `unavailable` |
 | 504 (and the idle timeout) | `timeout` |
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
-| 404 `model_not_found` (the login refuses the model, #156) | `refused` |
+| 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
 | 400 | none: never falls back |
 
@@ -929,6 +929,59 @@ key command that resolves to nothing, pi's message names the command
 (`… from shell command: <command>`). Keep secrets out of key commands themselves (read them from a
 file or a secret manager the command calls).
 
+### Shared credential store (#401)
+
+Opt-in (`credentialStore` in `proxy-config.json`, read at startup); absent, pi's `auth.json` in the
+proxy's directory is the only store. On, the proxy gives pi a `CredentialStore`
+(`src/pi/credential-store/shared-store.ts`) through `ModelRuntime.create({ credentials })`, and
+`auth.json` is not read. The rules are constitution principle III's:
+
+- pi decides when to refresh and runs the refresh; the store only reads and writes. `modify` takes
+  the login's lease (60 s), reads its latest version under it, runs pi's function only with at least
+  30 s of lease left (pi bounds a refresh at 15 s), and writes the next version only if the stored
+  one is still the one read. A write that finds a newer version is dropped, and the newer
+  credential is what pi gets. A lease another holder keeps is waited on for up to 30 s, as pi waits
+  for `auth.json`'s lock.
+- Every read asks the backend for the latest version (principle III); a backend that can't be
+  reached serves the last version read and refuses every write, so no refresh starts;
+  `/healthz/creds` lists the store, fails, and names the failure by code or name only (an AWS
+  message can name the account and endpoint). AWS calls time out (3 s connect, 5 s request, 3
+  attempts), and after a failure the backend is not called for 5 s (the last version read is
+  served), then probed again, so an outage doesn't cost each request the timeouts. A write of a
+  credential pi already refreshed is tried regardless.
+- In one process, `modify` and `delete` of a login run one at a time: the lease names the process,
+  so it can't keep the process's own concurrent refreshes apart.
+- A write after pi's function returned is retried (4 attempts): pi has already spent the old
+  token. One still unwritten is kept in memory, served, and written under the lease at the next
+  read or `modify`, if its version is still the stored one.
+- The lease holder is a random ID per process (two processes on one directory never share one),
+  shown by the operator's `label` when set, never a host.
+- In the Docker image both directory variables name the volume, so with the store on the image
+  needs `PI_CODING_AGENT_DIR` moved; the refusal says so (`docs/shared-credentials.md`).
+- Every 30 s the proxy lists the store (`src/pi/credential-store/watch.ts`): a login another
+  instance signed in gets its `{provider}-N` provider registered and is served, one logged out stops
+  being served, without a restart.
+- The one backend is DynamoDB (`dynamodb.ts`): partition key `pool`, sort key `login`, conditional
+  `UpdateItem`s, strongly consistent reads. At startup the table must have those keys and be
+  encrypted under a customer-managed KMS key (`DescribeTable`, `kms:DescribeKey`), and the proxy's
+  directory must not be pi's; otherwise it refuses to start. The AWS SDK loads only when the store
+  is on. Offline tests use an in-memory backend with DynamoDB's conditions
+  (`test/fixtures/memory-credential-backend.ts`).
+- The pi extension builds its model registry over the store too.
+- Seeding (`src/pi/credential-store/seed.ts`, the console's `m` in `src/tui/console-seed.ts`) moves
+  this proxy's `auth.json` logins into the store, only after the operator confirms the list. Each
+  login goes in through the store's own `modify`: whether the store holds the name, or the pool
+  logged it out (its record keeps a version), is decided under its lease, and either is left in
+  both places. The file's copy is removed once the store has the credential seeding wrote; a write
+  another writer beat is reported as held. A write the store never took is discarded from memory
+  (the file still holds it), so a later write can't add a second spender. A second confirmed step
+  removes the logins left in both places from `auth.json` alone, since with the store on nothing
+  else reaches the file; a copy whose name the store no longer knows is kept. At startup, a proxy
+  with the store on names the `auth.json` logins to move and those to remove. The file is read
+  through pi's own storage (a second runtime with no models, `readStoredCredential`).
+
+User docs: [`docs/shared-credentials.md`](docs/shared-credentials.md).
+
 ### Per-request override
 
 Do not use the standard `Authorization: Bearer ...` header for upstream provider overrides.
@@ -1074,12 +1127,12 @@ adapters, not the proxy, decide what the provider sees (read from pi-ai 1.4.0's 
 
 OpenAI's `prompt_cache_breakpoint` (`{ "mode": "explicit" }`, `PromptCacheBreakpointParam`) on a
 text or image content part marks the exact end of a reusable prompt prefix. It affects caching
-only, never the answer. The proxy accepts it on every text and image part (system, developer and
-user), and sends it on only where the API takes it (constitution 3.1.0, principle I's exceptions):
+only, never the answer. The proxy accepts it on every text and image part (system, developer,
+user and tool), and sends it on only where the API takes it (constitution 3.1.0, principle I's exceptions):
 
 | API | What happens |
 |---|---|
-| OpenAI chat completions and Responses at `api.openai.com` | Forwarded. pi joins the leading system and developer text into one string; the proxy's `onPayload` (`src/pi/cache-breakpoints.ts`) puts the client's parts back in its place, joined with the same blank lines, each with its breakpoint (`text` or `input_text` parts). User parts get theirs back by position. Each change is made only when pi's text matches exactly, so a payload pi built differently is left alone. A model there that refuses the field is retried without it and then left out (below). |
+| OpenAI chat completions and Responses at `api.openai.com` | Forwarded. pi joins the leading system and developer text into one string; the proxy's `onPayload` (`src/pi/cache-breakpoints.ts`) puts the client's parts back in its place, joined with the same blank lines, each with its breakpoint (`text` or `input_text` parts). User parts get theirs back by position. A tool result sent as parts, which the proxy joins into one string for pi (#416), goes back as the client's parts with their breakpoints, found by its call ID: a chat `tool` message's `content` or a Responses `function_call_output`'s `output`. Each change is made only when pi's text matches exactly, so a payload pi built differently is left alone. A model there that refuses the field is retried without it and then left out (below). |
 | Codex (`openai-codex-responses`) | Dropped: pi sends the system prompt as the plain string `instructions`, which has no part to carry it. |
 | Every other API (OpenAI-compatible servers, Anthropic, Google, Bedrock, …) | Dropped: an OpenAI-compatible server may refuse a field it does not know, and the others have no such field. |
 
@@ -1280,11 +1333,12 @@ All OpenAI `tool_choice` values are supported: `"none"`, `"auto"`, `"required"`,
 named function choice `{ type: "function", function: { name: "..." } }`.
 
 Passthrough fields (including `tool_choice`) are injected verbatim via `onPayload` only for
-OpenAI-compatible APIs (`openai-completions`, `openai-responses`, `azure-openai-responses`,
-`mistral-conversations`). Anthropic, Google and Codex get the subset they support, translated to
-their own payload shapes (see "API-aware payload translation"); Bedrock and any other API get
-none. The fields are still accepted by the proxy schema; where they are not translated they have
-no effect.
+OpenAI-compatible chat APIs (`openai-completions`, `mistral-conversations`). The Responses APIs
+(`openai-responses`, `azure-openai-responses`), Anthropic, Google and Codex get the subset they
+support, translated to their own payload shapes (see "API-aware payload translation"); a named
+choice goes to a Responses API as `{ type: "function", name }` (#365). Bedrock and any other API
+get none. The fields are still accepted by the proxy schema; where they are not translated they
+have no effect.
 
 ### `strict` on function tools — strict where supported (#44)
 
@@ -1411,13 +1465,25 @@ Fields that have no equivalent in a target API are skipped: the request succeeds
 provider's default behavior applies. This is one of the two deliberate exceptions
 `CONSTITUTION.md` principle I lists (#81); the tables below are the record of what each API gets.
 
-#### OpenAI-compatible APIs
+#### OpenAI-compatible chat APIs
 
-`openai-completions`, `openai-responses`, `azure-openai-responses`, `mistral-conversations`
+`openai-completions`, `mistral-conversations`
 
 All passthrough fields injected directly as flat top-level properties (same names):
 `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`,
 `response_format`, `tool_choice`, `parallel_tool_calls`, `metadata`, `prediction`.
+
+#### OpenAI Responses API (`openai-responses`, `azure-openai-responses`)
+
+The Responses API defines a subset of the chat fields, some in other shapes, and refuses a
+top-level field it does not know (#365). pi's adapters set none of these, so the proxy sets them.
+
+| OpenAI field | Responses translation |
+|---|---|
+| `top_p`, `user`, `parallel_tool_calls`, `metadata` | Same name and shape |
+| `tool_choice` | A mode as is; a named function as `{ type: "function", name }` |
+| `response_format` | `text.format`: `{ type: "text" }`, `{ type: "json_object" }`, or a JSON schema with `name`, `description`, `schema` and `strict` at the top level (a `strict` of `null` left out) |
+| `stop`, `seed`, `frequency_penalty`, `presence_penalty`, `prediction` | Skipped (the Responses API has none) |
 
 #### Anthropic (`anthropic-messages`)
 
@@ -1478,7 +1544,7 @@ true`. The proxy overrides both when the client sends explicit values.
 
 | OpenAI field | Codex translation |
 |---|---|
-| `tool_choice` | Direct override of SDK default |
+| `tool_choice` | Direct override of SDK default; a named function as `{ type: "function", name }` (#365), the Responses API's shape |
 | `parallel_tool_calls` | Direct override of SDK default |
 | All other passthrough fields | Skipped (rejected by Codex API) |
 | `temperature` | Dropped; the first drop per model is logged at `info`, later ones at `debug` (#49). The Codex backend rejects it with `400 Unsupported parameter: temperature`, though pi 1.3.0 forwards it. A deliberate exception to "reject unsupported parameters clearly", listed in `CONSTITUTION.md` principle I (#80): a `422` would break clients that always send a temperature, on every Codex model |
@@ -1699,13 +1765,17 @@ Use an OpenAI-style shape:
   client sent in `X-Switchboard-Upstream-Api-Key` (`authentication_error`,
   `upstream_api_key_invalid`, #128)
 - `404` model not found (`model_not_found`): no exposed model has the ID, or the provider refused
-  the model for the login the proxy uses (#156); an unsupported endpoint, or any other route
-  (`Invalid URL (<METHOD> <path>)`)
+  the model for the login the proxy uses (#156), or answered `404` with text naming the model or
+  a missing deployment (#355; `MODEL_NOT_FOUND_WORDING`; any other upstream `404`, such as
+  OpenRouter's "No endpoints found that support tool use", is `502` `upstream_error`); an
+  unsupported endpoint, or any other route (`Invalid URL (<METHOD> <path>)`)
 - `413` request body larger than `maxBodySize` (POST, PUT and PATCH): a declared `Content-Length`
   over it is refused before reading, and a chunked body is counted as it arrives and refused once
   it passes, without reading the rest (#187)
 - `422` unknown or rejected parameter, unsupported tool schema (`unsupported_parameter`)
 - `429` upstream rate limit (`rate_limit`) or a plan's usage limit (`insufficient_quota`, #199).
+  An upstream `402` (credit exhausted, billing lapsed; #356) is a usage limit too: the account
+  cannot pay, and retrying won't help.
   A usage limit is one by its wording (Codex's "usage limit", `usage_limit_reached`) or by a wait
   of at least 5 minutes (`USAGE_LIMIT_MIN_WAIT_MS`); it is answered with OpenAI's
   `insufficient_quota` type and code and `x-should-retry: false`, which the OpenAI SDKs obey and
@@ -1723,7 +1793,12 @@ Use an OpenAI-style shape:
   (`upstream_credentials_missing`, #128), or any other upstream failure (`upstream_error`), such as
   an upstream 404 or 500
 - `503` provider unavailable (`provider_unavailable`, upstream 503) or overloaded
-  (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity)
+  (`provider_overloaded`, upstream 529, or no status and wording that says it is out of capacity);
+  or `proxy_stopping` (#405): the proxy is stopping and cancelled the request's credential check,
+  so that no token refresh starts while it waits to exit, and the request ends there; or
+  `credential_store_unreachable` (#401): the shared credential store can't be reached, so pi
+  couldn't read or refresh the login, and an alias chain moves on as for `unavailable`. Neither
+  records a failure or cooldown against the login.
 - `504` upstream timeout (`timeout`): an upstream 408 or 504, or the provider sent nothing for
   `upstreamTimeoutMs` (an idle timeout that restarts on every upstream event, raw provider events included (#50), not a cap on the call;
   `src/pi/upstream-idle.ts`)
@@ -1987,10 +2062,11 @@ command and the server run the same pi on one `auth.json`.
   a token, since the CLI prints and exits for those without starting a server. Anything beside
   it goes through the guard.
 - **Writes only to the volume.** UID 1000, `/app` owned by root, and in `compose.yaml` a
-  read-only root filesystem, `/tmp` as tmpfs, `cap_drop: ALL` and `no-new-privileges`. pi's login
-  and its refreshes, and the proxy's `proxy-config.json`, live in the volume at
-  `PI_CODING_AGENT_DIR=/home/node/.pi/agent`. The volume is never seeded from a host `auth.json`,
-  since a refresh rotates the refresh token under the other copy.
+  read-only root filesystem, `/tmp` as tmpfs, `cap_drop: ALL` and `no-new-privileges`. The proxy's
+  login and its refreshes, and its `proxy-config.json`, live in the volume at
+  `PI_SWITCHBOARD_AGENT_DIR=/home/node/.pi/agent` (#408); `PI_CODING_AGENT_DIR` names the same path
+  for the image's `pi` login command. The volume is never seeded from a host `auth.json`, since a
+  refresh rotates the refresh token under the other copy.
 - **No install scripts.** Dependencies install with `--ignore-scripts`. The build output is
   JavaScript, built once on the builder's platform; production dependencies install on the target
   platform, as some ship per-platform binaries. Source maps, type declarations and TypeScript
@@ -2150,8 +2226,9 @@ release workflow, never in `check:all` or the pre-commit hook.
   it, and smoke-tests every target on its own platform against `package.json`'s version; the
   `release` job is skipped, so nothing is uploaded. That is how the workflow is checked before a
   release.
-- **Logins.** The binary uses the logins in pi's `auth.json` (`~/.pi/agent`, or
-  `PI_CODING_AGENT_DIR`), made by pi, the image's pi, or the binary's own console (`tui`, below).
+- **Logins.** The binary uses the logins in the proxy's own `auth.json` (`~/.pi-switchboard`, or
+  `PI_SWITCHBOARD_AGENT_DIR`, #408), made in the binary's own console (`tui`, below), the image's
+  pi, or pi pointed at that directory.
 
 ### Agentic mode
 
@@ -2181,7 +2258,7 @@ src/
 │   ├── setting-writes.ts -- one setting's checked write, for the admin UI (#367)
 │   ├── aliases.ts        -- alias saves, renames and deletes, shared by the console and the admin UI (#230, #367)
 │   ├── login-routing.ts  -- login order, disabling and labels, shared by the console and the admin UI (#233, #367)
-│   └── agent-dir.ts      -- pi's agent directory, resolved without loading pi (#165)
+│   └── agent-dir.ts      -- the proxy's own directory (#408) and pi's, resolved without loading pi (#165)
 ├── doctor/
 │   ├── command.ts        -- `pi-switchboard doctor` (citty): flags, text and JSON output, exit status
 │   ├── collect.ts        -- reads the config, pi's runtime, the health reports and the stats file; judges them
@@ -2533,7 +2610,7 @@ Per-minute counts of the chat traffic, kept across restarts for the console's St
 default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
 
 - **Storage.** `node:sqlite` (`DatabaseSync`), built into Node 24 and into Bun, which compiles the
-  standalone binary: no dependency. The file is `pi-switchboard-stats.sqlite` in pi's agent dir,
+  standalone binary: no dependency. The file is `pi-switchboard-stats.sqlite` in the proxy's directory,
   in WAL mode, so a console can read while proxies in other processes write. The busy timeout is
   250 ms: `node:sqlite` waits synchronously, on the thread that serves requests, so a write that
   can't get the lock in time is dropped rather than stalling every request in flight. `PRAGMA
@@ -2840,7 +2917,7 @@ on a TTY and JSON Lines with a UTC `@timestamp` otherwise; `--log-format` / `PI_
 extension logs to a file only when `PI_SWITCHBOARD_EXTENSION_LOG_FILE` is set.
 
 `pi-switchboard tui` logs to its in-memory buffer (the last 5000 lines) and, unless `consoleLog`
-is off, to a file as well (#389): `pi-switchboard.log` in pi's agent dir or
+is off, to a file as well (#389): `pi-switchboard.log` in the proxy's directory or
 `PI_SWITCHBOARD_CONSOLE_LOG_FILE`, JSON Lines through the same redaction, written per record and
 owner-only, rotated at 20 MiB into one `.1` file (`src/logging/rotating-file.ts`; not
 `@logtape/file`'s rotating sink, which opens each new file with the umask). The path is taken

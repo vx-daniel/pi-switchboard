@@ -81,7 +81,7 @@ describe('mapUpstreamError', () => {
     ],
     [
       'anything else',
-      `404 {"error":"no route for ${SECRET}"}`,
+      `500 {"error":"internal failure for ${SECRET}"}`,
       502,
       upstreamBody('Upstream provider error', 'upstream_error')
     ]
@@ -158,6 +158,20 @@ describe('mapUpstreamError', () => {
 
     expect(mapped).toEqual(AUTH_FAILED)
     expect(JSON.stringify(mapped)).not.toContain(SECRET)
+  })
+
+  // Catches a 404 about the request, not the model (OpenRouter's capability 404s), answered as
+  // "choose another model" and recorded as refused; or a model's own 404 left as an outage (#355).
+  test.each([
+    ['OpenAI, no access', '404: The model `gpt-9` does not exist or you do not have access', 404],
+    ['Anthropic', '404 {"error":{"type":"not_found_error","message":"model: claude-9"}}', 404],
+    ['Azure, a missing deployment', '404 {"error":{"code":"DeploymentNotFound"}}', 404],
+    ['Google', '404 {"error":{"message":"models/gemini-9 is not found for API version"}}', 404],
+    ['OpenRouter, tool use', '404: No endpoints found that support tool use', 502],
+    ['OpenRouter, data policy', '404: No endpoints found (Free model publication)', 502],
+    ['a 404 with no body', '404 status code (no body)', 502]
+  ])('maps %s by its wording', (_case, upstreamMessage, status) => {
+    expect(mapUpstreamError(new Error(upstreamMessage)).status).toBe(status)
   })
 
   // Catches the client's own key (X-Switchboard-Upstream-Api-Key), refused by the provider,

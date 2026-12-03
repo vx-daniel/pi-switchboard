@@ -152,7 +152,7 @@ export interface AdminAppOptions {
   readonly server: AdminServerFacts
   /** The built pages, or `undefined` when this build has none (`/admin/` then says so). */
   readonly assets?: AdminAssets | undefined
-  /** The signed-out sessions; kept in pi's agent directory by default. */
+  /** The signed-out sessions; kept in the proxy's directory by default. */
   readonly revocations?: Revocations
 }
 

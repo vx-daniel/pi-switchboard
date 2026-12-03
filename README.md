@@ -55,7 +55,7 @@ curl http://localhost:4141/v1/chat/completions \
 
 Use an ID from the list, or an exposed model's canonical `provider/model-id`. Without the console, `pi-switchboard` runs the proxy on its own.
 
-A fallback chain is a few lines of `proxy-config.json` in pi's agent directory:
+A fallback chain is a few lines of `proxy-config.json` in the proxy's directory (`~/.pi-switchboard`):
 
 ```json
 { "aliases": { "coding": {
