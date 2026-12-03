@@ -151,11 +151,21 @@ const assistantMessageSchema = z
   })
   .strict()
 
-/** A `tool` message carrying the result for one `tool_call_id`. */
+/**
+ * A `text` part of a `tool` message (#416). OpenAI's chat completions API takes a tool result as a
+ * string or as text parts, and docker-agent sends parts (the images a tool read go in a `user`
+ * message after the results). A `prompt_cache_breakpoint` here is refused as an unknown key: the
+ * proxy carries breakpoints only on system, developer and user parts (`@proxy/pi/cache-breakpoints`),
+ * and dropping one where OpenAI's API has a slot for it is not a permitted drop (constitution
+ * principle I).
+ */
+const toolTextPartSchema = textContentPartSchema.omit({ prompt_cache_breakpoint: true })
+
+/** A `tool` message carrying the result for one `tool_call_id`: a string, or text parts. */
 const toolMessageSchema = z
   .object({
     role: z.literal('tool'),
-    content: textSchema,
+    content: z.union([textSchema, z.array(toolTextPartSchema).min(1)]),
     tool_call_id: z.string().trim()
   })
   .strict()
