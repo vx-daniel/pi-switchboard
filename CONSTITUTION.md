@@ -1,23 +1,25 @@
 <!--
 Sync Impact Report
-Version change: 3.15.0 → 3.16.0 (MINOR)
-Rationale: #408. The proxy ran pi from the operator's own pi agent directory (`~/.pi/agent`, or
-`PI_CODING_AGENT_DIR`), so the operator's pi logins, `models.json` and `enabledModels` decided what
-the proxy served. It now runs pi from an agent directory set only by its own setting or default
-(`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and environment never
-move, and it ignores a project's `.pi/settings.json`. The Scope says so.
-MINOR: a new constraint on every implementation, and a changed default for every existing
-install; 3.15.0 required it only of the shared credential store.
+Version change: 3.16.0 → 3.16.1 (PATCH)
+Rationale: #422. pi's Bedrock Converse adapter sends a reasoning model that is neither Claude nor
+GPT an effort only as its `thinkingLevelMap` names the level; Amazon Ergo, Nova, Grok and others
+have no map, so no effort reaches them. Principle I's "Defaults are not drops" said the default is
+filled "on a model that reasons"; filled there, it would be reported as applied and never sent.
+The clause now says the default is filled on a model that reasons and takes an effort, and that a
+request setting `reasoning_effort` on a model no effort reaches is refused by name, not dropped.
+PATCH: a clarification; refusing an unsupported value was already the rule.
 Modified sections:
-- Scope: pi runs, for the proxy, from the proxy's own agent directory
+- Principle I: "Defaults are not drops" (a model that takes no effort)
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" (the proxy's own directory)
-- ✅ PLAN.md, docs/configuration.md, docs/install.md, docs/migration.md, docs/pi-extension.md
-Follow-up TODOs:
-- #401 implements the shared store; until it lands `auth.json` is the only store. docs/docker.md
-  signs in with a separate `pi` process on the proxy's volume and the image runs headless; with
-  the store on, a login is made on an instance that can run the console, the others read it from
-  the store, and the console beside a running instance needs another port; #401's docs say so.
+- ✅ PLAN.md, docs/api.md, docs/migration.md (in #423)
+- ✅ AGENTS.md: no change; it names no effort default
+Follow-up TODOs: none.
+
+3.16.0 (2026-12-01): #408. The proxy runs pi from an agent directory set only by its own setting
+or default (`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and
+environment never move, and ignores a project's `.pi/settings.json`; it used to run from the
+operator's own pi agent directory, whose logins, `models.json` and `enabledModels` decided what it
+served. MINOR: a new constraint on every implementation, and a changed default for every install.
 
 3.15.0 (2026-12-01): #401, from the #400 spike. An opt-in shared credential store: the proxy may
 hand pi a store, through pi's own credential-store interface, that keeps pi's credentials in a
@@ -131,7 +133,7 @@ A route can start as experimental, opt-in and outside the stable surface, and be
 
 Honored values are not drops: a request field MAY be accepted at the one value that asks for what the proxy does anyway, where that value is also OpenAI's default or OpenAI's way of saying "don't", and is then answered as asked. Every other value of the field MUST be refused with a named `422` (`param` the field) that says which value is accepted. A field accepted this way is listed in `PLAN.md` ("Supported fields") with the value and why the proxy already honors it, and an accepted value is never blamed for another field's error. Today: `store: false` or `null` (the proxy stores no completion, #197) and `n: 1` or `null` (the proxy returns one choice, #197). Unlike the exceptions below, this needs no amendment per field; a value the proxy would have to pretend to honor is not one.
 
-Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default), and is the effort the proxy gives pi. On Claude (`anthropic-messages`) it is also the top-level effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request. On other APIs pi's adapter translates it for the provider, and may not send it at the top level: for OpenAI Responses models that take mid-conversation effort, pi fixes `reasoning.effort` at `medium` and sends the decided effort in `configuration_update` items, which the proxy leaves as pi sends them.
+Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons and takes an effort, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. A model that reasons but that pi sends no effort to (Amazon Ergo and others on Bedrock, #422) gets no default, and a request that sets `reasoning_effort` on it is refused by name (`422` `unsupported_parameter`), not dropped. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default), and is the effort the proxy gives pi. On Claude (`anthropic-messages`) it is also the top-level effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request. On other APIs pi's adapter translates it for the provider, and may not send it at the top level: for OpenAI Responses models that take mid-conversation effort, pi fixes `reasoning.effort` at `medium` and sends the decided effort in `configuration_update` items, which the proxy leaves as pi sends them.
 
 Exceptions: a request field MAY be dropped instead of rejected only where it is listed here, with its reason, and documented where operators read the contract. Any other silent drop is a violation, and a new one needs an amendment.
 - `temperature` where it cannot reach the provider, both logged (the first per model at `info`, later ones at `debug`):
@@ -251,4 +253,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.16.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01
+**Version**: 3.16.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-03
