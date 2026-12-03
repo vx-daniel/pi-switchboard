@@ -88,7 +88,7 @@ export async function planSeed(file: SeedFile, store: SharedCredentialStore): Pr
   const loggedOut: string[] = []
   for (const login of inFile) {
     if (inStore.has(login)) held.push(login)
-    else if ((await store.storedVersion(login)) > 0) loggedOut.push(login)
+    else if ((await store.storedRecord(login)).version > 0) loggedOut.push(login)
     else move.push(login)
   }
   return { move, held, loggedOut }
@@ -109,17 +109,23 @@ function sameCredential(first: Credential, second: Credential | undefined): bool
   return first.type === 'api_key' && second.type === 'api_key' && first.key === second.key
 }
 
-/** The logins left in both places, by whether the file's copy is the store's credential. */
+/** The logins left in both places, by what the store holds under each name. */
 export interface Leftovers {
   /** The same credential in both: removing the file's copy loses nothing. */
   readonly same: readonly string[]
-  /** Another credential in the store (another account, or an older copy), or none. */
+  /** Another credential in the store: another account, or an older copy of the same one. */
   readonly different: readonly string[]
+  /** Logged out across the pool: the store keeps the name, with no credential. */
+  readonly loggedOut: readonly string[]
 }
 
 /**
- * Sorts the logins left in both places by whether the file's copy is the store's credential, for
- * the operator to see which ones need a second look; shows neither credential.
+ * Sorts the logins left in both places by what the store holds under each name, for the operator
+ * to see which ones need a second look; shows no credential.
+ *
+ * @remarks
+ * Reads the backend itself, not what this process remembers of it, so an unreachable store is
+ * an error here rather than a sorting from stale copies.
  *
  * @param file - pi's storage over the proxy's `auth.json`
  * @param store - the shared store
@@ -134,13 +140,15 @@ export async function compareLeftovers(
 ): Promise<Leftovers> {
   const same: string[] = []
   const different: string[] = []
+  const loggedOut: string[] = []
   for (const login of logins) {
     const copy = await file.read(login)
-    const stored = await store.read(login)
-    if (copy !== undefined && sameCredential(copy, stored)) same.push(login)
+    const { credential } = await store.storedRecord(login)
+    if (credential === undefined) loggedOut.push(login)
+    else if (copy !== undefined && sameCredential(copy, credential)) same.push(login)
     else different.push(login)
   }
-  return { same, different }
+  return { same, different, loggedOut }
 }
 
 /** What the move found under the lease. */
@@ -171,7 +179,7 @@ async function seedOne(
         seen.found = { kind: 'held' }
         return undefined
       }
-      if ((await store.storedVersion(login)) > 0) {
+      if ((await store.storedRecord(login)).version > 0) {
         seen.found = { kind: 'logged-out' }
         return undefined
       }
@@ -248,7 +256,7 @@ export async function removeFromFile(
   for (const login of logins) {
     let outcome: RemovalOutcome
     try {
-      if ((await store.storedVersion(login)) > 0) {
+      if ((await store.storedRecord(login)).version > 0) {
         await file.delete(login)
         outcome = { login, result: 'removed' }
       } else outcome = { login, result: 'kept' }
