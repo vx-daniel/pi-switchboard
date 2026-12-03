@@ -151,11 +151,16 @@ const assistantMessageSchema = z
   })
   .strict()
 
-/** A `tool` message carrying the result for one `tool_call_id`. */
+/**
+ * A `tool` message carrying the result for one `tool_call_id`: a string, or text parts (#416), as
+ * OpenAI's chat completions API takes it and docker-agent sends it (the images a tool read go in a
+ * `user` message after the results). A part's `prompt_cache_breakpoint` is carried as a user
+ * part's is (`@proxy/pi/cache-breakpoints`).
+ */
 const toolMessageSchema = z
   .object({
     role: z.literal('tool'),
-    content: textSchema,
+    content: z.union([textSchema, z.array(textContentPartSchema).min(1)]),
     tool_call_id: z.string().trim()
   })
   .strict()

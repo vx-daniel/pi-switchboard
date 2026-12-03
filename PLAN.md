@@ -1127,12 +1127,12 @@ adapters, not the proxy, decide what the provider sees (read from pi-ai 1.4.0's 
 
 OpenAI's `prompt_cache_breakpoint` (`{ "mode": "explicit" }`, `PromptCacheBreakpointParam`) on a
 text or image content part marks the exact end of a reusable prompt prefix. It affects caching
-only, never the answer. The proxy accepts it on every text and image part (system, developer and
-user), and sends it on only where the API takes it (constitution 3.1.0, principle I's exceptions):
+only, never the answer. The proxy accepts it on every text and image part (system, developer,
+user and tool), and sends it on only where the API takes it (constitution 3.1.0, principle I's exceptions):
 
 | API | What happens |
 |---|---|
-| OpenAI chat completions and Responses at `api.openai.com` | Forwarded. pi joins the leading system and developer text into one string; the proxy's `onPayload` (`src/pi/cache-breakpoints.ts`) puts the client's parts back in its place, joined with the same blank lines, each with its breakpoint (`text` or `input_text` parts). User parts get theirs back by position. Each change is made only when pi's text matches exactly, so a payload pi built differently is left alone. A model there that refuses the field is retried without it and then left out (below). |
+| OpenAI chat completions and Responses at `api.openai.com` | Forwarded. pi joins the leading system and developer text into one string; the proxy's `onPayload` (`src/pi/cache-breakpoints.ts`) puts the client's parts back in its place, joined with the same blank lines, each with its breakpoint (`text` or `input_text` parts). User parts get theirs back by position. A tool result sent as parts, which the proxy joins into one string for pi (#416), goes back as the client's parts with their breakpoints, found by its call ID: a chat `tool` message's `content` or a Responses `function_call_output`'s `output`. Each change is made only when pi's text matches exactly, so a payload pi built differently is left alone. A model there that refuses the field is retried without it and then left out (below). |
 | Codex (`openai-codex-responses`) | Dropped: pi sends the system prompt as the plain string `instructions`, which has no part to carry it. |
 | Every other API (OpenAI-compatible servers, Anthropic, Google, Bedrock, …) | Dropped: an OpenAI-compatible server may refuse a field it does not know, and the others have no such field. |
 

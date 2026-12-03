@@ -419,7 +419,15 @@ const ACCEPTED_REQUESTS: readonly { readonly label: string; readonly body: unkno
             { id: 'call_a', type: 'function', function: { name: 'look', arguments: '{}' } }
           ]
         },
-        { role: 'tool', content: 'a cat', tool_call_id: 'call_a' }
+        { role: 'tool', content: 'a cat', tool_call_id: 'call_a' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'call_b', type: 'function', function: { name: 'look', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', content: [{ type: 'text', text: 'a dog' }], tool_call_id: 'call_b' }
       ]
     }
   },
