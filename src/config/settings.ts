@@ -31,6 +31,7 @@ export const SETTING_KEYS = [
   'docsUi',
   'stats',
   'consoleLog',
+  'defaultReasoningEffort',
   'authToken',
   'publicModelIdMode',
   'modelExposureMode',
@@ -205,10 +206,19 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
   consoleLog: {
     section: 'features',
     label: 'Console log file',
-    help: "Also write pi-switchboard tui's log to pi-switchboard.log in pi's agent dir (PI_SWITCHBOARD_CONSOLE_LOG_FILE moves it): JSON Lines, owner-only, two files of 20 MiB at most. Redacted like every log.",
+    help: "Also write pi-switchboard tui's log to pi-switchboard.log in the proxy's directory (PI_SWITCHBOARD_CONSOLE_LOG_FILE moves it): JSON Lines, owner-only, two files of 20 MiB at most. Redacted like every log.",
     saved: (file) => onOff(file.consoleLog),
     running: (config) => onOff(config.consoleLogEnabled),
     env: 'PI_SWITCHBOARD_CONSOLE_LOG'
+  },
+  defaultReasoningEffort: {
+    section: 'features',
+    label: 'Default reasoning effort',
+    help: "The effort a reasoning model runs at when a request names none: none turns thinking off, medium is OpenAI's default. A model without reasoning is left alone.",
+    saved: (file) => file.defaultReasoningEffort,
+    running: (config) => config.defaultReasoningEffort,
+    flag: '--default-reasoning-effort',
+    env: 'PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'
   },
   authToken: {
     section: 'auth',
@@ -308,7 +318,8 @@ const FLAG_SETTINGS = [
   'stats',
   'maxBodySizeMb',
   'upstreamTimeoutSec',
-  'logLevel'
+  'logLevel',
+  'defaultReasoningEffort'
 ] as const satisfies readonly (keyof CliOverrides & SettingKey)[]
 
 /**

@@ -7,8 +7,10 @@
  * So the proxy puts the client's breakpoints back into pi's payload, in `onPayload`, where the API
  * has a slot for them: OpenAI's own chat completions and Responses at `api.openai.com`. There the
  * leading instruction string is replaced by the client's parts (text joined with the same blank
- * lines the proxy joins them with), and user parts get their breakpoint back by position. Every
- * change is checked against pi's text first, so a payload pi built differently is left alone.
+ * lines the proxy joins them with), user parts get their breakpoint back by position, and a tool
+ * result sent as parts (#416), which pi sends as one string, goes back as the client's parts,
+ * matched by its call ID. Every change is checked against pi's text first, so a payload pi built
+ * differently is left alone.
  *
  * Elsewhere breakpoints are dropped and logged at debug (constitution, principle I): Codex sends
  * the system prompt as a plain `instructions` string, and an OpenAI-compatible server may refuse a
@@ -65,12 +67,22 @@ interface PlannedPart {
   readonly breakpoint: PromptCacheBreakpoint | undefined
 }
 
+/** A tool result the client sent as text parts, at least one with a breakpoint (#416). */
+interface PlannedToolResult {
+  /** The `tool_call_id` it answers. */
+  readonly callId: string
+  /** Its parts. */
+  readonly parts: readonly PlannedPart[]
+}
+
 /** Where the client's breakpoints are, read from its messages. */
 interface BreakpointPlan {
   /** The leading system and developer text as parts, when any of them has a breakpoint. */
   readonly instructions: readonly PlannedPart[] | undefined
   /** Every user message in order: its parts, or `undefined` for string content. */
   readonly users: readonly (readonly PlannedPart[] | undefined)[]
+  /** Every tool message sent as parts with a breakpoint: the call it answers and its parts. */
+  readonly tools: readonly PlannedToolResult[]
   /** How many breakpoints the request carries. */
   readonly count: number
 }
@@ -114,6 +126,22 @@ function leadingInstructionParts(messages: readonly OpenAIMessage[]): PlannedPar
 }
 
 /**
+ * Collects the tool results sent as parts that carry a breakpoint.
+ *
+ * @param messages - the request's messages
+ * @returns each such result's call ID and parts, in order
+ */
+function plannedToolResults(messages: readonly OpenAIMessage[]): PlannedToolResult[] {
+  return messages.flatMap((message) =>
+    message.role === 'tool' &&
+    typeof message.content !== 'string' &&
+    message.content.some((part) => part.prompt_cache_breakpoint !== undefined)
+      ? [{ callId: message.tool_call_id, parts: message.content.map(plannedPart) }]
+      : []
+  )
+}
+
+/**
  * Reads where the request's breakpoints are.
  *
  * @param messages - the request's messages
@@ -126,13 +154,18 @@ function breakpointPlan(messages: readonly OpenAIMessage[]): BreakpointPlan | un
     .map((message) =>
       typeof message.content === 'string' ? undefined : message.content.map(plannedPart)
     )
-  const all = [...instructionParts, ...users.flatMap((parts) => parts ?? [])]
+  const tools = plannedToolResults(messages)
+  const all = [
+    ...instructionParts,
+    ...users.flatMap((parts) => parts ?? []),
+    ...tools.flatMap((tool) => tool.parts)
+  ]
   const count = all.filter((part) => part.breakpoint !== undefined).length
   if (count === 0) return undefined
   const instructions = instructionParts.some((part) => part.breakpoint !== undefined)
     ? instructionParts
     : undefined
-  return { instructions, users, count }
+  return { instructions, users, tools, count }
 }
 
 /**
@@ -258,6 +291,57 @@ function placeUserBreakpoints(
 }
 
 /**
+ * Finds where a payload item holds a tool result's text: a chat `tool` message's `content`, or a
+ * Responses `function_call_output`'s `output`.
+ *
+ * @param item - a payload message or input item
+ * @returns the item, the key holding the text and the call ID, or `undefined` for anything else
+ */
+function toolResultSlot(
+  item: unknown
+): { item: Record<string, unknown>; key: 'content' | 'output'; callId: unknown } | undefined {
+  if (!isRecord(item)) return undefined
+  if (item['role'] === 'tool') return { item, key: 'content', callId: item['tool_call_id'] }
+  if (item['type'] === 'function_call_output') {
+    return { item, key: 'output', callId: item['call_id'] }
+  }
+  return undefined
+}
+
+/**
+ * Puts tool results' parts back, each with its breakpoint, where pi sent their joined text as one
+ * string. Matched by call ID; pi's Responses builder sends only the part of an ID before a `|`.
+ *
+ * @param messages - the payload's messages or input items
+ * @param tools - the client's tool results sent as parts
+ * @param textType - the API's text part type
+ * @returns how many breakpoints were placed
+ */
+function placeToolBreakpoints(
+  messages: unknown[],
+  tools: readonly PlannedToolResult[],
+  textType: string
+): number {
+  let placed = 0
+  for (const message of messages) {
+    const slot = toolResultSlot(message)
+    if (slot === undefined) continue
+    const planned = tools.find(
+      (tool) => tool.callId === slot.callId || tool.callId.split('|')[0] === slot.callId
+    )
+    if (planned === undefined) continue
+    if (slot.item[slot.key] !== planned.parts.map((part) => part.text).join('')) continue
+    slot.item[slot.key] = planned.parts.map((part) => ({
+      type: textType,
+      text: part.text,
+      ...(part.breakpoint === undefined ? {} : { prompt_cache_breakpoint: part.breakpoint })
+    }))
+    placed += planned.parts.filter((part) => part.breakpoint !== undefined).length
+  }
+  return placed
+}
+
+/**
  * Builds the payload patch that carries the request's breakpoints to the model's API, or logs
  * that they are dropped there.
  *
@@ -295,7 +379,8 @@ export function breakpointPatch(
       (plan.instructions === undefined
         ? 0
         : placeInstructions(payloadMessages, plan.instructions, textType)) +
-      placeUserBreakpoints(payloadMessages, plan.users)
+      placeUserBreakpoints(payloadMessages, plan.users) +
+      placeToolBreakpoints(payloadMessages, plan.tools, textType)
     const properties = { placed, count: plan.count, modelId: model.id }
     // None placed on an API that takes them means pi built a payload this code does not recognize
     // (a pi change): the client's caching hints are lost, so it is a warning, not a debug line.

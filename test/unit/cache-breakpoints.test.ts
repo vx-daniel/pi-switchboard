@@ -169,6 +169,46 @@ describe('OpenAI at api.openai.com gets the breakpoints', () => {
     ])
   })
 
+  // Catches a breakpoint on a tool result sent as parts (#416; docker-agent marks the last part of a
+  // cached turn for gpt-* models) lost on the way, or the parts' text changed from what pi sent:
+  // pi sends the result as one string, matched back to its call by ID.
+  test.each<[PayloadApi, 'messages' | 'input', 'content' | 'output', string]>([
+    ['openai-completions', 'messages', 'content', 'text'],
+    ['openai-responses', 'input', 'output', 'input_text']
+  ])('%s: a tool result keeps its parts and breakpoint', async (api, field, key, textType) => {
+    const payload = await sentPayload(api, OPENAI_BASE_URL, [
+      { role: 'user', content: 'Read it.' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }
+        ]
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content: [
+          { type: 'text', text: 'first\n' },
+          { type: 'text', text: 'second', prompt_cache_breakpoint: BREAKPOINT }
+        ]
+      }
+    ])
+    const items = payload[field]
+    const result: unknown = Array.isArray(items)
+      ? items.find(
+          (payloadItem) =>
+            isRecord(payloadItem) &&
+            (payloadItem['role'] === 'tool' || payloadItem['type'] === 'function_call_output')
+        )
+      : undefined
+
+    expect(isRecord(result) ? result[key] : undefined).toEqual([
+      { type: textType, text: 'first\n' },
+      { type: textType, text: 'second', prompt_cache_breakpoint: BREAKPOINT }
+    ])
+  })
+
   // Catches a breakpoint on an image part lost (its URL is rewritten on the way, so it cannot be
   // matched by value), on both APIs' part types.
   test.each<[PayloadApi, 'messages' | 'input', string, string]>([

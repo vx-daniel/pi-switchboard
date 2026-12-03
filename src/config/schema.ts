@@ -9,23 +9,34 @@
  * @packageDocumentation
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { chmodSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
+import {
+  DynamoDbStoreConfigSchema,
+  readCredentialStore
+} from '@proxy/config/credential-store-schema'
 import type { FieldReader } from '@proxy/config/field-reader'
 import { BudgetSchema, BudgetsSchema, ProjectLabelSchema } from '@proxy/config/projects'
 import { validEntries, validList } from '@proxy/config/repair'
+import { readZedSync, ZED_DEFAULTS, ZedSyncConfigSchema } from '@proxy/config/zed-schema'
 import { proxyLogger } from '@proxy/logging'
 import { REASONING_EFFORTS, type ReasoningEffort } from '@proxy/openai/schemas'
 import { errorCode, isRecord, parseJsonOrUndefined } from '@proxy/utils/guards'
 import { MS_PER_SECOND } from '@proxy/utils/time'
 import * as z from 'zod'
 
+// Part of the package's `./config` entry, as it was before the section moved to its own module.
+export type { ZedSyncConfig } from '@proxy/config/zed-schema'
+
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
+
+/** The config file holds the proxy token: the operator's alone (the rename keeps this mode). */
+const OWNER_ONLY_FILE = 0o600
 
 // ---------------------------------------------------------------------------
 // Schema: the values each field accepts, and the source of the config types
@@ -42,6 +53,9 @@ const MAX_BODY_SIZE_MB = 500
 const MIN_UPSTREAM_TIMEOUT_SEC = 5
 /** Upper bound of `upstreamTimeoutSec`. */
 const MAX_UPSTREAM_TIMEOUT_SEC = 600
+
+/** The reasoning efforts `defaultReasoningEffort` takes (#397): OpenAI's `reasoning_effort`. */
+export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS)
 
 /**
  * How public model IDs are generated from canonical provider/model-id pairs.
@@ -149,17 +163,6 @@ export function parseIntText(text: string, schema: z.ZodInt): number | undefined
   const parsed = schema.safeParse(Number(trimmed))
   return parsed.success ? parsed.data : undefined
 }
-
-/** The `zed` section of the config: syncing the proxy's models into Zed's settings. */
-const ZedSyncConfigSchema = z.object({
-  /** Provider label in Zed's `openai_compatible` section. Trimmed; never empty. */
-  providerName: z.string().trim().min(1),
-  /** Sync models to Zed's settings.json when the config changes. */
-  autoSync: z.boolean()
-})
-
-/** The `zed` section of the config, as validated. */
-export type ZedSyncConfig = z.infer<typeof ZedSyncConfigSchema>
 
 /**
  * The upstream failures an alias's fallback chain can name (#67). A failure before the response
@@ -387,10 +390,10 @@ export const ProxyConfigSchema = z.object({
   docsUi: z.boolean(),
   /** Answer the experimental Responses API, `POST /v1/responses` (#140); off by default. */
   responsesApi: z.boolean(),
-  /** Keep per-minute traffic stats in a SQLite file in pi's agent dir, for the console (#216). */
+  /** Keep per-minute traffic stats in a SQLite file in the proxy's directory, for the console (#216). */
   stats: z.boolean(),
   /**
-   * Also write the console's log to a file (#389): `pi-switchboard.log` in pi's agent dir, or
+   * Also write the console's log to a file (#389): `pi-switchboard.log` in the proxy's directory, or
    * `PI_SWITCHBOARD_CONSOLE_LOG_FILE`. `pi-switchboard tui` only; the headless proxy logs to
    * stderr.
    */
@@ -399,6 +402,11 @@ export const ProxyConfigSchema = z.object({
   maxBodySizeMb: boundedInt(1, MAX_BODY_SIZE_MB),
   /** Seconds the upstream provider may send nothing before a call is aborted. */
   upstreamTimeoutSec: boundedInt(MIN_UPSTREAM_TIMEOUT_SEC, MAX_UPSTREAM_TIMEOUT_SEC),
+  /**
+   * The effort a reasoning model runs at when a request names none (#397). `none` turns thinking
+   * off; a model without reasoning is left alone.
+   */
+  defaultReasoningEffort: ReasoningEffortSchema,
   lifetime: LifetimeSchema,
   publicModelIdMode: PublicModelIdModeSchema,
   modelExposureMode: ModelExposureModeSchema,
@@ -425,7 +433,9 @@ export const ProxyConfigSchema = z.object({
   logLevel: LogLevelSchema,
   routing: RoutingConfigSchema,
   zed: ZedSyncConfigSchema,
-  adminUi: AdminUiConfigSchema
+  adminUi: AdminUiConfigSchema,
+  /** The opt-in shared credential store (#401); absent means off, `auth.json` only. */
+  credentialStore: DynamoDbStoreConfigSchema.optional()
 })
 
 /** The proxy's config file contents, every field present and valid. */
@@ -439,6 +449,16 @@ export type ProxyConfig = Readonly<z.infer<typeof ProxyConfigSchema>>
  */
 export function isPublicModelIdMode(value: string): value is PublicModelIdMode {
   return PublicModelIdModeSchema.safeParse(value).success
+}
+
+/**
+ * Checks whether a string names a reasoning effort.
+ *
+ * @param value - An effort name.
+ * @returns Whether `value` is a {@link ReasoningEffort}.
+ */
+export function isReasoningEffort(value: string): value is ReasoningEffort {
+  return ReasoningEffortSchema.safeParse(value).success
 }
 
 /**
@@ -468,6 +488,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   consoleLog: true,
   maxBodySizeMb: 50,
   upstreamTimeoutSec: 120,
+  defaultReasoningEffort: 'medium',
   lifetime: 'detached',
   publicModelIdMode: 'collision-prefixed',
   modelExposureMode: 'scoped',
@@ -478,10 +499,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   budgets: {},
   logLevel: 'info',
   routing: { reserve: {}, logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] } },
-  zed: {
-    providerName: 'Pi Proxy',
-    autoSync: false
-  },
+  zed: ZED_DEFAULTS,
   adminUi: ADMIN_UI_DEFAULTS
 }
 
@@ -621,22 +639,6 @@ function reportCorrections(corrected: readonly string[]): void {
 }
 
 /**
- * Reads the `zed` section, repairing invalid fields.
- *
- * @param raw - The section's raw value.
- * @param corrected - Collects the paths of repaired fields; appended to.
- * @returns The valid section.
- */
-function normalizeZedSyncConfig(raw: unknown, corrected: string[]): ZedSyncConfig {
-  const field = fieldReader<keyof ZedSyncConfig>(raw, corrected, 'zed')
-  const fields = ZedSyncConfigSchema.shape
-  return {
-    providerName: field('providerName', fields.providerName, () => DEFAULT_CONFIG.zed.providerName),
-    autoSync: field('autoSync', fields.autoSync, () => DEFAULT_CONFIG.zed.autoSync)
-  }
-}
-
-/**
  * Reads the `routing.logins` section, repairing invalid fields.
  *
  * @param raw - The section's raw value.
@@ -709,6 +711,11 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
       fields.upstreamTimeoutSec,
       clampInt(fields.upstreamTimeoutSec, DEFAULT_CONFIG.upstreamTimeoutSec)
     ),
+    defaultReasoningEffort: field(
+      'defaultReasoningEffort',
+      fields.defaultReasoningEffort,
+      () => DEFAULT_CONFIG.defaultReasoningEffort
+    ),
     lifetime: field('lifetime', fields.lifetime, () => DEFAULT_CONFIG.lifetime),
     publicModelIdMode: field(
       'publicModelIdMode',
@@ -727,8 +734,12 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
     budgets: field('budgets', fields.budgets, validBudgets),
     logLevel: field('logLevel', fields.logLevel, () => DEFAULT_CONFIG.logLevel),
     routing: normalizeRoutingConfig(isRecord(raw) ? raw['routing'] : undefined, corrected),
-    zed: normalizeZedSyncConfig(isRecord(raw) ? raw['zed'] : undefined, corrected),
-    adminUi: readAdminUi(isRecord(raw) ? raw['adminUi'] : undefined, corrected, fieldReader)
+    zed: readZedSync(isRecord(raw) ? raw['zed'] : undefined, corrected, fieldReader),
+    adminUi: readAdminUi(isRecord(raw) ? raw['adminUi'] : undefined, corrected, fieldReader),
+    credentialStore: readCredentialStore(
+      isRecord(raw) ? raw['credentialStore'] : undefined,
+      corrected
+    )
   }
   reportCorrections(corrected)
   return config
@@ -742,15 +753,15 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
  * Returns the path of the JSON config file.
  *
  * @remarks
- * The directory is pi's own agent dir ({@link piAgentDir}): `$PI_CODING_AGENT_DIR` when set and
- * non-empty (a leading `~` expanded), otherwise `.pi/agent` in the user's home directory. Reading
- * `HOME` directly made a relative `./~/.pi/agent` when it was unset (#111). It is resolved without
- * importing pi, as the pi extension loads this module in pi's own process (#165).
+ * The directory is the proxy's own ({@link switchboardAgentDir}, #408): `$PI_SWITCHBOARD_AGENT_DIR`
+ * when set and non-empty (a leading `~` expanded), otherwise `.pi-switchboard` in the user's home
+ * directory. Reading `HOME` directly made a relative path when it was unset (#111). It is resolved
+ * without importing pi, as the pi extension loads this module in pi's own process (#165).
  *
- * @returns `proxy-config.json` in pi's agent dir
+ * @returns `proxy-config.json` in the proxy's directory
  */
 export function getConfigPath(): string {
-  return resolve(piAgentDir(), 'proxy-config.json')
+  return resolve(switchboardAgentDir(), 'proxy-config.json')
 }
 
 // ---------------------------------------------------------------------------
@@ -952,8 +963,10 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
     : normalized
   const tempPath = `${configPath}.tmp`
   try {
-    mkdirSync(dirname(configPath), { recursive: true })
-    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, 'utf-8')
+    ensureSwitchboardAgentDir()
+    writeFileSync(tempPath, `${JSON.stringify(written, null, '\t')}\n`, { mode: OWNER_ONLY_FILE })
+    // `mode` applies only to a new file: a temp file a crash left behind keeps its own.
+    chmodSync(tempPath, OWNER_ONLY_FILE)
     renameSync(tempPath, configPath)
     configLogger.debug('Saved config file {path}', { path: configPath })
     return true
@@ -976,7 +989,8 @@ export function saveConfigToFile(config: ProxyConfig, options: SaveConfigOptions
  *
  * @remarks
  * Covers host, port, auth token (only when non-empty), the host/origin guard, remote images, the
- * docs UI, the Responses API, stats, body size, upstream timeout and log level. Not `lifetime` or
+ * docs UI, the Responses API, stats, body size, upstream timeout, the default reasoning effort and
+ * log level. Not `lifetime` or
  * `zed` (extension-only).
  *
  * @param config - The config to translate.
@@ -996,6 +1010,7 @@ export function configToEnv(config: ProxyConfig): Record<string, string> {
   env['PI_SWITCHBOARD_STATS'] = String(config.stats)
   env['PI_SWITCHBOARD_MAX_BODY_SIZE'] = String(config.maxBodySizeMb * BYTES_PER_MB)
   env['PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS'] = String(config.upstreamTimeoutSec * MS_PER_SECOND)
+  env['PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'] = config.defaultReasoningEffort
   env['PI_SWITCHBOARD_LOG_LEVEL'] = config.logLevel
   // Model exposure settings are not passed: the proxy reads them from the shared JSON config file,
   // at startup and again on every request (`fileConfigReader` in src/server/routes.ts).

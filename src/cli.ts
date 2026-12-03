@@ -15,6 +15,7 @@ import { configFileAuthTokenInvalid, getConfigPath, loadConfigFromFile } from '@
 import { settingOverrides } from '@proxy/config/settings'
 import { LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
 import { initRegistry } from '@proxy/pi/registry'
+import { createShutdown, PROCESS_EXIT, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   invalidFlag,
@@ -37,6 +38,22 @@ const JSON_INDENT = 2
 const MASKED_TOKEN = '***'
 /** What `--config` shows for an `authToken` in the file that is not a string (#82). */
 const INVALID_TOKEN_SHOWN = '<invalid: not a string>'
+
+/**
+ * Initializes pi's model runtime; `initRegistry` logs a models.json load failure itself. A shared
+ * credential store that is on but can't be used (#401) stops the proxy: logged here.
+ *
+ * @returns whether the proxy may go on starting
+ */
+async function startRegistry(): Promise<boolean> {
+  try {
+    await initRegistry()
+    return true
+  } catch (error) {
+    lifecycleLogger.fatal('Refusing to start: {reason}', { reason: errorMessage(error) })
+    return false
+  }
+}
 
 /**
  * Returns the auth token as `--config` shows it.
@@ -101,8 +118,10 @@ const main = defineCommand({
     }
     logEffectiveConfig(config)
 
-    // Initialize pi integration; initRegistry logs a models.json load failure itself.
-    await initRegistry()
+    if (!(await startRegistry())) {
+      process.exitCode = 1
+      return
+    }
     const server = await listen(config).catch((error: unknown): undefined => {
       lifecycleLogger.fatal('Cannot listen on {host}:{port}: {error}', {
         host: config.host,
@@ -135,32 +154,14 @@ const main = defineCommand({
     }
 
     // --- Graceful shutdown ---
-    let shutdownInitiated = false
-
-    /**
-     * Closes the server on the first shutdown signal, and forces exit after a 10 s timeout.
-     *
-     * @param signal - The signal's name, for the log line.
-     */
-    function handleShutdown(signal: string): void {
-      if (shutdownInitiated) return
-      shutdownInitiated = true
-
-      lifecycleLogger.info('Received {signal}, shutting down', { signal })
-
-      const SHUTDOWN_TIMEOUT_MS = 10_000
-
-      listening.close()
-      admin?.close()
-
-      setTimeout(() => {
-        lifecycleLogger.warn('Shutdown timed out after {timeoutMs} ms; forcing exit', {
-          timeoutMs: SHUTDOWN_TIMEOUT_MS
-        })
-        process.exit(1)
-      }, SHUTDOWN_TIMEOUT_MS).unref()
-    }
-
+    const handleShutdown = createShutdown({
+      ...PROCESS_EXIT,
+      close: () => {
+        listening.close()
+        admin?.close()
+      },
+      timeoutMs: SHUTDOWN_TIMEOUT_MS
+    })
     process.on('SIGTERM', () => handleShutdown('SIGTERM'))
     process.on('SIGINT', () => handleShutdown('SIGINT'))
   }

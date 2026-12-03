@@ -38,6 +38,46 @@ describe('the chat route accepts', () => {
     expect(answer).toMatchObject({ status: HTTP_NOT_FOUND, param: 'model' })
   })
 
+  // Catches every docker-agent turn after a tool read an image failing with a 400 at
+  // messages[N].content (#416): docker-agent sends a tool result as text parts, which OpenAI's chat
+  // completions API accepts, and the image in a user message after it.
+  test('tool message content as text parts, keeping prompt_cache_breakpoint', () => {
+    const request = parseChatBody({
+      model: 'openai/gpt-4o',
+      messages: [
+        { role: 'user', content: 'Look at the screenshot.' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } }
+          ]
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'c1',
+          content: [
+            { type: 'text', text: 'Read failed.png', prompt_cache_breakpoint: { mode: 'explicit' } }
+          ]
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Attached content from tool result (tool_call_id=c1):' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }
+          ]
+        }
+      ]
+    })
+    expect(request.messages[2]).toEqual({
+      role: 'tool',
+      tool_call_id: 'c1',
+      content: [
+        { type: 'text', text: 'Read failed.png', prompt_cache_breakpoint: { mode: 'explicit' } }
+      ]
+    })
+  })
+
   // Catches the minimal request losing its model or messages on the way to the handler.
   test('a minimal request', () => {
     const request = parseChatBody({

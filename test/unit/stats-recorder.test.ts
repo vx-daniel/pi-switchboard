@@ -286,7 +286,7 @@ describe('the stats recorder', () => {
     directories.push(directory)
     const notADirectory = join(directory, 'file')
     writeFileSync(notADirectory, '')
-    vi.stubEnv('PI_CODING_AGENT_DIR', join(notADirectory, 'agent'))
+    vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', join(notADirectory, 'agent'))
 
     expect(recordStatsToFile()).toBeUndefined()
     expect(consoleEvents().at(-1)).toMatchObject({

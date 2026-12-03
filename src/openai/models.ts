@@ -345,10 +345,31 @@ const piModelCapabilitiesSchema = z
 
 /** The `/v1/switchboard/models` list response. Documents the response; never parsed. */
 export const piModelListSchema = z
-  .object({ object: z.literal('list'), data: z.array(piModelCapabilitiesSchema) })
+  .object({
+    object: z.literal('list'),
+    data: z.array(piModelCapabilitiesSchema),
+    instance: z
+      .string()
+      .trim()
+      .meta({
+        description:
+          "This proxy's instance ID (Viaanix/number-5#612): a UUID kept in its directory, so a " +
+          'restart keeps it and a proxy on another directory has its own. It names the directory: ' +
+          'proxies sharing one (the console beside a running proxy, two containers on one volume) ' +
+          'report the same, and serve the same logins; `process` tells them apart.'
+      }),
+    process: z
+      .string()
+      .trim()
+      .meta({
+        description:
+          "This proxy process's ID: a UUID made at its start and never kept. One proxy reached by " +
+          'two addresses reports the same; two proxies on one directory differ by it.'
+      })
+  })
   .meta({
     id: 'ListModelCapabilitiesResponse',
-    description: 'Each exposed model, with its capabilities.'
+    description: 'Each exposed model, with its capabilities, and the proxy it comes from.'
   })
 
 /** The `/v1/switchboard/models` list response. */
@@ -457,12 +478,12 @@ function routingField(preview: RoutePreview): PiModelList['data'][number]['routi
  *
  * @param models - the exposed models, in list order
  * @param previewOf - previews a model's route, as routing would take it now
- * @returns the list response
+ * @returns the list, without `instance` and `process`, which the route adds
  */
 export function buildPiModelList(
   models: readonly ExposedModel[],
   previewOf: (exposed: ExposedModel) => RoutePreview
-): PiModelList {
+): Omit<PiModelList, 'instance' | 'process'> {
   return {
     object: 'list',
     data: models.map((exposed) => {

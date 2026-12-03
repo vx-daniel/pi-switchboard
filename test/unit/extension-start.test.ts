@@ -6,7 +6,7 @@
  * The proxy is a real child: the extension runs `dist/index.mjs` under its package root, which
  * these tests point at a temp dir holding a stand-in script (`ProxyState.packageRoot`), so the
  * spawn, the environment and the readiness probe are the extension's own. The PID file and the
- * config live in the same temp dir (`PI_CODING_AGENT_DIR`); every child is killed after each test.
+ * config live in the same temp dir (`PI_SWITCHBOARD_AGENT_DIR`); every child is killed after each test.
  * The clock is real: the proxy is another process and the probe is real HTTP, which fake timers
  * cannot drive, so the tests of a proxy that never answers sit out the extension's 3 s wait.
  * The checks before a spawn (refusals, a stale PID file) are in `extension-process.test.ts`.
@@ -41,6 +41,10 @@ import { fakeCommandContext } from '../fixtures/extension-context'
 import { freePort } from '../fixtures/local-server'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 
 /** The status-bar key the extension owns. */
@@ -184,7 +188,7 @@ async function installEntry(
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-proxy-start-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
 })
 
 afterEach(async () => {

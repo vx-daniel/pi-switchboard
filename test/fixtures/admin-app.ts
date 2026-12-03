@@ -112,7 +112,7 @@ export async function adminRequest(app: Hono, call: AdminCall): Promise<Response
 /**
  * Reads `proxy-config.json` as saved.
  *
- * @param agentDir - pi's agent directory
+ * @param agentDir - the proxy's directory
  * @returns its contents
  */
 export function savedConfig(agentDir: string): Record<string, unknown> {

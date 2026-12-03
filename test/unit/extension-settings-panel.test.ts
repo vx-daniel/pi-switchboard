@@ -2,7 +2,7 @@
  * The `/proxy settings` panel's changes (`extensions/proxy/settings-panel.ts`): what each choice
  * writes to `proxy-config.json`, and the descriptions the panel shows for the new config.
  *
- * The config file lives in a fixture agent directory (`PI_CODING_AGENT_DIR`), never the real one.
+ * The config file lives in a fixture agent directory (`PI_SWITCHBOARD_AGENT_DIR`), never the real one.
  * The extension imports the package through its published subpaths; these tests point them at the
  * sources, as `extension-reports.test.ts` does.
  */
@@ -29,6 +29,10 @@ import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir
 import { fakeCommandContext } from '../fixtures/extension-context'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/exposure', () => import('@proxy/openai/model-exposure'))
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 

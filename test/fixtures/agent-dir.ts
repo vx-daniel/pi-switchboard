@@ -27,9 +27,9 @@ export interface FixtureAgentDirFiles {
 
 /** A loaded fixture agent directory: where it is, and how to delete it. */
 export interface FixtureAgentDir {
-  /** Absolute path of the temp directory, also set as `PI_CODING_AGENT_DIR`. */
+  /** Absolute path of the temp directory, also set as `PI_SWITCHBOARD_AGENT_DIR`. */
   readonly path: string
-  /** Delete the directory. The `PI_CODING_AGENT_DIR` stub is undone by `vi.unstubAllEnvs()`. */
+  /** Delete the directory. The `PI_SWITCHBOARD_AGENT_DIR` stub is undone by `vi.unstubAllEnvs()`. */
   remove(): void
 }
 
@@ -59,8 +59,8 @@ export function offlineProvider(
 }
 
 /**
- * Writes the files into a new temp directory, points pi at it (`PI_CODING_AGENT_DIR`) and loads
- * pi's model runtime from it.
+ * Writes the files into a new temp directory, points the proxy at it (`PI_SWITCHBOARD_AGENT_DIR`,
+ * #408) and loads pi's model runtime from it.
  *
  * @remarks
  * The environment variable is stubbed with `vi.stubEnv`, so `vi.unstubAllEnvs()` undoes it. A
@@ -84,7 +84,7 @@ export async function loadFixtureAgentDir(
   if (authJson !== undefined) {
     writeFileSync(join(path, 'auth.json'), authJson, { mode: OWNER_ONLY })
   }
-  vi.stubEnv('PI_CODING_AGENT_DIR', path)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', path)
   await initRegistry()
   return {
     path,

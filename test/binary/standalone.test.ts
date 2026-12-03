@@ -130,7 +130,7 @@ async function startBinary(env: Record<string, string>, cwd = tmpdir()): Promise
 function baseEnv(home: string): Record<string, string> {
   return {
     HOME: home,
-    PI_CODING_AGENT_DIR: agentDir.path,
+    PI_SWITCHBOARD_AGENT_DIR: agentDir.path,
     PI_SWITCHBOARD_LOG_FORMAT: 'json',
     ...platformEnv(home)
   }

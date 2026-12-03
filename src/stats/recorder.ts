@@ -14,7 +14,7 @@
 
 import { join } from 'node:path'
 
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import { MAX_PROJECT_LENGTH } from '@proxy/config/projects'
 import { proxyLogger } from '@proxy/logging'
 import { type FinishedRequest, onActiveRequestsChange } from '@proxy/server/active-requests'
@@ -36,7 +36,7 @@ import { MS_PER_MINUTE } from '@proxy/utils/time'
 /** Logger for the stats. */
 const statsLogger = proxyLogger('stats')
 
-/** The stats file's name, in pi's agent dir. */
+/** The stats file's name, in the proxy's directory. */
 const STATS_FILE = 'pi-switchboard-stats.sqlite'
 /** Minutes in a day, for the retention. */
 const MINUTES_PER_DAY = 1440
@@ -389,16 +389,16 @@ export function startStatsRecorder(store: StatsStore, options: RecorderOptions =
 }
 
 /**
- * Names the stats file: `pi-switchboard-stats.sqlite` in pi's agent dir.
+ * Names the stats file: `pi-switchboard-stats.sqlite` in the proxy's directory (#408).
  *
  * @returns its path
  */
 export function statsFilePath(): string {
-  return join(piAgentDir(), STATS_FILE)
+  return join(switchboardAgentDir(), STATS_FILE)
 }
 
 /**
- * Starts recording to the stats file in pi's agent dir, for a server that has started listening.
+ * Starts recording to the stats file in the proxy's directory, for a server that has started listening.
  *
  * @remarks
  * A file that can't be opened (a read-only directory, a file from a newer proxy) is a warning and

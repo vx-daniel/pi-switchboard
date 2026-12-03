@@ -1,6 +1,6 @@
 # Architecture
 
-One process serves the API. A request passes through the HTTP layer to routing, which picks the model and the login, and pi's SDK calls the provider with pi's own credentials. pi's agent directory holds what the process reads and keeps: pi's logins and models, the proxy's `proxy-config.json`, and the stats file. The console, when the proxy runs as `pi-switchboard tui`, is the same process: it reads the live state and writes the config.
+One process serves the API. A request passes through the HTTP layer to routing, which picks the model and the login, and pi's SDK calls the provider with the proxy's credentials. The proxy's own directory (`~/.pi-switchboard`, never pi's `~/.pi/agent`, #408) holds what the process reads and keeps: its logins and models, in pi's formats, its `proxy-config.json`, and the stats file. The console, when the proxy runs as `pi-switchboard tui`, is the same process: it reads the live state and writes the config.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/architecture-dark.svg">

@@ -4,7 +4,7 @@
  * Checks that normalizeConfig repairs rather than refuses: missing fields take their defaults,
  * values of the wrong type fall back, numbers are rounded and clamped, list and map entries are
  * filtered, and each set of repaired fields is warned about once, by path. And that the config
- * file lives in pi's agent dir, whatever HOME holds.
+ * file lives in the proxy's own directory, whatever HOME or pi's directory say.
  */
 
 import { homedir } from 'node:os'
@@ -327,6 +327,7 @@ describe('normalizeConfig', () => {
     const full = {
       host: '0.0.0.0',
       port: 9090,
+      defaultReasoningEffort: 'high',
       lifetime: 'session',
       authToken: 'tok',
       hostOriginGuard: true,
@@ -578,15 +579,17 @@ describe('getConfigPath', () => {
     vi.unstubAllEnvs()
   })
 
-  // Catches the path built from HOME's text, which made a relative `./~/.pi/agent` with HOME unset
-  // and the working directory with an empty PI_CODING_AGENT_DIR (#111): pi's own agent dir is
-  // used, which falls back to the user's home directory and expands a leading `~`.
+  // Catches the path built from HOME's text, which made a relative path with HOME unset and the
+  // working directory with an empty variable (#111), and the proxy following pi's directory again
+  // (#408): the proxy's own directory is used, falling back to `~/.pi-switchboard`, with a leading
+  // `~` expanded, whatever PI_CODING_AGENT_DIR says.
   test.each([
-    { case: 'HOME unset', agentDir: undefined, under: ['.pi', 'agent'] },
-    { case: 'PI_CODING_AGENT_DIR empty', agentDir: '', under: ['.pi', 'agent'] },
-    { case: 'PI_CODING_AGENT_DIR with ~', agentDir: '~/custom-agent', under: ['custom-agent'] }
-  ])('$case: in the home directory', ({ agentDir, under }) => {
-    vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+    { case: 'HOME unset', switchboardDir: undefined, under: ['.pi-switchboard'] },
+    { case: 'PI_SWITCHBOARD_AGENT_DIR empty', switchboardDir: '', under: ['.pi-switchboard'] },
+    { case: 'PI_SWITCHBOARD_AGENT_DIR with ~', switchboardDir: '~/custom', under: ['custom'] }
+  ])('$case: in the home directory, not pi’s', ({ switchboardDir, under }) => {
+    vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', switchboardDir)
+    vi.stubEnv('PI_CODING_AGENT_DIR', '/srv/pi/agent')
     vi.stubEnv('HOME', undefined)
 
     expect(getConfigPath()).toBe(join(homedir(), ...under, 'proxy-config.json'))

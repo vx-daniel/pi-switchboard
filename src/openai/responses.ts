@@ -51,7 +51,9 @@ const attemptSchema = z.object({
     .meta({
       description:
         "The effort the alias's target runs it at (#230), replacing the request's. Absent when " +
-        'the target sets none.'
+        "the target sets none: an attempt names the route, so the request's `reasoning_effort` " +
+        'and the `defaultReasoningEffort` filled in for it (#397) are reported only in ' +
+        '`x_pi.reasoning_effort`.'
     }),
   reason: z.enum([...FailureClassSchema.options, 'quota']).meta({
     description:
@@ -102,7 +104,8 @@ export const reasoningEffortSchema = z
     applied: z.enum(REASONING_EFFORTS).meta({
       description:
         "The effort the proxy asked pi to run the model at: the alias target's when it sets one " +
-        '(#230), else `requested` when the model supports it, else the nearest level it does. ' +
+        "(#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, " +
+        '#397) when the model reasons; clamped to the nearest level the model supports. ' +
         "pi's adapter may still translate it for the provider."
     })
   })
@@ -110,7 +113,8 @@ export const reasoningEffortSchema = z
   .meta({
     description:
       'What the request asked for and what the model that answered runs at (#175); present ' +
-      "only when the request set `reasoning_effort` or the alias's target sets an effort (#230)."
+      "when the request set `reasoning_effort`, the alias's target sets an effort (#230), or the " +
+      "model that answered reasons and so runs at the proxy's `defaultReasoningEffort` (#397)."
   })
 
 /** Which model answered a request, and how the request got to it (#66, #67, #227). */

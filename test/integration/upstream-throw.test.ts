@@ -219,6 +219,7 @@ async function dispatchDirect(dispatch: DirectDispatch): Promise<{ status: numbe
       loginFallbackOn: new Set(),
       reserve: {},
       attempts: [],
+      defaultReasoningEffort: 'medium',
       context,
       request,
       format: chatFormat(requestId, request),

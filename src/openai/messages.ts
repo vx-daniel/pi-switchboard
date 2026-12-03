@@ -8,7 +8,7 @@
  *   messages are
  * - `user` text, or text and base64 image parts: pi UserMessage
  * - `assistant` text and tool calls: pi AssistantMessage history
- * - `tool`: pi ToolResultMessage
+ * - `tool`, a string or text parts: pi ToolResultMessage
  * - unsupported content parts are rejected with a param path, and so are remote image URLs: with
  *   `remoteImages` on, the chat route has already replaced them with data URIs
  *   (`@proxy/openai/remote-images`), so any left mean the setting is off
@@ -455,16 +455,23 @@ function convertAssistantMessage(
   }
 }
 
+/** The content of a `tool` message, as the request schema accepts it: a string or text parts. */
+type ToolContent = Extract<OpenAIMessage, { role: 'tool' }>['content']
+
 /**
- * Converts an OpenAI tool message into a pi ToolResultMessage (never marked as an error).
+ * Converts an OpenAI tool message into a pi ToolResultMessage (never marked as an error). Text parts
+ * are joined with nothing between them into one text part (#416): pi's OpenAI, Responses, Codex and
+ * Google adapters join a result's parts with a newline the client never sent, so one part keeps the
+ * client's text exact on every API. The Responses route joins `function_call_output` parts the
+ * same way.
  *
- * @param content - the tool output text
+ * @param content - the tool output: a string, or text parts
  * @param toolCallId - the call it answers
  * @param toolName - the call's function name, or `''` when unknown
  * @returns the pi tool result
  */
 function convertToolMessage(
-  content: string,
+  content: ToolContent,
   toolCallId: string,
   toolName: string
 ): ToolResultMessage {
@@ -472,7 +479,12 @@ function convertToolMessage(
     role: 'toolResult',
     toolCallId,
     toolName,
-    content: [{ type: 'text', text: content }],
+    content: [
+      {
+        type: 'text',
+        text: typeof content === 'string' ? content : content.map((part) => part.text).join('')
+      }
+    ],
     isError: false,
     timestamp: Date.now()
   }

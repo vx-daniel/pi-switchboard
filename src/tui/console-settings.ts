@@ -22,12 +22,14 @@ import {
   isModelExposureMode,
   isLoopbackHost,
   isPublicModelIdMode,
+  isReasoningEffort,
   loadConfigFromFile,
   ModelExposureModeSchema,
   parseIntText,
   type ProxyConfig,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
+  ReasoningEffortSchema,
   saveConfigToFile
 } from '@proxy/config/schema'
 import {
@@ -465,6 +467,15 @@ const EDITS: Readonly<Record<Exclude<SettingKey, 'authToken'>, SettingEdit>> = {
     const level = await editor.screens.select(`Log level (now ${file.logLevel})`, getLogLevels())
     const found = getLogLevels().find((candidate) => candidate === level)
     return found === undefined ? undefined : { ...file, logLevel: found }
+  },
+  defaultReasoningEffort: async (editor, file) => {
+    const effort = await editor.screens.select(
+      `Default reasoning effort (now ${file.defaultReasoningEffort})`,
+      ReasoningEffortSchema.options
+    )
+    return effort === undefined || !isReasoningEffort(effort)
+      ? undefined
+      : { ...file, defaultReasoningEffort: effort }
   },
   hostOriginGuard: switchEdit('hostOriginGuard', 'hostOriginGuard'),
   remoteImages: switchEdit('remoteImages', 'remoteImages'),

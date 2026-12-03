@@ -21,7 +21,7 @@ let agentDir: string
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-switchboard-settings-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
   writeProxyConfig(agentDir, { port: 4141 })
 })
 

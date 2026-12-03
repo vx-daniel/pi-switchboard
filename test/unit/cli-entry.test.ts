@@ -37,6 +37,7 @@ const PROXY_ENV_VARIABLES = [
   'PI_SWITCHBOARD_STATS',
   'PI_SWITCHBOARD_MAX_BODY_SIZE',
   'PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS',
+  'PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT',
   'PI_SWITCHBOARD_LOG_LEVEL',
   'PI_SWITCHBOARD_LOG_FORMAT'
 ]
@@ -125,14 +126,19 @@ function addedListeners<Signal extends 'SIGTERM' | 'SIGINT'>(signal: Signal) {
   return process.listeners(signal).filter((listener) => !signalListenersBefore.has(listener))
 }
 
+/** Whether this test has delivered its shutdown signal: a second one would exit the process. */
+let shutdownDelivered = false
+
 /**
- * Runs the entry's shutdown handlers as a signal would, with its forced-exit timer faked so it can
- * never end the test process. The handlers stay registered; `afterEach` removes them.
+ * Runs the entry's `SIGTERM` handlers as the signal would, once per test, with the forced-exit
+ * timer faked so it can never end the test process. Only once: a second signal exits at once
+ * (#406), which `shutdown.test.ts` covers. The handlers stay registered; `afterEach` removes them.
  */
-function deliverShutdownSignals(): void {
+function deliverShutdownSignal(): void {
+  if (shutdownDelivered) return
+  shutdownDelivered = true
   vi.useFakeTimers({ toFake: ['setTimeout'] })
   for (const listener of addedListeners('SIGTERM')) listener('SIGTERM')
-  for (const listener of addedListeners('SIGINT')) listener('SIGINT')
   vi.clearAllTimers()
   vi.useRealTimers()
 }
@@ -162,10 +168,11 @@ beforeEach(async () => {
   captureWrites(process.stdout, stdout)
   captureWrites(process.stderr, stderr)
   signalListenersBefore = new Set([...process.listeners('SIGTERM'), ...process.listeners('SIGINT')])
+  shutdownDelivered = false
 })
 
 afterEach(() => {
-  deliverShutdownSignals()
+  deliverShutdownSignal()
   for (const listener of addedListeners('SIGTERM')) process.removeListener('SIGTERM', listener)
   for (const listener of addedListeners('SIGINT')) process.removeListener('SIGINT', listener)
   process.argv = originalArgv
@@ -495,7 +502,8 @@ describe('starting the server', () => {
       modelExposureMode: expect.any(String) as string,
       customModelCount: 0,
       providerPrefixCount: 0,
-      logLevel: 'debug'
+      logLevel: 'debug',
+      defaultReasoningEffort: 'medium'
     })
     expect(JSON.stringify(logRecords())).not.toContain(FIXTURE_TOKEN)
   })
@@ -521,20 +529,20 @@ describe('starting the server', () => {
         .slice(0, WARNING_COUNT)
     ).toEqual([
       `Ignoring "PI_SWITCHBOARD_PORT"="70000": not an integer from 1 to 65535; using ${String(port)}`,
-      'Ignoring PI_SWITCHBOARD_LOG_LEVEL="loud": not one of ["trace","debug","info","warning","error","fatal"]; using "info"',
+      'Ignoring "PI_SWITCHBOARD_LOG_LEVEL"="loud": not one of ["trace","debug","info","warning","error","fatal"]; using "info"',
       'Ignoring PI_SWITCHBOARD_LOG_FORMAT="xml": not one of ["pretty","json"]'
     ])
     expect(process.exitCode).toBeUndefined()
   })
 
-  // Catches SIGTERM leaving the port bound, or a second signal logging a second shutdown.
+  // Catches SIGTERM leaving the port bound, or one signal logging more than one shutdown.
   test('a shutdown signal closes the server once', async () => {
     const port = await freePort()
     const origin = `http://127.0.0.1:${String(port)}`
 
     await runCli(['--port', String(port), '--log-format', 'json'])
     await waitForListening(origin)
-    deliverShutdownSignals()
+    deliverShutdownSignal()
 
     await vi.waitFor(async () => {
       await expect(fetch(`${origin}/healthz`)).rejects.toThrow()

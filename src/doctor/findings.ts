@@ -299,7 +299,7 @@ function exposureFindings(models: ModelsInput): Finding[] {
     findings.push(
       finding('models-json', 'warning', undefined, {
         message: `${models.modelsJsonError}; pi uses its built-in models only.`,
-        recommendation: "Fix models.json in pi's agent dir."
+        recommendation: "Fix models.json in the proxy's directory."
       })
     )
   }
@@ -414,7 +414,7 @@ function credentialFindings(credentials: CredentialsInput): Finding[] {
     findings.push(
       finding('logins', 'warning', undefined, {
         message: `pi's credential store could not be listed (${credentials.loginsError ?? 'unknown'}), so no \`{provider}-N\` login is registered.`,
-        recommendation: "Check that pi's agent dir and its auth.json are readable."
+        recommendation: "Check that the proxy's directory and its auth.json are readable."
       })
     )
   }

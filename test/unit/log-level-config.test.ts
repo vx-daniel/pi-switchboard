@@ -20,7 +20,7 @@ let lines: string[] = []
 
 beforeEach(() => {
   agentDir = mkdtempSync(join(tmpdir(), 'pi-proxy-log-level-'))
-  vi.stubEnv('PI_CODING_AGENT_DIR', agentDir)
+  vi.stubEnv('PI_SWITCHBOARD_AGENT_DIR', agentDir)
   vi.stubEnv('PI_SWITCHBOARD_LOG_LEVEL', undefined)
   lines = []
   configureLogging({ level: 'warning', format: 'json', write: (line) => lines.push(line) })

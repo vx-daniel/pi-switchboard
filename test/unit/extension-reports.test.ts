@@ -24,6 +24,10 @@ import { type ProxyState, tokenPreview } from '../../extensions/proxy/state'
 import { type FixtureAgentDir, loadFixtureAgentDir, offlineProvider } from '../fixtures/agent-dir'
 
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
+vi.mock(
+  '@vx-daniel/pi-switchboard/credential-store',
+  () => import('@proxy/pi/credential-store/open')
+)
 vi.mock('@vx-daniel/pi-switchboard/exposure', () => import('@proxy/openai/model-exposure'))
 vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
 
@@ -32,7 +36,7 @@ vi.mock('@vx-daniel/pi-switchboard/logging', () => import('@proxy/logging'))
  * the proxy, web pages included, since the host/origin guard is off (#188).
  */
 const DEFAULT_SERVER_LINE =
-  'lifetime: detached | host: 127.0.0.1 | port: 4141 | auth: disabled (any program on this machine, and any web page open in a browser on it, can use your provider logins through it; set a token in /proxy config) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | stats: true | max body: 50 MB | timeout: 120s'
+  'lifetime: detached | host: 127.0.0.1 | port: 4141 | auth: disabled (any program on this machine, and any web page open in a browser on it, can use your provider logins through it; set a token in /proxy config) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | default reasoning effort: medium | stats: true | max body: 50 MB | timeout: 120s'
 
 /** The first five public IDs, and the count of the rest, for the two-provider fixture. */
 const ALL_EXPOSED_PREVIEW = 'alpha/a1, alpha/a2, alpha/a3, alpha/a4, alpha/a5 (+3 more)'
@@ -104,7 +108,7 @@ describe('with models on two providers', () => {
       ])
       const report = await buildConfigReport(state)
       expect(report).toEqual(
-        'lifetime: detached | host: 127.0.0.1 | port: 5151 | auth: enabled (token: notar...; /proxy token shows it) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | stats: true | max body: 50 MB | timeout: 120s\n' +
+        'lifetime: detached | host: 127.0.0.1 | port: 5151 | auth: enabled (token: notar...; /proxy token shows it) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | default reasoning effort: medium | stats: true | max body: 50 MB | timeout: 120s\n' +
           'id mode: collision-prefixed | exposure: scoped | enabled: 2 pi pattern(s) | exposed: a1 | unresolved: nothing-like-this (no-match)'
       )
     })
@@ -114,7 +118,7 @@ describe('with models on two providers', () => {
     test('an authToken that is not a string shows as invalid', async () => {
       const report = await buildConfigReport(stateWith(agentDir, { authToken: 12345 }))
       expect(report).toEqual(
-        'lifetime: detached | host: 127.0.0.1 | port: 4141 | auth: invalid (authToken in proxy-config.json is not a string: the proxy refuses to start) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | stats: true | max body: 50 MB | timeout: 120s\n' +
+        'lifetime: detached | host: 127.0.0.1 | port: 4141 | auth: invalid (authToken in proxy-config.json is not a string: the proxy refuses to start) | host/origin guard: off | remote images: false | docs ui: false | responses api: false | default reasoning effort: medium | stats: true | max body: 50 MB | timeout: 120s\n' +
           `id mode: collision-prefixed | exposure: scoped | exposed: ${ALL_EXPOSED_PREVIEW}`
       )
     })

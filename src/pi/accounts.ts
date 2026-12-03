@@ -159,14 +159,15 @@ export function isBuiltinProvider(providerId: string): boolean {
 }
 
 /**
- * What {@link registerStoredAccounts} did: the providers it registered, or that the store could not
- * be listed, which is not the same as having no `{provider}-N` credential.
+ * What {@link registerStoredAccounts} did: the providers it registered and how many credentials
+ * pi's store holds in all, or that the store could not be listed, which is not the same as having
+ * no `{provider}-N` credential.
  *
  * `reason` is the error's code or name (`EACCES`, `TimeoutError`), never its message, which can
  * quote a path; the full message is in the log.
  */
 export type StoredAccountsResult =
-  | { readonly listed: true; readonly accounts: readonly string[] }
+  | { readonly listed: true; readonly accounts: readonly string[]; readonly stored: number }
   | { readonly listed: false; readonly reason: string }
 
 /**
@@ -202,6 +203,7 @@ export async function registerStoredAccounts(
     listed: true,
     accounts: stored
       .map(({ providerId }) => providerId)
-      .filter((providerId) => registerAccountProvider(runtime, providerId))
+      .filter((providerId) => registerAccountProvider(runtime, providerId)),
+    stored: stored.length
   }
 }

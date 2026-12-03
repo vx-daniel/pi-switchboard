@@ -7,11 +7,12 @@
 
 import { join } from 'node:path'
 
-import { piAgentDir } from '@proxy/config/agent-dir'
+import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import type { ServerConfig } from '@proxy/config/env'
 import { settingOverrides } from '@proxy/config/settings'
 import { configureLogging, type LoggingOptions, proxyLogger } from '@proxy/logging'
 import { recordConsoleEvent } from '@proxy/server/console-events'
+import { exitAfterCredentialWrites } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   type CliArgs,
@@ -29,7 +30,7 @@ import { defineCommand } from 'citty'
 const LOG_LINES_KEPT = 5000
 /** The log lines printed with a failure, for its context. */
 const RECENT_LINES = 20
-/** The console's log file in pi's agent dir, unless `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names one. */
+/** The console's log file in the proxy's directory, unless `PI_SWITCHBOARD_CONSOLE_LOG_FILE` names one. */
 const LOG_FILE = 'pi-switchboard.log'
 
 /** Logger for the console. */
@@ -39,11 +40,11 @@ const consoleLogger = proxyLogger('tui')
  * Names the console's log file (#389).
  *
  * @returns `PI_SWITCHBOARD_CONSOLE_LOG_FILE` when set and not empty, else `pi-switchboard.log` in
- *   pi's agent dir
+ *   the proxy's directory
  */
 function consoleLogPath(): string {
   const named = process.env.PI_SWITCHBOARD_CONSOLE_LOG_FILE
-  return named === undefined || named === '' ? join(piAgentDir(), LOG_FILE) : named
+  return named === undefined || named === '' ? join(switchboardAgentDir(), LOG_FILE) : named
 }
 
 /**
@@ -117,7 +118,8 @@ export const tuiCommand = defineCommand({
     logAs(config)
     logEffectiveConfig(config)
     // The console has restored the terminal and closed the server by the time it settles or
-    // throws; open keep-alive connections and pi's timers would keep the process up, so it exits.
+    // throws; open keep-alive connections and pi's timers would keep the process up, so it exits,
+    // once a token refresh in flight is written (#405).
     const failure = await runConsole(config, logs, {
       overrides: settingOverrides(buildCliOverrides(args), process.env),
       reload: () => reloadConfig(args),
@@ -127,9 +129,12 @@ export const tuiCommand = defineCommand({
       (error: unknown) =>
         error instanceof Error ? error : new Error('The console failed', { cause: error })
     )
-    if (failure === undefined) process.exit(0)
+    if (failure === undefined) {
+      await exitAfterCredentialWrites(0)
+      return
+    }
     const recent = logs.lines().slice(-RECENT_LINES).join('\n')
     process.stderr.write(`${recent}\npi-switchboard tui stopped: ${failure.message}\n`)
-    process.exit(1)
+    await exitAfterCredentialWrites(1)
   }
 })

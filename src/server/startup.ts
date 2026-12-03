@@ -12,6 +12,7 @@
 import type { ServerType } from '@hono/node-server'
 import { serve } from '@hono/node-server'
 import { getLogLevels, isLogLevel } from '@logtape/logtape'
+import { ensureSwitchboardAgentDir, warnPiConfigLeftBehind } from '@proxy/config/agent-dir'
 import {
   type CliOverrides,
   type InvalidAuthCause,
@@ -25,8 +26,10 @@ import {
   getConfigPath,
   intBounds,
   isLoopbackHost,
+  isReasoningEffort,
   parseIntText,
-  ProxyConfigSchema
+  ProxyConfigSchema,
+  ReasoningEffortSchema
 } from '@proxy/config/schema'
 import {
   configureLogging,
@@ -94,7 +97,7 @@ export const SERVER_ARGS = {
   'stats': {
     type: 'boolean',
     description:
-      'Keep per-minute traffic stats in pi-switchboard-stats.sqlite in pi’s agent dir, for the console (on by default; --no-stats turns it off)'
+      'Keep per-minute traffic stats in pi-switchboard-stats.sqlite in the proxy’s directory, for the console (on by default; --no-stats turns it off)'
   },
   'max-body-size': {
     type: 'string',
@@ -103,6 +106,10 @@ export const SERVER_ARGS = {
   'upstream-timeout': {
     type: 'string',
     description: `Seconds the upstream provider may send nothing before a call is aborted, ${rangeText(ProxyConfigSchema.shape.upstreamTimeoutSec)} (default: from config or 120)`
+  },
+  'default-reasoning-effort': {
+    type: 'string',
+    description: `Reasoning effort a reasoning model runs at when a request names none: ${ReasoningEffortSchema.options.join(', ')} (default: from config or medium)`
   },
   'log-level': {
     type: 'string',
@@ -122,6 +129,7 @@ export interface CliArgs {
   'stats'?: boolean | undefined
   'max-body-size'?: string | undefined
   'upstream-timeout'?: string | undefined
+  'default-reasoning-effort'?: string | undefined
   'log-level'?: string | undefined
   'log-format'?: string | undefined
 }
@@ -165,6 +173,10 @@ export function invalidFlag(args: CliArgs): string | undefined {
   const level = args['log-level']
   if (level !== undefined && !isLogLevel(level)) {
     return `--log-level must be one of: ${getLogLevels().join(', ')}`
+  }
+  const effort = args['default-reasoning-effort']
+  if (effort !== undefined && !isReasoningEffort(effort)) {
+    return `--default-reasoning-effort must be one of: ${ReasoningEffortSchema.options.join(', ')}`
   }
   const format = args['log-format']
   if (format !== undefined && !isLogFormat(format)) {
@@ -224,6 +236,10 @@ export function buildCliOverrides(args: CliArgs): CliOverrides {
   }
   const logLevel = args['log-level']
   if (logLevel !== undefined && isLogLevel(logLevel)) cli.logLevel = logLevel
+  const defaultEffort = args['default-reasoning-effort']
+  if (defaultEffort !== undefined && isReasoningEffort(defaultEffort)) {
+    cli.defaultReasoningEffort = defaultEffort
+  }
   return cli
 }
 
@@ -315,6 +331,10 @@ export function loadConfigWithLogging(args: CliArgs, output: LogOutput): ServerC
     'info'
   )
   configureLogging({ level: earlyLogLevel, format, write })
+  // A first run has no directory yet: create it owner-only before the console's log file, the
+  // config file or the stats file opens there (#408).
+  ensureSwitchboardAgentDir()
+  warnPiConfigLeftBehind()
 
   const config = reloadConfig(args)
   if (config === undefined) return undefined
@@ -357,7 +377,8 @@ export function logEffectiveConfig(config: ServerConfig): void {
     modelExposureMode: config.modelExposureMode,
     customModelCount: config.customModels.length,
     providerPrefixCount: Object.keys(config.providerPrefixes).length,
-    logLevel: config.logLevel
+    logLevel: config.logLevel,
+    defaultReasoningEffort: config.defaultReasoningEffort
   })
   if (config.proxyAuth.kind === 'token') return
   // Auth off is a warning wherever the proxy listens (#188): on loopback too, web pages reach it.
