@@ -225,7 +225,7 @@ export function buildModelSelectorSubmenu(
   )
 
   return {
-    render(width: number): string[] {
+    render(width: number): readonly string[] {
       return list.render(width)
     },
     invalidate(): void {

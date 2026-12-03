@@ -40,7 +40,7 @@ const FIRST_KEY = 'notarealsecret-first-login-key'
 /** The second login's key, stored in pi's auth.json under the copy's ID, as a login would. */
 const SECOND_KEY = 'notarealsecret-second-login-key'
 /** One of pi's built-in Groq models: the logins share the built-in catalog. */
-const MODEL = 'llama-3.1-8b-instant'
+const MODEL = 'qwen/qwen3.8-27b'
 /** A 429 as OpenAI sends it. */
 const RATE_LIMITED = httpError(429, {
   error: { message: 'Rate limit reached', type: 'rate_limit_error' }
@@ -48,7 +48,7 @@ const RATE_LIMITED = httpError(429, {
 /** A short answer. */
 const ANSWER = sse([...textChunks('ok'), finishChunk('stop')])
 /** A second built-in Groq model, whose first login refuses the credential. */
-const REFUSING_MODEL = 'llama-3.3-70b-versatile'
+const REFUSING_MODEL = 'openai/gpt-oss-120b'
 /** A third built-in Groq model, overloaded under every login. */
 const OVERLOADED_MODEL = 'openai/gpt-oss-20b'
 /** Another provider's model, for an alias's next target. */

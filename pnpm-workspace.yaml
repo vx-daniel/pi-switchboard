@@ -13,9 +13,6 @@ catalog:
   '@vitest/coverage-v8': 5.1.0
 overrides:
   vite@*: 'catalog:'
-  # @earendil-works/pi-coding-agent pins undici 8.10.2 exactly; 8.12.2 fixes its security advisories.
-  # Drop once pi-coding-agent requires >= 8.12.2.
-  undici@>=8 <8.12.2: ^8.12.2
 peerDependencyRules:
   allowAny:
     - vite

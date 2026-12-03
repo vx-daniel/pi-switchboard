@@ -142,11 +142,13 @@ function enterHint(text: string): string {
  * skips.
  *
  * @param model - the exposed model
- * @returns `range`, as `low → high (4 levels)`, a single level, or `none (no reasoning)`; and
- *   `skips`, the levels inside the range the model does not run at (none when it skips none)
+ * @returns `range`, as `low → high (4 levels)`, a single level, `none (no reasoning)`, or `its own
+ *   (not settable)` for a model that reasons but takes no effort (#422); and `skips`, the levels
+ *   inside the range the model does not run at (none when it skips none)
  */
 function effortFacts(model: ExposedModel): { range: string; skips: readonly ReasoningEffort[] } {
   const supported = supportedReasoningEfforts(model.model)
+  if (supported.length === 0) return { range: 'its own (not settable)', skips: [] }
   const [lowest = 'none'] = supported
   const highest = supported.at(-1) ?? lowest
   if (supported.length <= 1) {

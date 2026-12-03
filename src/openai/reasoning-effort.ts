@@ -23,6 +23,7 @@ import {
 import {
   EFFORT_BY_THINKING_LEVEL,
   effortsOfLevels,
+  effortView,
   THINKING_LEVEL_BY_EFFORT
 } from '@proxy/openai/effort-levels'
 import type { ReasoningEffort } from '@proxy/openai/schemas'
@@ -49,7 +50,7 @@ export interface EffortLevel {
 export function thinkingLevelFor(model: Model<Api>, effort: ReasoningEffort): EffortLevel {
   const asked = THINKING_LEVEL_BY_EFFORT[effort]
   // clampThinkingLevel returns the level itself exactly when the model supports it.
-  const level = clampThinkingLevel(model, asked)
+  const level = clampThinkingLevel(effortView(model), asked)
   return { level, clamped: level !== asked }
 }
 
@@ -66,8 +67,11 @@ export interface EffortReport {
    * have applied (#397), which is then the only effort reported.
    */
   readonly requested: ReasoningEffort | null
-  /** The effort the model runs at, clamped to a level the model supports. */
-  readonly applied: ReasoningEffort
+  /**
+   * The effort the model runs at, clamped to a level the model supports; `null` when the request's
+   * was dropped because no effort reaches the model (#422).
+   */
+  readonly applied: ReasoningEffort | null
 }
 
 /**
@@ -98,5 +102,5 @@ export function effortReport(
  * @returns the supported efforts, lowest first; `["none"]` for a model without reasoning
  */
 export function supportedReasoningEfforts(model: Model<Api>): ReasoningEffort[] {
-  return effortsOfLevels(getSupportedThinkingLevels(model))
+  return effortsOfLevels(getSupportedThinkingLevels(effortView(model)))
 }
