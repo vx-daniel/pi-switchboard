@@ -459,8 +459,11 @@ function convertAssistantMessage(
 type ToolContent = Extract<OpenAIMessage, { role: 'tool' }>['content']
 
 /**
- * Converts an OpenAI tool message into a pi ToolResultMessage (never marked as an error). Text
- * parts stay separate text parts, as pi's own tools return them (#416).
+ * Converts an OpenAI tool message into a pi ToolResultMessage (never marked as an error). Text parts
+ * are joined with nothing between them into one text part (#416): pi's OpenAI, Responses, Codex and
+ * Google adapters join a result's parts with a newline the client never sent, so one part keeps the
+ * client's text exact on every API. The Responses route joins `function_call_output` parts the
+ * same way.
  *
  * @param content - the tool output: a string, or text parts
  * @param toolCallId - the call it answers
@@ -476,10 +479,12 @@ function convertToolMessage(
     role: 'toolResult',
     toolCallId,
     toolName,
-    content:
-      typeof content === 'string'
-        ? [{ type: 'text', text: content }]
-        : content.map((part): TextContent => ({ type: 'text', text: part.text })),
+    content: [
+      {
+        type: 'text',
+        text: typeof content === 'string' ? content : content.map((part) => part.text).join('')
+      }
+    ],
     isError: false,
     timestamp: Date.now()
   }

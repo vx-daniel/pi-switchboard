@@ -41,7 +41,7 @@ describe('the chat route accepts', () => {
   // Catches every docker-agent turn after a tool read an image failing with a 400 at
   // messages[N].content (#416): docker-agent sends a tool result as text parts, which OpenAI's chat
   // completions API accepts, and the image in a user message after it.
-  test('tool message content as text parts', () => {
+  test('tool message content as text parts, keeping prompt_cache_breakpoint', () => {
     const request = parseChatBody({
       model: 'openai/gpt-4o',
       messages: [
@@ -53,7 +53,13 @@ describe('the chat route accepts', () => {
             { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } }
           ]
         },
-        { role: 'tool', tool_call_id: 'c1', content: [{ type: 'text', text: 'Read failed.png' }] },
+        {
+          role: 'tool',
+          tool_call_id: 'c1',
+          content: [
+            { type: 'text', text: 'Read failed.png', prompt_cache_breakpoint: { mode: 'explicit' } }
+          ]
+        },
         {
           role: 'user',
           content: [
@@ -66,7 +72,9 @@ describe('the chat route accepts', () => {
     expect(request.messages[2]).toEqual({
       role: 'tool',
       tool_call_id: 'c1',
-      content: [{ type: 'text', text: 'Read failed.png' }]
+      content: [
+        { type: 'text', text: 'Read failed.png', prompt_cache_breakpoint: { mode: 'explicit' } }
+      ]
     })
   })
 
@@ -333,25 +341,6 @@ describe('the chat route refuses', () => {
         { role: 'tool', tool_call_id: 'c1', content: 'done', name: 'f' }
       ],
       'messages[2].name'
-    ],
-    [
-      // The proxy carries breakpoints on system, developer and user parts only (#416): one on a
-      // tool part would be dropped where OpenAI's API has a slot for it.
-      'a prompt_cache_breakpoint on a tool message part',
-      [
-        { role: 'user', content: 'hi' },
-        {
-          role: 'assistant',
-          content: null,
-          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } }]
-        },
-        {
-          role: 'tool',
-          tool_call_id: 'c1',
-          content: [{ type: 'text', text: 'done', prompt_cache_breakpoint: { mode: 'explicit' } }]
-        }
-      ],
-      'messages[2].content[0].prompt_cache_breakpoint'
     ],
     [
       'a deprecated assistant function_call',

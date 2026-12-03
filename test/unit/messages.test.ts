@@ -241,9 +241,10 @@ describe('convertMessages: tool calls and results', () => {
     })
   })
 
-  // Catches a tool result sent as text parts (#416, as docker-agent sends it) reaching pi joined,
-  // reordered or with a part lost, or with its whitespace trimmed.
-  test('a tool result in text parts keeps each part, in order, as sent', () => {
+  // Catches a tool result sent as text parts (#416, as docker-agent sends it) reaching pi as
+  // several parts, which pi's OpenAI, Responses and Google adapters join with a newline the client
+  // never sent, or reordered, with a part lost or its whitespace trimmed.
+  test('a tool result in text parts reaches pi as one text part, joined exactly as sent', () => {
     const [, , toolResult] = convertedMessages([
       { role: 'user', content: 'Read it.' },
       assistantCalling({ id: 'tc_1', name: 'read_file', arguments: '{}' }),
@@ -261,10 +262,7 @@ describe('convertMessages: tool calls and results', () => {
       role: 'toolResult',
       toolCallId: 'tc_1',
       toolName: 'read_file',
-      content: [
-        { type: 'text', text: 'line one\n' },
-        { type: 'text', text: '  line two' }
-      ]
+      content: [{ type: 'text', text: 'line one\n  line two' }]
     })
   })
 
