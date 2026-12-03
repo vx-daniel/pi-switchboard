@@ -1,15 +1,15 @@
 /**
  * Which reasoning efforts reach a model on pi's Bedrock Converse adapter (#422): a model that is
- * neither Claude nor GPT gets one only as its `thinkingLevelMap` names it. The proxy's default
- * effort is neither applied nor reported where none reaches, and a requested level that isn't
- * mapped is clamped to one that is.
+ * neither Claude nor GPT gets one only as its `thinkingLevelMap` names it. Where none reaches, the
+ * proxy's default is neither applied nor reported, and a requested effort is dropped and reported
+ * as not applied; a requested level that isn't mapped is clamped to one that is.
  */
 
 import type { Api, Model } from '@earendil-works/pi-ai'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import { supportedReasoningEfforts, thinkingLevelFor } from '@proxy/openai/reasoning-effort'
 import type { ChatCompletionRequest } from '@proxy/openai/schemas'
-import { answeredEffort, effortRefusal, withCandidateEffort } from '@proxy/server/alias-effort'
+import { answeredEffort, withCandidateEffort } from '@proxy/server/alias-effort'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { exposed, makeModel } from '../helpers'
@@ -55,9 +55,19 @@ describe('effort on Bedrock models pi sends it only through their map (#422)', (
     const ergo = bedrock('global.amazon.ergo-1.0')
     expect({
       sent: withCandidateEffort(PLAIN, undefined, ergo, 'medium'),
-      reported: answeredEffort(PLAIN, ergo, 'medium'),
-      refused: effortRefusal(PLAIN, ergo)
-    }).toEqual({ sent: PLAIN, reported: undefined, refused: undefined })
+      reported: answeredEffort(PLAIN, ergo, 'medium')
+    }).toEqual({ sent: PLAIN, reported: undefined })
+  })
+
+  // Catches a requested effort kept on the request, or reported as applied: it is dropped
+  // (constitution principle I lists it) and reported with `applied: null`.
+  test('drops a requested effort where none reaches, and reports it as not applied', () => {
+    const ergo = bedrock('global.amazon.ergo-1.0')
+    const asked: ChatCompletionRequest = { ...PLAIN, reasoning_effort: 'high' }
+    expect({
+      sent: withCandidateEffort(asked, undefined, ergo, 'medium'),
+      reported: answeredEffort(asked, ergo, 'medium')
+    }).toEqual({ sent: PLAIN, reported: { requested: 'high', applied: null } })
   })
 
   // Catches a requested level pi would send nothing for being kept: GLM 5.3's map leaves `off`

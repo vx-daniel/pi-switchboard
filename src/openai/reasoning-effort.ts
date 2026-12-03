@@ -67,8 +67,11 @@ export interface EffortReport {
    * have applied (#397), which is then the only effort reported.
    */
   readonly requested: ReasoningEffort | null
-  /** The effort the model runs at, clamped to a level the model supports. */
-  readonly applied: ReasoningEffort
+  /**
+   * The effort the model runs at, clamped to a level the model supports; `null` when the request's
+   * was dropped because no effort reaches the model (#422).
+   */
+  readonly applied: ReasoningEffort | null
 }
 
 /**

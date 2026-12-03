@@ -263,9 +263,9 @@ const piModelCapabilitiesSchema = z
         'The `reasoning_effort` values the model runs at as asked, lowest first. Any other value ' +
         'is accepted and clamped to the nearest level the model supports. `["none"]` for a ' +
         'model without reasoning. Empty for a model that reasons but takes no effort through pi ' +
-        '(Amazon Ergo on Bedrock, #422): it runs at its own, and a request that sets ' +
-        '`reasoning_effort` is refused (`422` `unsupported_parameter`). For an alias whose first ' +
-        'target sets its effort, that effort alone.'
+        "(Amazon Ergo on Bedrock, #422): it runs at its own, and a request's " +
+        '`reasoning_effort` is dropped and reported as `applied: null`. For an alias whose ' +
+        'first target sets its effort, that effort alone.'
     }),
     reasoning_effort_fixed: z.boolean().meta({
       description:

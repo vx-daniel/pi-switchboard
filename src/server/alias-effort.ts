@@ -1,7 +1,7 @@
 /**
  * The reasoning effort each candidate runs at (#230, #397) and the effort the answer reports
- * (#175): the alias target's, else the request's, else the proxy's `defaultReasoningEffort`. A
- * request that sets one for a model no effort reaches is refused (#422).
+ * (#175): the alias target's, else the request's, else the proxy's `defaultReasoningEffort`. On a
+ * model no effort reaches, the request's is dropped and reported as not applied (#422).
  *
  * @packageDocumentation
  */
@@ -14,7 +14,6 @@ import {
   supportedReasoningEfforts
 } from '@proxy/openai/reasoning-effort'
 import type { ChatCompletionRequest, ReasoningEffort } from '@proxy/openai/schemas'
-import { type OpenAIError, unsupportedParameter } from '@proxy/server/errors'
 
 /** Logger for chat requests: the same category as the chat route's. */
 const chatLogger = proxyLogger('server', 'chat')
@@ -24,6 +23,12 @@ const chatLogger = proxyLogger('server', 'chat')
  * (#230), then at debug, as dropped temperatures are per model.
  */
 const logReplacedEffort = firstTimeInfoLog(chatLogger)
+
+/**
+ * Logs a dropped `reasoning_effort` on a model no effort reaches (#422): at info the first time
+ * per model in this process, then at debug, as dropped temperatures are.
+ */
+const logDroppedEffort = firstTimeInfoLog(chatLogger)
 
 /**
  * Says whether no reasoning effort reaches a model that reasons: pi sends it none, whatever is
@@ -42,8 +47,8 @@ function takesNoEffort(candidate: ExposedModel): boolean {
  *
  * @remarks
  * A model without reasoning gets no default: pi would have nothing to run it at, and sending an
- * effort to it would change what it is asked for. Nor does a model no effort reaches (#422): the
- * default would be reported as applied and never sent.
+ * effort to it would change what it is asked for. A model no effort reaches gets none at all
+ * (#422): pi would send it nothing, and the answer would report an effort the model never got.
  *
  * @param request - the client's request
  * @param candidate - the model about to be called
@@ -55,33 +60,32 @@ function candidateEffort(
   candidate: ExposedModel,
   defaultEffort: ReasoningEffort
 ): ReasoningEffort | undefined {
+  if (takesNoEffort(candidate)) return undefined
   if (candidate.reasoningEffort !== undefined) return candidate.reasoningEffort
   if (request.reasoning_effort !== undefined) return request.reasoning_effort
-  return candidate.model.reasoning && !takesNoEffort(candidate) ? defaultEffort : undefined
+  return candidate.model.reasoning ? defaultEffort : undefined
 }
 
 /**
- * Refuses a request that sets `reasoning_effort` for a model no effort reaches (#422): sending it
- * on would drop the field silently (constitution principle I), and the answer would report an
- * effort the model never got.
+ * Takes a request's `reasoning_effort` off for a model no effort reaches (#422), logging the drop:
+ * constitution principle I lists it, since clients that send one effort to every model would
+ * otherwise get a `422` from every such model.
  *
- * @param request - the client's request
+ * @param request - the client's request, which sets an effort
  * @param candidate - the model about to be called
- * @returns the `unsupported_parameter` body to answer with as a 422, or `undefined` to call the model
+ * @returns the request without it
  */
-export function effortRefusal(
+function withoutEffort(
   request: ChatCompletionRequest,
   candidate: ExposedModel
-): OpenAIError | undefined {
-  if (request.reasoning_effort === undefined || !takesNoEffort(candidate)) return undefined
-  chatLogger.warn('Refused reasoning_effort for {model}, which takes no effort through pi', {
-    model: candidate.canonicalId,
-    reasoningEffort: request.reasoning_effort
-  })
-  return unsupportedParameter(
-    'reasoning_effort',
-    `The model '${candidate.publicId}' runs at its own reasoning effort: the proxy can't send it one. Leave reasoning_effort out.`
+): ChatCompletionRequest {
+  const { reasoning_effort: requested, ...rest } = request
+  logDroppedEffort(
+    candidate.canonicalId,
+    'Dropped reasoning_effort {reasoningEffort} for {model}: pi sends it no effort, so it runs at its own',
+    { model: candidate.canonicalId, reasoningEffort: requested }
   )
+  return rest
 }
 
 /**
@@ -92,7 +96,8 @@ export function effortRefusal(
  * lists the exception): the operator chose the effort for that name, and `x_pi.reasoning_effort`
  * and the log report both. Replacing a different client value is logged at info the first time per
  * alias, then at debug, as listed drops are. The proxy's default is sent only where the request
- * named none, and is reported as `requested: null`.
+ * named none, and is reported as `requested: null`. On a model no effort reaches, the request's is
+ * dropped (#422).
  *
  * @param request - the client's request
  * @param alias - the alias it named, for the log
@@ -106,9 +111,10 @@ export function withCandidateEffort(
   candidate: ExposedModel,
   defaultEffort: ReasoningEffort
 ): ChatCompletionRequest {
-  const effort = candidateEffort(request, candidate, defaultEffort)
-  if (effort === undefined || effort === request.reasoning_effort) return request
   const requested = request.reasoning_effort
+  if (requested !== undefined && takesNoEffort(candidate)) return withoutEffort(request, candidate)
+  const effort = candidateEffort(request, candidate, defaultEffort)
+  if (effort === undefined || effort === requested) return request
   if (requested !== undefined) {
     const name = alias ?? candidate.canonicalId
     logReplacedEffort(
@@ -125,7 +131,8 @@ export function withCandidateEffort(
  *
  * @remarks
  * The model that answered decides it (#175), not the one the request named. The report's
- * `requested` is the client's own value, so a default the proxy applied shows as `null`.
+ * `requested` is the client's own value, so a default the proxy applied shows as `null`. On a
+ * model no effort reaches, a requested effort is reported with `applied: null` (#422).
  *
  * @param request - the client's request
  * @param candidate - the model that answered
@@ -137,6 +144,9 @@ export function answeredEffort(
   candidate: ExposedModel,
   defaultEffort: ReasoningEffort
 ): EffortReport | undefined {
+  if (request.reasoning_effort !== undefined && takesNoEffort(candidate)) {
+    return { requested: request.reasoning_effort, applied: null }
+  }
   return effortReport(
     candidate.model,
     request.reasoning_effort,

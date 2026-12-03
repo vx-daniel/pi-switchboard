@@ -1,19 +1,21 @@
 /**
- * Reasoning effort on Bedrock models that pi sends no effort to (#422), end to end: pi's Converse
- * adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap`
- * names it, so Amazon Ergo, which has no map, runs at its own. The proxy lists no effort for it on
- * `/v1/switchboard/models` and refuses a request that sets one, before any call; a model whose
- * map names some levels lists those alone.
+ * Reasoning effort on Bedrock models (#422), end to end through pi's own Converse adapter and the
+ * AWS SDK, against the mock: pi sends a model that is neither Claude nor GPT an effort only as its
+ * `thinkingLevelMap` names it. Amazon Ergo has no map, so it runs at its own: the proxy lists no
+ * effort for it, drops a requested one (reporting `applied: null`) and applies no default. GLM 5.3
+ * maps low to max, so `none` is clamped to `low`. Each case checks the body pi sent, so a change in
+ * pi's rule shows here, not only in the proxy's copy of it.
  */
 
 import { createApp } from '@proxy/server/app'
 import { fileConfigReader } from '@proxy/server/routes'
 import { isRecord } from '@proxy/utils/guards'
-import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
 import { type FixtureAgentDir, loadFixtureAgentDir, writeProxyConfig } from '../fixtures/agent-dir'
+import { converseText } from '../fixtures/bedrock-converse'
 import { type MockProvider, startMockProvider } from '../fixtures/mock-provider'
-import { jsonBody, testConfig } from '../helpers'
+import { jsonBody, testConfig, xPi } from '../helpers'
 
 /** Bedrock's fake API key, set in models.json as pi's own provider allows. */
 const BEDROCK_KEY = 'notarealsecret-bedrock-key'
@@ -26,8 +28,9 @@ let mock: MockProvider
 let agentDir: FixtureAgentDir
 
 beforeAll(async () => {
-  // Nothing should reach it: every case here is answered before a call.
-  mock = await startMockProvider({})
+  // The AWS SDK speaks HTTP/2 to Bedrock; the mock is HTTP/1.1, which pi's switch selects.
+  vi.stubEnv('AWS_BEDROCK_FORCE_HTTP1', '1')
+  mock = await startMockProvider({ [ERGO]: converseText('ok'), [GLM]: converseText('ok') })
   agentDir = await loadFixtureAgentDir({
     modelsJson: {
       providers: { 'amazon-bedrock': { baseUrl: mock.origin, apiKey: BEDROCK_KEY } }
@@ -37,6 +40,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  vi.unstubAllEnvs()
   await mock.close()
   agentDir.remove()
 })
@@ -55,51 +59,69 @@ async function listedEfforts(publicId: string): Promise<unknown> {
   return isRecord(listed) ? listed['reasoning_efforts'] : undefined
 }
 
-describe('reasoning effort on a Bedrock model pi sends none (#422)', () => {
+/**
+ * Asks a Bedrock model once, with or without an effort.
+ *
+ * @param id - the model's Bedrock ID
+ * @param effort - the request's `reasoning_effort`, if any
+ * @returns the status, the answer's `x_pi.reasoning_effort`, and the effort pi sent Bedrock
+ */
+async function ask(
+  id: string,
+  effort?: string
+): Promise<{ status: number; reported: unknown; sent: unknown }> {
+  const before = mock.requests.length
+  const response = await createApp(testConfig(), fileConfigReader).request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: `amazon-bedrock/${id}`,
+      messages: [{ role: 'user', content: 'hi' }],
+      ...(effort === undefined ? {} : { reasoning_effort: effort })
+    })
+  })
+  const [xpi] = xPi(await response.text(), false)
+  const call = mock.requests[before]?.body
+  const fields = isRecord(call) ? call['additionalModelRequestFields'] : undefined
+  return {
+    status: response.status,
+    reported: isRecord(xpi) ? xpi['reasoning_effort'] : undefined,
+    sent: isRecord(fields) ? fields['reasoning_effort'] : undefined
+  }
+}
+
+describe('reasoning effort on Bedrock models (#422)', () => {
   // Catches the proxy advertising efforts Ergo never gets: pi lists every level for it, but its
   // Converse adapter sends none of them.
   test('lists no effort for Ergo, and only the mapped levels for GLM 5.3', async () => {
-    expect({
-      ergo: await listedEfforts(ERGO),
-      glm: await listedEfforts(GLM)
-    }).toEqual({
+    expect({ ergo: await listedEfforts(ERGO), glm: await listedEfforts(GLM) }).toEqual({
       ergo: [],
       glm: ['low', 'medium', 'high', 'xhigh', 'max']
     })
   })
 
-  // Catches a silent drop (constitution principle I): the request would run at Ergo's own effort
-  // and the answer would report the one asked for.
-  test('refuses a request that sets reasoning_effort for Ergo, before any call', async () => {
-    const before = mock.requests.length
-    const response = await createApp(testConfig(), fileConfigReader).request(
-      '/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: `amazon-bedrock/${ERGO}`,
-          reasoning_effort: 'high',
-          messages: [{ role: 'user', content: 'hi' }]
-        })
-      }
-    )
+  // Catches a client that sends one effort to every model refused by Ergo (j5 sends one on every
+  // request), or the answer claiming the effort was applied: it is dropped, reported as such.
+  test('drops a requested effort on Ergo and reports it as not applied', async () => {
+    expect(await ask(ERGO, 'medium')).toEqual({
+      status: 200,
+      reported: { requested: 'medium', applied: null },
+      sent: undefined
+    })
+  })
 
-    expect({
-      status: response.status,
-      body: await jsonBody(response),
-      calls: mock.requests.length - before
-    }).toEqual({
-      status: 422,
-      body: {
-        error: {
-          message: expect.stringContaining('runs at its own reasoning effort'),
-          type: 'invalid_request_error',
-          param: 'reasoning_effort',
-          code: 'unsupported_parameter'
-        }
-      },
-      calls: 0
+  // Catches the default reported as applied on a model it never reaches.
+  test('applies and reports no default effort on Ergo', async () => {
+    expect(await ask(ERGO)).toEqual({ status: 200, reported: undefined, sent: undefined })
+  })
+
+  // Catches a level pi sends nothing for being kept: GLM 5.3's map leaves `off` out, so `none` runs
+  // at `low`, and pi sends exactly that.
+  test('clamps an unmapped level to a mapped one, as pi sends it', async () => {
+    expect(await ask(GLM, 'none')).toEqual({
+      status: 200,
+      reported: { requested: 'none', applied: 'low' },
+      sent: 'low'
     })
   })
 })

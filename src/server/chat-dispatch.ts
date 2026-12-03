@@ -42,7 +42,7 @@ import { recordQuota } from '@proxy/pi/quota'
 import { getRequestAuth } from '@proxy/pi/registry'
 import { type FailedResponse, resetAfterMs } from '@proxy/pi/reset-time'
 import { type ActiveRequestHandle, requestOutcome } from '@proxy/server/active-requests'
-import { answeredEffort, effortRefusal, withCandidateEffort } from '@proxy/server/alias-effort'
+import { answeredEffort, withCandidateEffort } from '@proxy/server/alias-effort'
 import type { AnswerFormat } from '@proxy/server/answer-formats'
 import {
   CREDENTIALS_MISSING,
@@ -59,8 +59,7 @@ import {
   HTTP_BAD_REQUEST,
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_TOO_MANY_REQUESTS,
-  HTTP_UNAUTHORIZED,
-  HTTP_UNPROCESSABLE_ENTITY
+  HTTP_UNAUTHORIZED
 } from '@proxy/server/http-status'
 import { attemptOf, recordCooldown, skipCooling } from '@proxy/server/route-cooldowns'
 import { nextFor, type RouteHops } from '@proxy/server/route-hops'
@@ -542,13 +541,6 @@ async function runAttempt(
     mode: job.request.stream === true ? 'stream' : 'complete',
     upstreamTimeoutMs: job.options.upstreamTimeoutMs
   })
-  // An effort that can't reach the model ends the request with a named 422, recording nothing
-  // against the model or its login (#422).
-  const effortRefused = effortRefusal(job.request, candidate)
-  if (effortRefused !== undefined) {
-    const response = honoContext.json(effortRefused, HTTP_UNPROCESSABLE_ENTITY)
-    return { outcome: { kind: 'final', response }, captured: undefined }
-  }
   const refused = step.checkFirst
     ? await checkCredential(candidate.model, job.options.upstreamApiKey)
     : undefined

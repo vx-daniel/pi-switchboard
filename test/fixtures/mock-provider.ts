@@ -82,13 +82,16 @@ function parseBody(text: string): unknown {
 
 /** Google's request path: `/models/<id>:<method>`, the model ID before the colon. */
 const GOOGLE_MODEL_PATH = /\/models\/([^/:?]+):/u
+/** Bedrock Converse's request path: `/model/<URL-encoded id>/converse-stream`. */
+const BEDROCK_MODEL_PATH = /\/model\/([^/?]+)\/converse/u
 
 /**
  * Finds the model a request asks for.
  *
  * @remarks
  * OpenAI-style and Anthropic APIs name it in the body's `model` field; Google's names it in the
- * URL path (`/models/<id>:streamGenerateContent`).
+ * URL path (`/models/<id>:streamGenerateContent`), and Bedrock Converse in its own
+ * (`/model/<id>/converse-stream`).
  *
  * @param body - the decoded request body
  * @param path - the request path and query
@@ -96,6 +99,8 @@ const GOOGLE_MODEL_PATH = /\/models\/([^/:?]+):/u
  */
 function requestedModel(body: unknown, path: string): string {
   if (isRecord(body) && typeof body['model'] === 'string') return body['model']
+  const bedrock = BEDROCK_MODEL_PATH.exec(path)?.[1]
+  if (bedrock !== undefined) return decodeURIComponent(bedrock)
   return GOOGLE_MODEL_PATH.exec(path)?.[1] ?? ''
 }
 

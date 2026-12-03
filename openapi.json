@@ -767,7 +767,7 @@
                 "max"
               ]
             },
-            "description": "The `reasoning_effort` values the model runs at as asked, lowest first. Any other value is accepted and clamped to the nearest level the model supports. `[\"none\"]` for a model without reasoning. Empty for a model that reasons but takes no effort through pi (Amazon Ergo on Bedrock, #422): it runs at its own, and a request that sets `reasoning_effort` is refused (`422` `unsupported_parameter`). For an alias whose first target sets its effort, that effort alone."
+            "description": "The `reasoning_effort` values the model runs at as asked, lowest first. Any other value is accepted and clamped to the nearest level the model supports. `[\"none\"]` for a model without reasoning. Empty for a model that reasons but takes no effort through pi (Amazon Ergo on Bedrock, #422): it runs at its own, and a request's `reasoning_effort` is dropped and reported as `applied: null`. For an alias whose first target sets its effort, that effort alone."
           },
           "reasoning_effort_fixed": {
             "type": "boolean",
@@ -2038,17 +2038,24 @@
                     "description": "The `reasoning_effort` the request sent, or null when it sent none."
                   },
                   "applied": {
-                    "type": "string",
-                    "enum": [
-                      "none",
-                      "minimal",
-                      "low",
-                      "medium",
-                      "high",
-                      "xhigh",
-                      "max"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
-                    "description": "The effort the proxy asked pi to run the model at: the alias target's when it sets one (#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, #397) when the model reasons; clamped to the nearest level the model supports. pi's adapter may still translate it for the provider."
+                    "description": "The effort the proxy asked pi to run the model at: the alias target's when it sets one (#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, #397) when the model reasons; clamped to the nearest level the model supports. pi's adapter may still translate it for the provider. `null` when `requested` was dropped because the model takes no effort through pi (Amazon Ergo and others on Bedrock, #422): it ran at its own."
                   }
                 },
                 "required": [
@@ -2369,17 +2376,24 @@
                     "description": "The `reasoning_effort` the request sent, or null when it sent none."
                   },
                   "applied": {
-                    "type": "string",
-                    "enum": [
-                      "none",
-                      "minimal",
-                      "low",
-                      "medium",
-                      "high",
-                      "xhigh",
-                      "max"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "minimal",
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
-                    "description": "The effort the proxy asked pi to run the model at: the alias target's when it sets one (#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, #397) when the model reasons; clamped to the nearest level the model supports. pi's adapter may still translate it for the provider."
+                    "description": "The effort the proxy asked pi to run the model at: the alias target's when it sets one (#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, #397) when the model reasons; clamped to the nearest level the model supports. pi's adapter may still translate it for the provider. `null` when `requested` was dropped because the model takes no effort through pi (Amazon Ergo and others on Bedrock, #422): it ran at its own."
                   }
                 },
                 "required": [
