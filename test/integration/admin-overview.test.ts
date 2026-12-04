@@ -20,6 +20,9 @@ const DAY = 1440
 
 let agentDir: FixtureAgentDir
 
+/** The test's clock: half past midnight today, so "today so far" is half an hour. */
+const NOW = new Date().setHours(0, 30, 0, 0)
+
 /**
  * One minute's finished requests on one route.
  *
@@ -71,7 +74,7 @@ function attemptsAt(minute: number, fields: Partial<AttemptMinute>): AttemptMinu
 
 beforeAll(async () => {
   agentDir = await loadFixtureAgentDir()
-  const today = windowMinutes('today', Date.now()).fromMinute
+  const today = windowMinutes('today', NOW).fromMinute
   const store = openStatsStore(statsFilePath())
   store.add({
     requests: [
@@ -79,8 +82,11 @@ beforeAll(async () => {
       requestsAt(today, 'ok', 4),
       requestsAt(today, 'failed', 1),
       requestsAt(today, 'rejected', 2),
-      // Yesterday 2, the day before 4, then none: two earlier days averaging 3.
+      // Yesterday 2, the day before 4, then none: two earlier days averaging 3 by half past
+      // midnight. Yesterday's 50 at 02:00 come later in the day than today has reached, so they
+      // are no part of the comparison (#458 review).
       requestsAt(today - DAY, 'ok', 2),
+      requestsAt(today - DAY + 120, 'ok', 50),
       requestsAt(today - 2 * DAY, 'ok', 4)
     ],
     attempts: [
@@ -109,7 +115,7 @@ async function overview(
   window: string,
   statsEnabled = true
 ): Promise<{ readonly status: number; readonly body: unknown }> {
-  const app = adminApp({ running: { ...testConfig(), statsEnabled } })
+  const app = adminApp({ running: { ...testConfig(), statsEnabled } }, () => NOW)
   const response = await adminRequest(app, {
     method: 'GET',
     path: `/overview?window=${window}`,
@@ -120,8 +126,9 @@ async function overview(
 
 describe('the overview', () => {
   // Catches the totals or rates miscounted (a rejected request counted, the cache hit over the
-  // wrong tokens), or the comparison averaged over days with no traffic.
-  test('gives today against the average of the earlier days with traffic', async () => {
+  // wrong tokens), the comparison averaged over days with no traffic, or today so far compared
+  // with whole days, which reads low every morning.
+  test('gives today so far against the same span of the earlier days with traffic', async () => {
     const { body } = await overview('today')
 
     expect(body).toMatchObject({
@@ -140,7 +147,7 @@ describe('the overview', () => {
   // Catches a comparison made up for the 30-day window, which has nothing before it in the file.
   test('has no earlier window for the 30 days', async () => {
     expect((await overview('all')).body).toMatchObject({
-      now: { requests: 11 },
+      now: { requests: 61 },
       earlier: null,
       earlierWindows: 0
     })

@@ -3,9 +3,9 @@
  * windows' average, its requests by outcome, and the latency of the requests still in memory.
  *
  * @remarks
- * The comparison is with the windows of the same length before this one that the stats file still
- * holds (30 days): the days before today, or the weeks before this week; a window with no request
- * is no comparison. The 30-day window has none before it. p50 and p95 come from the finished
+ * The comparison is with the same span of the earlier days (today so far against each earlier day
+ * until the same time) or weeks that the stats file still holds (30 days); a window with no
+ * request is no comparison. The 30-day window has none before it. p50 and p95 come from the finished
  * requests held in memory, not the stats file, which keeps sums only; the answer says how many
  * they are over. Rates are worked out here, so every figure the page shows is a field.
  *
@@ -18,7 +18,7 @@ import { finishedRequests } from '@proxy/server/active-requests'
 import { HTTP_BAD_REQUEST } from '@proxy/server/http-status'
 import type { OutcomeCount, OverviewTotals } from '@proxy/stats/overview-store'
 import { statsFilePath } from '@proxy/stats/recorder'
-import { openStatsStore, type StatsStore } from '@proxy/stats/store'
+import { type MinuteRange, openStatsStore, type StatsStore } from '@proxy/stats/store'
 import {
   isStatsWindow,
   STATS_KEPT_DAYS,
@@ -149,23 +149,26 @@ function averageOf(windows: readonly OverviewTotals[]): OverviewTotals {
 }
 
 /**
- * Reads the earlier windows of the same length that had a request.
+ * Reads the earlier windows that had a request: the window's own span moved back a day (or a
+ * week) at a time, so today until 09:00 is compared with each earlier day until 09:00, not with
+ * whole days (#458 review).
  *
  * @param store - the stats file
  * @param window - the window
- * @param fromMinute - the window's first minute
+ * @param range - the window's minutes
  * @returns each earlier window's totals, newest first
  */
 function earlierTotals(
   store: StatsStore,
   window: StatsWindow,
-  fromMinute: number
+  range: MinuteRange
 ): OverviewTotals[] {
   const { days, count } = EARLIER[window]
-  const span = days * MINUTES_PER_DAY
-  return Array.from({ length: count }, (_, back) =>
-    store.totals({ fromMinute: fromMinute - (back + 1) * span, toMinute: fromMinute - back * span })
-  ).filter((totals) => totals.requests > 0)
+  const step = days * MINUTES_PER_DAY
+  return Array.from({ length: count }, (_, back) => {
+    const shift = (back + 1) * step
+    return store.totals({ fromMinute: range.fromMinute - shift, toMinute: range.toMinute - shift })
+  }).filter((totals) => totals.requests > 0)
 }
 
 /**
@@ -220,7 +223,7 @@ function overviewSnapshot(
     const store = openStatsStore(path, { readOnly: true })
     try {
       const range = windowMinutes(window, now)
-      const earlier = earlierTotals(store, window, range.fromMinute)
+      const earlier = earlierTotals(store, window, range)
       return {
         window,
         stats: 'ok',

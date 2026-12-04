@@ -97,12 +97,12 @@ const TILES: readonly TileSpec[] = [
     page: 'stats'
   },
   {
-    label: 'latency',
+    label: 'duration',
     read: (figures) => figures.averageMs,
     show: duration,
     kind: 'count',
     better: 'down',
-    hint: 'Average time a request took',
+    hint: 'Average time a request took, a stream to its last token',
     page: 'stats'
   },
   {

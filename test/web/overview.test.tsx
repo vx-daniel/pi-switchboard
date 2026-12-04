@@ -100,7 +100,9 @@ describe('the Overview (#439)', () => {
     expect(within(fallbacks).getByText('▼ 50.0%').className).toContain('text-success')
     expect(screen.getByText('Changes compare with the average of 2 earlier days.')).toBeTruthy()
     expect(
-      screen.getByText(/p50 800 ms · p95 4\.0 s \(over the 50 requests still in memory\)/u)
+      screen.getByText(
+        /request duration p50 800 ms · p95 4\.0 s \(over the 50 requests still in memory\)/u
+      )
     ).toBeTruthy()
   })
 

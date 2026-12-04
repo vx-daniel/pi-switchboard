@@ -94,7 +94,7 @@ function TrafficCard(card: {
           : `${String(now.requests)} requests · ${String(now.failed)} failed`}
         {latency === null
           ? ''
-          : ` · p50 ${duration(latency.p50Ms)} · p95 ${duration(latency.p95Ms)} (over the ${String(latency.count)} requests still in memory)`}
+          : ` · request duration p50 ${duration(latency.p50Ms)} · p95 ${duration(latency.p95Ms)} (over the ${String(latency.count)} requests still in memory)`}
       </p>
       {usage.data === undefined ? null : <Timeline timeline={usage.data.timeline} />}
     </section>
