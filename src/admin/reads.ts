@@ -42,7 +42,9 @@ import {
   activeRequests,
   type ActiveRequest,
   type FinishedRequest,
-  finishedRequests
+  finishedRequests,
+  type LoginTraffic,
+  loginTraffic
 } from '@proxy/server/active-requests'
 import { type ConsoleEvent, consoleEvents } from '@proxy/server/console-events'
 import { credentialsHealthReport } from '@proxy/server/health'
@@ -88,6 +90,11 @@ export interface AccountSnapshot extends ProviderCredentialStatus {
   readonly cooldowns: readonly Cooldown[]
   /** Its place in its provider's routing order, or `null` when it has none. */
   readonly place: LoginPlace | null
+  /**
+   * What the requests in memory say of it (#435): calls answered and made, when last called, its
+   * latest failure; `null` when none called it since the proxy started or they left memory.
+   */
+  readonly traffic: LoginTraffic | null
 }
 
 /** The Models page: the exposed models and aliases, and what the config says about them. */
@@ -153,6 +160,7 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     file.routing.logins
   )
   const cooldowns = activeCooldowns(now)
+  const traffic = loginTraffic([...activeRequests(), ...finishedRequests()])
   return accounts.map((account) => ({
     ...account,
     base: loginBase(account.provider).base,
@@ -160,7 +168,8 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     quota: providerQuota(account.provider, now) ?? null,
     belowReserve: providerBelowReserve(account.provider, file.routing.reserve, now) ?? null,
     cooldowns: cooldowns.filter((cooldown) => cooldown.provider === account.provider),
-    place: places.get(account.provider) ?? null
+    place: places.get(account.provider) ?? null,
+    traffic: traffic.get(account.provider) ?? null
   }))
 }
 

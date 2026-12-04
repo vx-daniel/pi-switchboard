@@ -31,6 +31,7 @@ import type { FailureClass, Reserve } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ConversionSuccess } from '@proxy/openai/messages'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
+import type { EffortReport } from '@proxy/openai/reasoning-effort'
 import type { Attempt, ResponseRoute } from '@proxy/openai/responses'
 import type { ChatCompletionRequest, ReasoningEffort } from '@proxy/openai/schemas'
 import { noteAvailability } from '@proxy/pi/availability'
@@ -41,7 +42,11 @@ import { canonicalModelId } from '@proxy/pi/model-id'
 import { recordQuota } from '@proxy/pi/quota'
 import { getRequestAuth } from '@proxy/pi/registry'
 import { type FailedResponse, resetAfterMs } from '@proxy/pi/reset-time'
-import { type ActiveRequestHandle, requestOutcome } from '@proxy/server/active-requests'
+import {
+  type ActiveRequestHandle,
+  type RequestAttempt,
+  requestOutcome
+} from '@proxy/server/active-requests'
 import { answeredEffort, withCandidateEffort } from '@proxy/server/alias-effort'
 import type { AnswerFormat } from '@proxy/server/answer-formats'
 import {
@@ -55,16 +60,11 @@ import {
   STORE_UNREACHABLE
 } from '@proxy/server/errors'
 import { type FailedAnswer, failureClass, logFallback } from '@proxy/server/failure-class'
-import {
-  HTTP_BAD_REQUEST,
-  HTTP_SERVICE_UNAVAILABLE,
-  HTTP_TOO_MANY_REQUESTS,
-  HTTP_UNAUTHORIZED
-} from '@proxy/server/http-status'
 import { attemptOf, recordCooldown, skipCooling } from '@proxy/server/route-cooldowns'
 import { nextFor, type RouteHops } from '@proxy/server/route-hops'
 import type { ChatRoute } from '@proxy/server/route-plan'
 import { skipBelowReserve } from '@proxy/server/route-reserve'
+import { calledStep, noteLastStep } from '@proxy/server/route-steps'
 import {
   recordRouteAttempt,
   recordRouteFailure,
@@ -72,9 +72,11 @@ import {
   recordRouteUsage,
   type RequestTags,
   routeKey,
+  routeUsageOf,
   streamFailureCounter
 } from '@proxy/server/route-totals'
 import type { ProxyEnv } from '@proxy/server/types'
+import { reportThrownFailure, reportUpstreamFailure } from '@proxy/server/upstream-failure-log'
 import { startingWith } from '@proxy/utils/async-iterables'
 import type { Context } from 'hono'
 import { stream as honoStream } from 'hono/streaming'
@@ -86,63 +88,6 @@ const chatLogger = proxyLogger('server', 'chat')
 export type ProxyContext = Context<ProxyEnv>
 /** A pi `Context`: system prompt, messages and tools. */
 export type PiContext = ConversionSuccess['context']
-
-/**
- * Logs a mapped upstream failure.
- *
- * @remarks
- * A line for the failure, plus a warning for rate limiting or overload (429, 503) so those can be
- * counted apart from real failures. A 400 is the client's doing (a field the provider refused, a
- * history too long for the model), and so is a 401 (the provider refused the client's own key),
- * so their line is a warning; any other failure is an error. The level follows the mapped status
- * on purpose: mapping decides whose fault a failure is (a credential problem a provider answers
- * with 400 maps to a 502, so it stays an error), and any future mapping to 400 is a client error
- * too. The provider's raw text is not logged here: `pi.complete` logs it once, at debug, beside
- * the line that names the call's model, alias and attempt (#339). The request's IDs come from the
- * logging context.
- *
- * @param mapped - the status and body the client gets
- * @returns `mapped`, unchanged
- */
-function reportUpstreamFailure(mapped: MappedUpstreamError): MappedUpstreamError {
-  const properties = {
-    status: mapped.status,
-    message: mapped.body.error.message,
-    code: mapped.body.error.code
-  }
-  if (mapped.status === HTTP_BAD_REQUEST || mapped.status === HTTP_UNAUTHORIZED) {
-    chatLogger.warn('Upstream refused the request with {status}: {message}', properties)
-  } else {
-    chatLogger.error('Upstream call failed with {status}: {message}', properties)
-  }
-  if (mapped.status === HTTP_TOO_MANY_REQUESTS || mapped.status === HTTP_SERVICE_UNAVAILABLE) {
-    chatLogger.warn('Upstream overloaded ({upstreamStatus}, {code})', {
-      upstreamStatus: mapped.status,
-      code: mapped.body.error.code ?? 'unknown'
-    })
-  }
-  return mapped
-}
-
-/**
- * Maps and logs a throw out of a started stream, as {@link reportUpstreamFailure} does, with the
- * thrown message at debug, never higher: some providers quote parts of the request back.
- *
- * @remarks
- * The one failure whose text the route logs: such a throw ends no upstream call, so `pi.complete`
- * never sees it (#339). It reaches the route only when the call has no idle timeout; with one, the
- * relay logs the text and sends on an error event instead.
- *
- * @param err - the thrown value; an `Error`'s message is both mapped and logged as the detail
- * @returns the status and body the client gets
- */
-function reportThrownFailure(err: unknown): MappedUpstreamError {
-  const mapped = reportUpstreamFailure(mapUpstreamError(err))
-  if (err instanceof Error) {
-    chatLogger.debug('Upstream error detail: {detail}', { detail: err.message })
-  }
-  return mapped
-}
 
 /**
  * Checks that a model's provider can be authenticated before it is called.
@@ -194,6 +139,8 @@ export type CredentialedStart =
       readonly kind: 'ready'
       readonly candidates: readonly ExposedModel[]
       readonly attempts: readonly Attempt[]
+      /** The same steps as `attempts`, with their logins, for the request's record (#435). */
+      readonly steps: readonly RequestAttempt[]
     }
   | { readonly kind: 'refused'; readonly answer: FailedAnswer }
 
@@ -269,10 +216,13 @@ export async function findCredentialedStart(
   tags: RequestTags
 ): Promise<CredentialedStart> {
   const attempts: Attempt[] = []
+  const steps: RequestAttempt[] = []
+  const keepStep = (step: RequestAttempt): number => steps.push(step)
   const chain: CheckedChain = { ...route, reserve: route.reserve ?? {}, alias, tags }
   let position = 0
   while (position < route.candidates.length) {
     if (skipsCandidate(chain, position, attempts)) {
+      noteLastStep(keepStep, route.candidates[position], attempts)
       position += 1
       continue
     }
@@ -280,10 +230,11 @@ export async function findCredentialedStart(
     if (candidate === undefined) break
     const refused = await checkCredential(candidate.model, upstreamApiKey)
     if (refused === undefined) {
-      return { kind: 'ready', candidates: route.candidates.slice(position), attempts }
+      return { kind: 'ready', candidates: route.candidates.slice(position), attempts, steps }
     }
     const nextPosition = passRefused(chain, position, refused, attempts)
     if (nextPosition === undefined) return { kind: 'refused', answer: refused }
+    noteLastStep(keepStep, candidate, attempts)
     position = nextPosition
   }
   throw new Error('A chat route has at least one candidate')
@@ -573,6 +524,7 @@ async function runAttempt(
       route: { alias: key.alias, attempt: step.attempt },
       onResult: (message) => {
         recordRouteUsage(key, message.usage)
+        job.active.used(routeUsageOf(message.usage))
       },
       // A request with its own key reports that key's account, not the login others share.
       onResponseHeaders:
@@ -595,15 +547,17 @@ async function runAttempt(
  * @param respond - the accepted attempt's responder
  * @param candidate - the model that answered
  * @param job - the alias, for the route
- * @param attempts - the failed attempts before it
+ * @param served - the failed attempts before it, and the effort asked for and applied on it
+ *   ({@link answeredEffort})
  * @returns the response
  */
 function answerWith(
   respond: (route: ResponseRoute) => Response,
   candidate: ExposedModel,
   job: DispatchJob,
-  attempts: readonly Attempt[]
+  served: { readonly attempts: readonly Attempt[]; readonly effort: EffortReport | undefined }
 ): Response {
+  const { attempts } = served
   if (attempts.length > 0) {
     chatLogger.info(
       'Alias {alias} answered by {model} on {login} after {failedCount} failed attempts',
@@ -622,7 +576,7 @@ function answerWith(
     ...(login === undefined ? {} : { login }),
     ...(job.alias === undefined ? {} : { alias: job.alias }),
     attempts,
-    reasoningEffort: answeredEffort(job.request, candidate, job.defaultReasoningEffort)
+    reasoningEffort: served.effort
   })
 }
 
@@ -700,12 +654,18 @@ async function tryCandidate(
     checkFirst: position > 0,
     attempt: attempts.length + 1
   })
-  if (outcome.kind === 'final') return { response: outcome.response }
+  if (outcome.kind === 'final') {
+    job.active.attempted(calledStep(candidate, sentAt, { outcome: 'ended' }))
+    return { response: outcome.response }
+  }
   if (outcome.kind === 'answered') {
     if (sharedLogin) clearCooldowns(loginSubject(candidate), sentAt)
-    return { response: answerWith(outcome.respond, candidate, job, attempts) }
+    const effort = answeredEffort(job.request, candidate, job.defaultReasoningEffort)
+    job.active.attempted(calledStep(candidate, sentAt, { outcome: 'served', effort }))
+    return { response: answerWith(outcome.respond, candidate, job, { attempts, effort }) }
   }
   const failed = failureClass(outcome.answer)
+  job.active.attempted(calledStep(candidate, sentAt, { outcome: 'failed', failure: failed }))
   const waitMs = recordFailedCall(candidate, job, outcome.answer, captured)
   const next = moveOn(job, position, failed, attempts)
   if (next !== undefined) return { next }
@@ -766,6 +726,7 @@ export async function dispatchChat(honoContext: ProxyContext, job: DispatchJob):
   let position = 0
   while (position < job.candidates.length) {
     if (skipsCandidate(job, position, attempts)) {
+      noteLastStep((step) => job.active.attempted(step), job.candidates[position], attempts)
       position += 1
       continue
     }

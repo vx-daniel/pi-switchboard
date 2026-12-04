@@ -11,13 +11,17 @@
  * model are kept, and apart from them the last {@link REJECTED_KEPT} rejected ones, oldest dropped
  * first, so a flood of rejected requests can't push out the others. No HTTP route serves this.
  *
- * An entry holds the request's ID, the route and timings, never message content, the request's
- * `user`, or a credential.
+ * An entry holds the request's ID, the route and timings, each attempt's model, login and failure
+ * class (#435), and the tokens and estimated cost of its upstream calls; never message content,
+ * the request's `user`, or a credential.
  *
  * @packageDocumentation
  */
 
+import type { FailureClass } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
+import type { ReasoningEffort } from '@proxy/openai/schemas'
+import type { RouteUsage } from '@proxy/server/route-totals'
 import { notifyListeners } from '@proxy/utils/listeners'
 
 /** Logger for a listener that throws: the chat route's category, as the dispatcher records here. */
@@ -38,6 +42,36 @@ export const REJECTED_KEPT = 100
  * credential pi can't resolve, a remote image or a message it can't convert).
  */
 export type RequestOutcome = 'ok' | 'failed' | 'left' | 'rejected'
+
+/**
+ * How one step of a request's route ended: the model answered, it was called and failed, it was
+ * passed over without a call (cooling down, or below its quota reserve), or the request ended
+ * there without an answer (the client left, or the proxy is stopping).
+ */
+export type AttemptOutcome = 'served' | 'failed' | 'skipped' | 'ended'
+
+/** One step of a request's route (#435), as the dispatch took it. */
+export interface RequestAttempt {
+  /** The canonical `provider/model-id`. */
+  readonly model: string
+  /** The login it went to (`anthropic`, `anthropic-2`), whether or not the model has another. */
+  readonly login: string
+  readonly outcome: AttemptOutcome
+  /**
+   * Why the route moved past it: a failure's class (absent for a failure with none, such as a
+   * 400), the class it is cooling down from, or `quota` below its reserve. Absent when served.
+   */
+  readonly failure?: FailureClass | 'quota'
+  /** When it was called or passed over, in milliseconds since the epoch. */
+  readonly at: number
+  /**
+   * How long the call took until the model accepted the request or it failed; absent when passed
+   * over. A served stream's own length is the request's.
+   */
+  readonly durationMs?: number
+  /** The effort the served model ran at (`x_pi.reasoning_effort.applied`); only when served. */
+  readonly reasoningEffort?: ReasoningEffort | null
+}
 
 /** One chat request in flight. */
 export interface ActiveRequest {
@@ -64,6 +98,10 @@ export interface ActiveRequest {
   readonly startedAt: number
   /** When a stream's first event arrived; `undefined` until then, and for a plain request. */
   readonly firstEventAt: number | undefined
+  /** The steps its route took so far, in order. */
+  readonly attempts: readonly RequestAttempt[]
+  /** Its upstream calls' tokens and estimated cost, added up; `undefined` before the first ends. */
+  readonly usage: RouteUsage | undefined
 }
 
 /**
@@ -92,12 +130,17 @@ export interface RejectedRequest {
 
 /**
  * What a request starts with: its project and job as the request context holds them, `undefined`
- * for none.
+ * for none, and the steps its route took before the dispatch (the credential preflight's skips
+ * and refusals), none when left out.
  */
 export type ActiveRequestStart = Pick<
   ActiveRequest,
   'requestId' | 'alias' | 'model' | 'stream' | 'promptCacheKey'
-> & { readonly project: string | undefined; readonly job: string | undefined }
+> & {
+  readonly project: string | undefined
+  readonly job: string | undefined
+  readonly attempts?: readonly RequestAttempt[]
+}
 
 /** The dispatcher's handle on one request in flight. */
 export interface ActiveRequestHandle {
@@ -108,6 +151,18 @@ export interface ActiveRequestHandle {
    * @param attempt - the attempt's number, from 1
    */
   attempt(model: string, attempt: number): void
+  /**
+   * Adds a step its route took.
+   *
+   * @param step - the step
+   */
+  attempted(step: RequestAttempt): void
+  /**
+   * Adds an upstream call's tokens and cost.
+   *
+   * @param call - the call's usage
+   */
+  used(call: RouteUsage): void
   /**
    * Marks the stream's first event: the request is relaying its stream, which
    * {@link ActiveRequestHandle.settled} leaves to {@link ActiveRequestHandle.end}.
@@ -221,6 +276,8 @@ export function recordRejectedRequest(rejected: RejectedRequest, now: number = D
     job: null,
     startedAt: rejected.startedAt,
     firstEventAt: undefined,
+    attempts: [],
+    usage: undefined,
     outcome: 'rejected',
     endedAt: now,
     status: rejected.status
@@ -246,7 +303,9 @@ export function beginActiveRequest(
     job: start.job ?? null,
     attempt: 1,
     startedAt: now,
-    firstEventAt: undefined
+    firstEventAt: undefined,
+    attempts: start.attempts ?? [],
+    usage: undefined
   })
   notify()
   /**
@@ -255,20 +314,53 @@ export function beginActiveRequest(
    * @param fields - the new values
    */
   const update = (
-    fields: Partial<Pick<ActiveRequest, 'model' | 'attempt' | 'firstEventAt'>>
+    fields: Partial<
+      Pick<ActiveRequest, 'model' | 'attempt' | 'firstEventAt' | 'attempts' | 'usage'>
+    >
   ): void => {
     const current = requests.get(key)
     if (current === undefined) return
     requests.set(key, { ...current, ...fields })
     notify()
   }
+  /**
+   * Changes fields of the request from what it holds now, while it is still in flight.
+   *
+   * @param change - the new fields, from the current request
+   */
+  const updateFrom = (
+    change: (current: ActiveRequest) => Partial<Pick<ActiveRequest, 'attempts' | 'usage'>>
+  ): void => {
+    const current = requests.get(key)
+    if (current !== undefined) update(change(current))
+  }
   return {
     attempt: (model, attempt) => update({ model, attempt }),
+    attempted: (step) => updateFrom((current) => ({ attempts: [...current.attempts, step] })),
+    used: (call) => updateFrom((current) => ({ usage: addUsage(current.usage, call) })),
     streaming: (at = Date.now()) => update({ firstEventAt: at }),
     end: (outcome, at = Date.now()) => finish(key, outcome, at),
     settled: (outcome, at = Date.now()) => {
       if (requests.get(key)?.firstEventAt === undefined) finish(key, outcome, at)
     }
+  }
+}
+
+/**
+ * Adds one upstream call's usage to a request's.
+ *
+ * @param total - the request's usage so far, or `undefined` before its first call
+ * @param call - the call's
+ * @returns the sum
+ */
+function addUsage(total: RouteUsage | undefined, call: RouteUsage): RouteUsage {
+  if (total === undefined) return call
+  return {
+    inputTokens: total.inputTokens + call.inputTokens,
+    outputTokens: total.outputTokens + call.outputTokens,
+    cacheReadTokens: total.cacheReadTokens + call.cacheReadTokens,
+    cacheWriteTokens: total.cacheWriteTokens + call.cacheWriteTokens,
+    costUsd: total.costUsd + call.costUsd
   }
 }
 
@@ -290,6 +382,58 @@ export function finishedRequests(): readonly FinishedRequest[] {
   return [...finished, ...rejectedKept]
     .toSorted((left, right) => right.sequence - left.sequence)
     .map((kept) => kept.request)
+}
+
+/** What the requests in memory say about one login (#435): its calls, and its latest failure. */
+export interface LoginTraffic {
+  /** Calls it answered. */
+  readonly served: number
+  /** Calls made to it: answered, failed, or ended without an answer. A skip is no call. */
+  readonly tried: number
+  /** When it was last called, in milliseconds since the epoch. */
+  readonly lastUsedAt: number
+  /** Its latest failed call: when, and its class (`null` for a failure with none, such as a 400). */
+  readonly lastFailure: { readonly at: number; readonly failure: FailureClass | null } | null
+}
+
+/**
+ * Works out each login's traffic from requests' routes: only what memory holds, so it starts
+ * empty after a restart.
+ *
+ * @param chats - the requests, in any order
+ * @returns each login that was called, by login ID
+ */
+export function loginTraffic(chats: readonly ActiveRequest[]): ReadonlyMap<string, LoginTraffic> {
+  const traffic = new Map<string, LoginTraffic>()
+  for (const chat of chats) {
+    for (const step of chat.attempts) {
+      if (step.outcome !== 'skipped') {
+        traffic.set(step.login, addCall(traffic.get(step.login), step))
+      }
+    }
+  }
+  return traffic
+}
+
+/**
+ * Adds one call to a login's traffic.
+ *
+ * @param before - its traffic so far, or `undefined` for none
+ * @param step - the call
+ * @returns the traffic with it
+ */
+function addCall(before: LoginTraffic | undefined, step: RequestAttempt): LoginTraffic {
+  const lastFailure = before?.lastFailure ?? null
+  const failedLater =
+    step.outcome === 'failed' && (lastFailure === null || step.at > lastFailure.at)
+  // A call fails with a class it was called for, never `quota`, which only a skip has.
+  const failure = step.failure === undefined || step.failure === 'quota' ? null : step.failure
+  return {
+    served: (before?.served ?? 0) + (step.outcome === 'served' ? 1 : 0),
+    tried: (before?.tried ?? 0) + 1,
+    lastUsedAt: Math.max(before?.lastUsedAt ?? step.at, step.at),
+    lastFailure: failedLater ? { at: step.at, failure } : lastFailure
+  }
 }
 
 /**
