@@ -447,6 +447,8 @@ describe('the stats store', () => {
   // and the second ran the migration the first had just committed (`duplicate column`), so that
   // proxy lost its stats (#328 review). The other proxy is a child process holding the write lock
   // while it migrates; this one reads the version, waits for the lock, and must not migrate again.
+  // The child holds the lock for half a second, past the 250 ms a recorded write waits: opening
+  // must wait longer, or a slow migration elsewhere (a loaded CI runner) costs this proxy its stats.
   test('opens a file another process migrated while it waited', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-stats-'))
     directories.push(directory)
@@ -462,7 +464,7 @@ describe('the stats store', () => {
       `const db = new DatabaseSync(${JSON.stringify(path)})`,
       "db.exec('BEGIN IMMEDIATE')",
       "process.stdout.write('locked\\n')",
-      'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)',
+      'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)',
       "db.exec('ALTER TABLE request_minutes ADD COLUMN prompt_cache_key_requests INTEGER NOT NULL DEFAULT 0')",
       "db.exec('PRAGMA user_version = 2')",
       "db.exec('COMMIT')"
