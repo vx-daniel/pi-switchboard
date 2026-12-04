@@ -65,9 +65,18 @@ export interface RouteTotals {
   readonly costUsd: number
 }
 
+/** The labels a request's usage is counted under, as its headers named them; unset for none. */
+export interface RequestTags {
+  /** `X-Switchboard-Project` (#366). */
+  readonly project: string | undefined
+  /** `X-Switchboard-Job` (#403). */
+  readonly job: string | undefined
+}
+
 /**
- * The route an attempt ran on, and the project it ran for. A row is keyed by the route only: the
- * totals since start add every project together, and the stats split them (#366).
+ * The route an attempt ran on, and the project and job it ran for. A row is keyed by the route
+ * only: the totals since start add every project and job together, and the stats split them
+ * (#366, #403).
  */
 export interface RouteKey {
   /** The alias the request named, or `null`. */
@@ -78,6 +87,8 @@ export interface RouteKey {
   readonly model: string
   /** The project the request named (`X-Switchboard-Project`), or `null`. */
   readonly project: string | null
+  /** The job the request named (`X-Switchboard-Job`), or `null`. */
+  readonly job: string | null
 }
 
 /** A row while it is counted: the same fields, writable. */
@@ -209,23 +220,25 @@ export function recordRouteUsage(key: RouteKey, usage: Usage): void {
 }
 
 /**
- * Names the route an attempt runs on, for the project it runs for.
+ * Names the route an attempt runs on, for the project and job it runs for.
  *
  * @param alias - the alias the request named, or `undefined`
  * @param candidate - the model the attempt goes to
- * @param project - the project the request named, or `undefined`
- * @returns the alias (`null` for none), the provider, the canonical model ID and the project
+ * @param tags - the project and job the request named
+ * @returns the alias (`null` for none), the provider, the canonical model ID, the project and the
+ *   job
  */
 export function routeKey(
   alias: string | undefined,
   candidate: ExposedModel,
-  project: string | undefined
+  tags: RequestTags
 ): RouteKey {
   return {
     alias: alias ?? null,
     provider: candidate.model.provider,
     model: candidate.canonicalId,
-    project: project ?? null
+    project: tags.project ?? null,
+    job: tags.job ?? null
   }
 }
 

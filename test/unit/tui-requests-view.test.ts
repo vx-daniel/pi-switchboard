@@ -62,6 +62,7 @@ function chatFor(request: HttpRequest, fields: Partial<ActiveRequest> = {}): Act
     stream: true,
     promptCacheKey: false,
     project: null,
+    job: null,
     startedAt: request.startedAt,
     firstEventAt: undefined,
     ...fields

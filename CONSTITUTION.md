@@ -1,21 +1,21 @@
 <!--
 Sync Impact Report
-Version change: 3.16.0 → 3.17.0 (MINOR)
-Rationale: #422. pi's Bedrock Converse adapter sends a reasoning model that is neither Claude nor
-GPT an effort only as its `thinkingLevelMap` names the level; Amazon Ergo, Nova, Grok and others
-have no map, so no effort reaches them, and the proxy reported one as applied. Clients such as
-j5's agents send `reasoning_effort` on every request, so a `422` would make every such model
-unusable from them, as with `temperature` on Codex. Principle I lists a new drop: the request's
-effort on such a model is not sent, is logged, and is reported as `applied: null`; no default is
-filled for it.
-MINOR: a new permitted drop in principle I's exception list.
+Version change: 3.17.0 → 3.17.1 (PATCH)
+Rationale: #403. Principle I's list of today's non-standard routes names
+`GET /v1/switchboard/jobs/{job}/usage`, one job's usage from the stats file, as 3.5.1 named the
+usage route. The decision to add it is recorded in PLAN.md ("Usage by job (#403)").
+PATCH: the list is descriptive; the rule for non-standard routes is unchanged.
 Modified sections:
-- Principle I: "Defaults are not drops" (no default on a model that takes no effort), and the
-  exception list (`reasoning_effort` on a model pi sends no effort to)
+- Principle I: the list of non-standard routes
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" (the list of permitted drops)
-- ✅ PLAN.md, docs/api.md, docs/migration.md (in #423)
+- ✅ PLAN.md, docs/api.md (in #424)
+- ✅ AGENTS.md: no change; it names the `/v1/switchboard/` prefix, not each route
 Follow-up TODOs: none.
+
+3.17.0 (2026-12-03): #422. `reasoning_effort` on a model pi sends no effort to (Amazon Ergo and
+others on Bedrock) is a listed drop in principle I: not sent, logged, reported as
+`applied: null`, and no default filled for it, since clients that send an effort on every request
+would otherwise get a `422` from every such model. MINOR: a new permitted drop.
 
 3.16.0 (2026-12-01): #408. The proxy runs pi from an agent directory set only by its own setting
 or default (`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and
@@ -149,7 +149,7 @@ Exceptions: a request field MAY be dropped instead of rejected only where it is 
 
 Three kinds of route sit outside the stable surface, and only these:
 - Operational endpoints: `GET /healthz`, `/healthz/models`, `/healthz/creds`, and the opt-in docs page `GET /docs` (Swagger UI for the OpenAPI document). Only `/healthz` and `/docs` may skip proxy authentication; none may return a credential, and `/docs` MUST name no model or provider.
-- Non-standard routes, which MUST live under `/v1/switchboard/` (today `GET /v1/switchboard/models`, usage from the stats file at `GET /v1/switchboard/usage`, ending cooldowns early at `DELETE /v1/switchboard/cooldowns`, and the API's OpenAPI document at `GET /v1/switchboard/openapi.json`). Non-OpenAI capability data goes there, never onto the standard model objects. Of these, only the document may skip proxy authentication, and it MUST name no model, provider or credential. On the API listener, only the cooldowns route writes state, and only the cooldowns fallback chains read: it calls no provider and changes no configuration.
+- Non-standard routes, which MUST live under `/v1/switchboard/` (today `GET /v1/switchboard/models`, usage from the stats file at `GET /v1/switchboard/usage` and one job's at `GET /v1/switchboard/jobs/{job}/usage`, ending cooldowns early at `DELETE /v1/switchboard/cooldowns`, and the API's OpenAPI document at `GET /v1/switchboard/openapi.json`). Non-OpenAI capability data goes there, never onto the standard model objects. Of these, only the document may skip proxy authentication, and it MUST name no model, provider or credential. On the API listener, only the cooldowns route writes state, and only the cooldowns fallback chains read: it calls no provider and changes no configuration.
 - Admin routes, which MUST live under `/admin/` on the opt-in admin listener and never on the API listener (#367): the admin UI and its JSON API. Apart from the sign-in routes, they require an operator's GitHub session, never proxy authentication; an operator session admits to no other route, and the proxy token admits to none of these. They may read what the console shows. An operator in the editor role may change what the console changes, except the proxy token: `proxy-config.json` settings, aliases, the logins' order, disabled list and labels, and cooldowns. Every change is logged with the operator's GitHub login. They MUST NOT show, accept, add, replace or remove a provider credential or the proxy token.
 
 Adding a route to any of these groups, or to the stable surface, requires an explicit decision recorded in `PLAN.md`.
@@ -256,4 +256,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.17.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-03
+**Version**: 3.17.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-04

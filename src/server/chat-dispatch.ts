@@ -70,6 +70,7 @@ import {
   recordRouteFailure,
   recordRouteFallback,
   recordRouteUsage,
+  type RequestTags,
   routeKey,
   streamFailureCounter
 } from '@proxy/server/route-totals'
@@ -196,11 +197,11 @@ export type CredentialedStart =
     }
   | { readonly kind: 'refused'; readonly answer: FailedAnswer }
 
-/** A route whose credentials are checked: its candidates, hops and reserve, alias and project. */
+/** A route whose credentials are checked: its candidates, hops and reserve, alias and tags. */
 type CheckedChain = ChatRoute & {
   readonly reserve: Reserve
   readonly alias: string | undefined
-  readonly project: string | undefined
+  readonly tags: RequestTags
 }
 
 /**
@@ -227,7 +228,7 @@ function passRefused(
 ): number | undefined {
   const candidate = chain.candidates[position]
   if (refused === PROXY_STOPPING || candidate === undefined) return undefined
-  const key = routeKey(chain.alias, candidate, chain.project)
+  const key = routeKey(chain.alias, candidate, chain.tags)
   const failure: FailureClass = refused === STORE_UNREACHABLE ? 'unavailable' : 'auth'
   if (failure === 'auth') {
     recordRouteAttempt(key)
@@ -258,17 +259,17 @@ function passRefused(
  * @param route - the planned candidates, fallback classes and quota reserve (none when absent)
  * @param upstreamApiKey - the `X-Switchboard-Upstream-Api-Key` value, or `undefined`
  * @param alias - the alias whose chain it is, for the log
- * @param project - the project the request named, for the stats; `undefined` for none
+ * @param tags - the project and job the request named, for the stats
  * @returns the candidates from that one on, with the attempts skipped, or the last 502 answer
  */
 export async function findCredentialedStart(
   route: ChatRoute & { readonly reserve?: Reserve | undefined },
   upstreamApiKey: string | undefined,
   alias: string | undefined,
-  project: string | undefined
+  tags: RequestTags
 ): Promise<CredentialedStart> {
   const attempts: Attempt[] = []
-  const chain: CheckedChain = { ...route, reserve: route.reserve ?? {}, alias, project }
+  const chain: CheckedChain = { ...route, reserve: route.reserve ?? {}, alias, tags }
   let position = 0
   while (position < route.candidates.length) {
     if (skipsCandidate(chain, position, attempts)) {
@@ -293,8 +294,8 @@ export interface DispatchJob extends RouteHops {
   readonly requestId: string
   /** The alias the request named (#66): reported as `x_pi.alias`. */
   readonly alias: string | undefined
-  /** The project the request named (`X-Switchboard-Project`, #366), for the stats. */
-  readonly project: string | undefined
+  /** The project and job the request named (#366, #403), for the stats and the usage export. */
+  readonly tags: RequestTags
   /** The candidates in order. The first one's credential was already checked. */
   readonly candidates: readonly ExposedModel[]
   /** The quota reserve per login (`routing.reserve`, #69). */
@@ -408,7 +409,7 @@ async function attemptStream(
     return upstreamFailure(mapFailedCall(first.value.error), options)
   }
 
-  const key = routeKey(job.alias, candidate, job.project)
+  const key = routeKey(job.alias, candidate, job.tags)
   const respond = (route: ResponseRoute): Response => {
     honoContext.header('content-type', 'text/event-stream')
     honoContext.header('cache-control', 'no-cache')
@@ -558,7 +559,7 @@ async function runAttempt(
     return { outcome, captured: undefined }
   }
   let captured: FailedResponse | undefined
-  const key = routeKey(job.alias, candidate, job.project)
+  const key = routeKey(job.alias, candidate, job.tags)
   const capturing: DispatchJob = {
     ...job,
     request: withCandidateEffort(job.request, job.alias, candidate, job.defaultReasoningEffort),
@@ -662,7 +663,7 @@ function moveOn(
   const nextPosition = nextFor(job.candidates, position, job, failed)
   const next = nextPosition === undefined ? undefined : job.candidates[nextPosition]
   if (candidate === undefined || next === undefined || failed === undefined) return undefined
-  recordRouteFallback(routeKey(job.alias, candidate, job.project))
+  recordRouteFallback(routeKey(job.alias, candidate, job.tags))
   logFallback(job.alias, { failed: candidate, next, failure: failed, attempt: attempts.length + 1 })
   attempts.push({ ...attemptOf(candidate), reason: failed })
   return nextPosition
@@ -692,7 +693,7 @@ async function tryCandidate(
   // say nothing about the login other clients share (#181 review).
   const sharedLogin = job.options.upstreamApiKey === undefined
   const sentAt = Date.now()
-  const key = routeKey(job.alias, candidate, job.project)
+  const key = routeKey(job.alias, candidate, job.tags)
   job.active.attempt(candidate.canonicalId, attempts.length + 1)
   recordRouteAttempt(key)
   const { outcome, captured } = await runAttempt(honoContext, candidate, job, {
@@ -734,7 +735,7 @@ function recordFailedCall(
   captured: FailedResponse | undefined
 ): number | undefined {
   if (answer === STORE_UNREACHABLE) return undefined
-  const key = routeKey(job.alias, candidate, job.project)
+  const key = routeKey(job.alias, candidate, job.tags)
   const failed = failureClass(answer)
   // A request with its own upstream key isn't using the proxy's login, so its 429s say nothing
   // about the login other clients share (#181 review).

@@ -58,6 +58,7 @@ import {
   HTTP_NOT_FOUND,
   HTTP_UNPROCESSABLE_ENTITY
 } from '@proxy/server/http-status'
+import { createJobUsageAnswer } from '@proxy/server/job-usage'
 import { jsonBodyMiddleware } from '@proxy/server/middleware'
 import {
   chatHeadersSchema,
@@ -66,6 +67,8 @@ import {
   cooldownsQuerySchema,
   createChatCompletionDescription,
   firstQueryValue,
+  jobPathSchema,
+  jobUsageDescription,
   listModelCapabilitiesDescription,
   listModelsDescription,
   modelPathSchema,
@@ -413,12 +416,12 @@ async function runChat(
 
   // Upstream credentials first: a request that cannot reach any provider must not make the proxy
   // fetch anything on its behalf (#109 review).
-  const project = context.get('project')
+  const tags = { project: context.get('project'), job: context.get('job') }
   const start = await findCredentialedStart(
     { ...route, reserve: requestConfig.reserve },
     upstreamApiKey,
     resolved.alias,
-    project
+    tags
   )
   if (start.kind === 'refused') return context.json(start.answer.body, start.answer.status)
 
@@ -437,7 +440,8 @@ async function runChat(
     stream: request.stream === true,
     // Whether a key was sent (`null` is none), for the stats' count (#299); never the key itself.
     promptCacheKey: typeof request.prompt_cache_key === 'string',
-    project
+    project: tags.project,
+    job: tags.job
   })
   context.set('chatDispatched', true)
   // The client's disconnect only. The dispatch reads it to tell a client that left from an
@@ -449,7 +453,7 @@ async function runChat(
     const response = await dispatchChat(context, {
       requestId,
       alias: resolved.alias,
-      project,
+      tags,
       candidates: start.candidates,
       fallbackOn: route.fallbackOn,
       loginFallbackOn: route.loginFallbackOn,
@@ -516,6 +520,24 @@ function addSwitchboardRoutes(
     validator('query', usageQuerySchema),
     (context) => {
       const answer = answerUsage(firstQueryValue(context.req.valid('query').window), Date.now())
+      return context.json(answer.body, answer.status)
+    }
+  )
+
+  // --- GET /v1/switchboard/jobs/{job}/usage ---
+  // One job's upstream calls from the stats file (#403): the job is the key a client sent in
+  // `X-Switchboard-Job`, URL-encoded in the path.
+  const answerJobUsage = createJobUsageAnswer(config.statsEnabled)
+  routes.get(
+    `${SWITCHBOARD_PREFIX}/jobs/:job{.+}/usage`,
+    describeRoute(jobUsageDescription),
+    validator('param', jobPathSchema, (result, context) =>
+      result.success
+        ? undefined
+        : context.json(invalidRequest('`job` is not a valid job key', 'job'), HTTP_BAD_REQUEST)
+    ),
+    (context) => {
+      const answer = answerJobUsage(context.req.valid('param').job)
       return context.json(answer.body, answer.status)
     }
   )

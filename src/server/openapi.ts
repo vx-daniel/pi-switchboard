@@ -22,12 +22,14 @@
  * @packageDocumentation
  */
 
+import { JobKeySchema } from '@proxy/config/jobs'
 import { openAIModelListSchema, openAIModelSchema, piModelListSchema } from '@proxy/openai/models'
 import { openAIChatCompletionSchema } from '@proxy/openai/responses'
 import { chatCompletionRequestSchema } from '@proxy/openai/schemas'
 import { sseChunkSchema } from '@proxy/openai/sse'
 import { clearedCooldownsSchema } from '@proxy/server/cooldowns'
 import { openAIErrorSchema } from '@proxy/server/errors'
+import { jobUsageSchema } from '@proxy/server/job-usage'
 import { usageSchema } from '@proxy/server/usage'
 import { type DescribeRouteOptions, type GenerateSpecOptions, resolver } from 'hono-openapi'
 import * as z from 'zod'
@@ -36,9 +38,9 @@ import * as z from 'zod'
 // The validators both check the request and put these into the document, so a parameter is
 // described where it is read and nowhere else. The path, header and query schemas accept any
 // value the request can carry (a path parameter and a header are always one string, a query may
-// repeat), so their validators never fail and need no hook: hono-openapi's own failure answer is
-// not in OpenAI's error shape. Only the chat and Responses bodies can fail, and their hooks answer
-// in OpenAI's.
+// repeat), so their validators never fail and need no hook. hono-openapi's own failure answer is
+// not in OpenAI's error shape. Only the chat and Responses bodies, and the job key of
+// `GET /v1/switchboard/jobs/{job}/usage`, can fail, and their hooks answer in OpenAI's.
 
 /**
  * The model detail route's path: the model ID, which may span slashes. Surrounding spaces are
@@ -54,6 +56,17 @@ export const modelPathSchema = z.object({
         'A public model ID, or a canonical `provider/model-id` of an exposed model. IDs may contain ' +
         '`/`: send it URL-encoded (`%2F`) or as is.'
     })
+})
+
+/**
+ * The job usage route's path: the job key, URL-decoded by the router. Its validator's hook answers
+ * a key that is not one in OpenAI's error shape.
+ */
+export const jobPathSchema = z.object({
+  job: JobKeySchema.meta({
+    description:
+      'The job key the client sent in `X-Switchboard-Job`; URL-encode it (`%2F` for `/`, `%23` for `#`).'
+  })
 })
 
 /**
@@ -79,8 +92,8 @@ export const chatHeadersSchema = z.object({
         'stored credential. ' +
         'Before the rename it was `X-Pi-Upstream-Api-Key`, which is now rejected with 400.'
     }),
-  // Checked by the project middleware (`src/server/project-header.ts`) before this validator
-  // runs; here only described, since with proxy auth off any value is ignored, never refused.
+  // Checked by the label middleware (`src/server/request-tags.ts`) before this validator runs;
+  // here only described, since with proxy auth off any value is ignored, never refused.
   'x-switchboard-project': z
     .string()
     .trim()
@@ -91,6 +104,17 @@ export const chatHeadersSchema = z.object({
         '(1 to 64 characters: a letter or digit, then letters, digits and `._:/@-`). Read only ' +
         'with proxy auth on: without a token it is ignored. With auth on, an invalid label is ' +
         'refused with 400.'
+    }),
+  'x-switchboard-job': z
+    .string()
+    .trim()
+    .optional()
+    .meta({
+      description:
+        'The job this request counts under for `GET /v1/switchboard/jobs/{job}/usage` and the ' +
+        'usage export (1 to 256 characters: a letter or digit, then letters, digits and ' +
+        '`._:/@#+=-`). Never sent upstream. Read only with proxy auth on: without a token it is ' +
+        'ignored. With auth on, an invalid key is refused with 400.'
     })
 })
 
@@ -329,6 +353,27 @@ export const usageDescription: DescribeRouteOptions = {
     200: jsonResponse('The usage over the window.', usageSchema),
     400: errorResponse('`window` is not `today`, `week` or `all`.'),
     401: UNAUTHORIZED,
+    503: errorResponse(
+      'Stats are off (`--no-stats`), or the stats file could not be read (`stats_unavailable`).'
+    )
+  }
+}
+
+/** `GET /v1/switchboard/jobs/{job}/usage`. */
+export const jobUsageDescription: DescribeRouteOptions = {
+  operationId: 'getJobUsage',
+  tags: [SWITCHBOARD_TAG],
+  summary: 'Usage of one job, from the stats file',
+  description:
+    "Not OpenAI's (#403): the upstream calls one job made, by the login that served each and the " +
+    'model: attempts, failures, 429s, fallbacks, tokens and cost, over every minute the stats keep. ' +
+    'A job is the key a client sent in `X-Switchboard-Job`, counted with proxy auth on; it is ' +
+    'URL-encoded in the path. Counts only: never message content or a credential.',
+  responses: {
+    200: jsonResponse('The job usage.', jobUsageSchema),
+    400: errorResponse('`job` is not a valid job key (`invalid_request_error`, `param: job`).'),
+    401: UNAUTHORIZED,
+    404: errorResponse('The stats hold no usage for this job (`invalid_request_error`).'),
     503: errorResponse(
       'Stats are off (`--no-stats`), or the stats file could not be read (`stats_unavailable`).'
     )

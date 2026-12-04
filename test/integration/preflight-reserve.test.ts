@@ -150,7 +150,7 @@ describe('the credential preflight', () => {
       { ...route, reserve: { 'no-credential': 0.2 } },
       undefined,
       ALIAS,
-      undefined
+      { project: undefined, job: undefined }
     )
     clearAllQuotas()
 

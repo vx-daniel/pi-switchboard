@@ -53,6 +53,7 @@ function request(fields: Partial<ActiveRequest>, ageMs = 12_000): ActiveRequest 
     stream: true,
     promptCacheKey: false,
     project: null,
+    job: null,
     firstEventAt: undefined,
     startedAt: NOW - ageMs,
     ...fields

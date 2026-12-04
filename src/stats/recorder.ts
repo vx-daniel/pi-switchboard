@@ -15,11 +15,15 @@
 import { join } from 'node:path'
 
 import { switchboardAgentDir } from '@proxy/config/agent-dir'
+import { MAX_JOB_KEY_LENGTH } from '@proxy/config/jobs'
 import { MAX_PROJECT_LENGTH } from '@proxy/config/projects'
 import { proxyLogger } from '@proxy/logging'
 import { type FinishedRequest, onActiveRequestsChange } from '@proxy/server/active-requests'
 import { recordConsoleEvent } from '@proxy/server/console-events'
 import { onRouteTotalsChange, type RouteEvent, type RouteUsage } from '@proxy/server/route-totals'
+import { boundedNames } from '@proxy/stats/bounded-names'
+import { addJobEvent } from '@proxy/stats/job-recorder'
+import { type JobMinute, OTHER_JOB } from '@proxy/stats/job-store'
 import { OTHER_PROJECT, type ProjectMinute } from '@proxy/stats/project-store'
 import { openStatsStore } from '@proxy/stats/store'
 import type {
@@ -57,6 +61,11 @@ const OTHER_REJECTED_MODEL = '(other)'
  * client's label (#366), so it is bounded as a rejected model name is.
  */
 const MAX_PROJECTS_PER_MINUTE = 50
+/**
+ * Distinct jobs kept per minute, before the rest are {@link OTHER_JOB}: a job is the client's
+ * label (#403), bounded as a project is.
+ */
+const MAX_JOBS_PER_MINUTE = 100
 
 /** How the recorder runs; the defaults are the production ones. */
 export interface RecorderOptions {
@@ -77,6 +86,7 @@ interface Pending {
   readonly attempts: Map<string, Mutable<AttemptMinute>>
   readonly failures: Map<string, Mutable<FailureMinute>>
   readonly projects: Map<string, Mutable<ProjectMinute>>
+  readonly jobs: Map<string, Mutable<JobMinute>>
 }
 
 /**
@@ -85,7 +95,13 @@ interface Pending {
  * @returns the counts
  */
 function emptyPending(): Pending {
-  return { requests: new Map(), attempts: new Map(), failures: new Map(), projects: new Map() }
+  return {
+    requests: new Map(),
+    attempts: new Map(),
+    failures: new Map(),
+    projects: new Map(),
+    jobs: new Map()
+  }
 }
 
 /**
@@ -149,37 +165,6 @@ function addFinished(pending: Pending, request: FinishedRequest, model: string):
   }
   if (request.promptCacheKey) row.promptCacheKeyRequests += 1
   pending.requests.set(id, row)
-}
-
-/** How {@link boundedNames} bounds a name a client chose. */
-interface NameBounds {
-  /** The longest name kept; a longer one is cut. */
-  readonly maxLength: number
-  /** Distinct names kept per minute. */
-  readonly perMinute: number
-  /** What names past {@link NameBounds.perMinute} are filed under. */
-  readonly other: string
-}
-
-/**
- * Bounds what a name the client chose puts on disk: a rejected request's model name, or a
- * request's project (#366), each of which a client can send any of. A name is cut to its longest,
- * and past the distinct names a minute keeps the rest are filed under one, so a client can't add
- * rows without limit.
- *
- * @param bounds - the longest name, the distinct names a minute, and the name for the rest
- * @returns a function from a minute and a name to the name to store
- */
-function boundedNames(bounds: NameBounds): (minute: number, name: string) => string {
-  let current = { minute: Number.NaN, names: new Set<string>() }
-  return (minute, sent) => {
-    if (minute !== current.minute) current = { minute, names: new Set() }
-    const name = sent.slice(0, bounds.maxLength)
-    if (current.names.has(name)) return name
-    if (current.names.size >= bounds.perMinute) return bounds.other
-    current.names.add(name)
-    return name
-  }
 }
 
 /** The counts a route row and a project row both add an upstream call's usage to. */
@@ -263,13 +248,20 @@ function addFailure(pending: Pending, minute: number, model: string, failureClas
  * @returns the batch, or `undefined` when there is nothing to write
  */
 function toBatch(pending: Pending): StatsBatch | undefined {
-  const sizes = [pending.requests, pending.attempts, pending.failures, pending.projects]
+  const sizes = [
+    pending.requests,
+    pending.attempts,
+    pending.failures,
+    pending.projects,
+    pending.jobs
+  ]
   if (sizes.every((rows) => rows.size === 0)) return undefined
   return {
     requests: [...pending.requests.values()],
     attempts: [...pending.attempts.values()],
     failures: [...pending.failures.values()],
-    projects: [...pending.projects.values()]
+    projects: [...pending.projects.values()],
+    jobs: [...pending.jobs.values()]
   }
 }
 
@@ -354,10 +346,16 @@ export function startStatsRecorder(store: StatsStore, options: RecorderOptions =
     perMinute: MAX_PROJECTS_PER_MINUTE,
     other: OTHER_PROJECT
   })
+  const nameJob = boundedNames({
+    maxLength: MAX_JOB_KEY_LENGTH,
+    perMinute: MAX_JOBS_PER_MINUTE,
+    other: OTHER_JOB
+  })
   const stopTotals = onRouteTotalsChange((event) => {
     const at = now()
     addRouteEvent(pending, event, at)
     addProjectUsage(pending, event, at, nameProject)
+    addJobEvent(pending.jobs, event, at, nameJob)
   })
   const nameRejected = boundedNames({
     maxLength: MAX_REJECTED_MODEL_LENGTH,

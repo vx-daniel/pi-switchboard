@@ -17,6 +17,7 @@ import { setImmediate as nextTick } from 'node:timers/promises'
 
 import { proxyLogger } from '@proxy/logging'
 import { settleCredentialWrites, stopNewCredentialUse } from '@proxy/pi/registry'
+import { stopUsageExports } from '@proxy/stats/otlp-export'
 
 /** Logger for the proxy's start and stop. */
 const lifecycleLogger = proxyLogger('server')
@@ -28,7 +29,10 @@ export const SHUTDOWN_TIMEOUT_MS = 10_000
 export interface ExitDeps {
   /** Ends requests in flight and cancels credential resolutions that started no refresh. */
   readonly stop: () => void
-  /** Resolves once pi's credential writes in flight are written or failed. */
+  /**
+   * Resolves once pi's credential writes in flight are written or failed, and then the usage
+   * export's last records sent or given up on (#403).
+   */
   readonly settle: () => Promise<void>
   /** Ends the process. */
   readonly exit: (code: number) => void
@@ -45,7 +49,11 @@ export interface ShutdownDeps extends ExitDeps {
 /** pi's runtime and the process: what the proxy itself exits with. */
 export const PROCESS_EXIT: ExitDeps = {
   stop: stopNewCredentialUse,
-  settle: settleCredentialWrites,
+  // The export last: requests the stop ended report their usage first, and its flush is bounded.
+  settle: async () => {
+    await settleCredentialWrites()
+    await stopUsageExports()
+  },
   exit: (code) => process.exit(code)
 }
 

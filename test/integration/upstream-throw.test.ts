@@ -213,7 +213,7 @@ async function dispatchDirect(dispatch: DirectDispatch): Promise<{ status: numbe
     dispatchChat(honoContext, {
       requestId,
       alias: undefined,
-      project: undefined,
+      tags: { project: undefined, job: undefined },
       candidates: dispatch.candidates.map(({ provider, id }) => exposed(provider, id)),
       fallbackOn: dispatch.fallbackOn,
       loginFallbackOn: new Set(),
@@ -235,7 +235,8 @@ async function dispatchDirect(dispatch: DirectDispatch): Promise<{ status: numbe
         model: MODEL,
         stream: true,
         promptCacheKey: false,
-        project: undefined
+        project: undefined,
+        job: undefined
       })
     })
   )
