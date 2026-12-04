@@ -259,4 +259,42 @@ describe('the jump palette (#438)', () => {
     fireEvent.keyDown(box, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'Jump to a page or setting' })).toBeNull()
   })
+
+  // Catches the same setting picked twice not brought into view again: the hash doesn't change,
+  // so the page's own effect doesn't run (#450 review).
+  test('picking the setting the address already names brings it into view again', async () => {
+    const settings = {
+      path: '/agent/proxy-config.json',
+      fileProblem: null,
+      settings: [LOG_LEVEL],
+      pendingRestart: 0
+    }
+    stubApi({ '/session': VIEWER, '/settings': settings })
+    renderApp('#/settings/logLevel')
+    await screen.findByText('Log level')
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    expect(document.activeElement?.getAttribute('aria-current')).not.toBe('location')
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const box = await screen.findByRole('searchbox', { name: 'Page or setting' })
+    fireEvent.change(box, { target: { value: 'log level' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute('aria-current')).toBe('location')
+    })
+  })
+})
+
+describe('a hash the router cannot read', () => {
+  // Catches a bad escape in the address (`#/settings/%E0`, a truncated link) throwing during
+  // render and blanking the whole admin UI (#450 review): the page opens at its top instead. The
+  // page's own rows, not just the title bar, must render: the detail is read where they are.
+  test('opens the page at its top', async () => {
+    stubApi({ '/session': VIEWER })
+    renderApp('#/settings/%E0')
+
+    expect(await screen.findByText(/Saved to/u)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
+  })
 })

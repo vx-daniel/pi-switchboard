@@ -58,6 +58,11 @@ const WINDOW_KEYS: readonly { readonly key: string; readonly statsWindow: StatsW
 
 /** The narrow screen's drawer toggle, which the rail's links and the menu button share. */
 const DRAWER_ID = 'admin-rail'
+/**
+ * How often the rail's mark reads the doctor's report, in milliseconds: five minutes, as the
+ * Doctor page itself reads it every half minute while it is open.
+ */
+const RAIL_DOCTOR_MS = 300_000
 
 /**
  * Follows the console's keys, unless one is typed into a field or pressed with a modifier, and
@@ -121,7 +126,9 @@ function offHealthy(account: Account): boolean {
  * @returns the marks, none for what is not read yet
  */
 function useRailMarks(statsWindow: StatsWindow): RailMarks {
-  const doctor = useDoctor(statsWindow)
+  // Judging the stats file for every open tab on every page is the cost of this mark: it needs
+  // the doctor less often than the Doctor page does.
+  const doctor = useDoctor(statsWindow, RAIL_DOCTOR_MS)
   const accounts = useAccounts()
   const settings = useSettings()
   const findings = doctor.data === undefined ? [] : [...doctor.data.general, ...doctor.data.cache]

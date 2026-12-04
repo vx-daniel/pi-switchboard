@@ -94,7 +94,25 @@ function pageOf(hash: string): PageId {
  */
 function detailOf(hash: string): string | undefined {
   const detail = HASH.exec(hash)?.groups?.['detail']
-  return detail === undefined || detail === '' ? undefined : decodeURIComponent(detail)
+  if (detail === undefined || detail === '') return undefined
+  try {
+    return decodeURIComponent(detail)
+  } catch {
+    // A bad escape (`#/settings/%`, a truncated link) names nothing; the page opens at its top
+    // rather than the whole UI failing to render (#450 review).
+    return undefined
+  }
+}
+
+/**
+ * The element ID of a setting's row on the Settings page, which `#/settings/{key}` brings into
+ * view (#438).
+ *
+ * @param key - the setting's key
+ * @returns the ID
+ */
+export function settingRowId(key: string): string {
+  return `setting-${key}`
 }
 
 /**

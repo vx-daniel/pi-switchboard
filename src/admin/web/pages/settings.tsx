@@ -9,7 +9,7 @@
 import { ApiError, putSetting, type Setting, type Settings } from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
-import { type PageView, useHashDetail } from '@proxy/admin/web/router'
+import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/router'
 import {
   ChoiceControl,
   IntControl,
@@ -21,17 +21,6 @@ import {
 } from '@proxy/admin/web/setting-controls'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useEffect } from 'react'
-
-/**
- * The element ID of a setting's row, which the jump palette's `#/settings/{key}` brings into view
- * (#438).
- *
- * @param key - the setting's key
- * @returns the ID
- */
-function rowId(key: string): string {
-  return `setting-${key}`
-}
 
 /** The sections, in the console's order, with their headings. */
 const SECTIONS = [
@@ -115,7 +104,7 @@ function SettingRow(row: {
   const { setting } = row
   return (
     <div
-      id={rowId(setting.key)}
+      id={settingRowId(setting.key)}
       tabIndex={-1}
       aria-current={row.named ? 'location' : undefined}
       className="flex flex-col gap-1 rounded-field border-b border-base-300 py-3 outline-none last:border-b-0 aria-[current]:bg-primary/10 aria-[current]:px-2"
@@ -164,7 +153,7 @@ function SettingsView(view: {
   // A jump to a setting (#438) brings its row into view once it is on the page; focus scrolls to
   // it and leaves the keyboard there.
   useEffect(() => {
-    if (named !== undefined) document.getElementById(rowId(named))?.focus()
+    if (named !== undefined) document.getElementById(settingRowId(named))?.focus()
   }, [named])
   return (
     <div className="flex flex-col gap-4">

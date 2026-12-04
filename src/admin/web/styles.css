@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'uplot/dist/uPlot.min.css';
-/* The redesign's type (#438), bundled and served by the admin listener: no font CDN. Latin only. */
+/* The redesign's type (#438), bundled and served by the admin listener: no font CDN. Latin only.
+   IBM Plex Sans (© IBM) and JetBrains Mono (© JetBrains), SIL Open Font License 1.1, through
+   Fontsource; each font file carries the licence in its name table. */
 @import '@fontsource/ibm-plex-sans/latin-400.css';
 @import '@fontsource/ibm-plex-sans/latin-500.css';
 @import '@fontsource/ibm-plex-sans/latin-600.css';

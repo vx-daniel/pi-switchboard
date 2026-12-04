@@ -32,7 +32,7 @@ export const SETTINGS_KEY = ['settings'] as const
 const STATUS_MS = 5000
 /** How often the logins are read, in milliseconds: quotas change with each request. */
 const ACCOUNTS_MS = 10_000
-/** How often the doctor's report is read, in milliseconds. */
+/** How often the Doctor page reads the doctor's report, in milliseconds. */
 const DOCTOR_MS = 30_000
 /** How often the clock moves on, in milliseconds, for elapsed times and times left. */
 const CLOCK_MS = 1000
@@ -96,16 +96,18 @@ export function useAccounts(): UseQueryResult<Account[]> {
 }
 
 /**
- * Reads the doctor's report over a window, again every half minute.
+ * Reads the doctor's report over a window, again every so often: every half minute on the Doctor
+ * page; the rail's mark asks less often (#450 review), and the shortest asker sets the pace.
  *
  * @param statsWindow - the window
+ * @param everyMs - how often to read it again, in milliseconds
  * @returns the doctor query
  */
-export function useDoctor(statsWindow: StatsWindow): UseQueryResult<Doctor> {
+export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQueryResult<Doctor> {
   return useQuery({
     queryKey: ['doctor', statsWindow],
     queryFn: () => readApi(`/doctor?window=${statsWindow}`, DoctorSchema),
-    refetchInterval: DOCTOR_MS
+    refetchInterval: everyMs
   })
 }
 

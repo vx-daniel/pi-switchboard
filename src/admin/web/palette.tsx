@@ -12,7 +12,7 @@
 import type { Setting } from '@proxy/admin/web/api'
 import { Icon } from '@proxy/admin/web/icons'
 import { useSettings } from '@proxy/admin/web/queries'
-import { PAGES, pageHash } from '@proxy/admin/web/router'
+import { PAGES, pageHash, settingRowId } from '@proxy/admin/web/router'
 import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react'
 
 /** One place the palette goes to. */
@@ -23,6 +23,8 @@ interface Destination {
   readonly where: string
   /** The hash that opens it. */
   readonly hash: string
+  /** The element it brings into view on its page, for a setting. */
+  readonly element?: string
 }
 
 /** How many destinations the palette lists at once. */
@@ -44,7 +46,8 @@ function destinations(settings: readonly Setting[]): Destination[] {
     ...settings.map((setting) => ({
       label: setting.label,
       where: `Settings · ${setting.key}`,
-      hash: pageHash('settings', setting.key)
+      hash: pageHash('settings', setting.key),
+      element: settingRowId(setting.key)
     }))
   ]
 }
@@ -113,8 +116,13 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
   const shown = matches(destinations(settings.data?.settings ?? []), query)
   const go = (destination: Destination | undefined): void => {
     if (destination === undefined) return
-    window.location.hash = destination.hash
     palette.close()
+    // The page brings the element into view when the hash changes to it; picked again, the hash
+    // doesn't change, so it is brought into view here (#450 review).
+    if (window.location.hash === destination.hash && destination.element !== undefined) {
+      document.getElementById(destination.element)?.focus()
+    }
+    window.location.hash = destination.hash
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'ArrowDown') setSelected((at) => Math.min(at + 1, shown.length - 1))
