@@ -6,7 +6,7 @@ The toolchain is [Vite+](https://viteplus.dev) (`vp`); all config lives in `vite
 
 ```bash
 vp install            # Install dependencies (pnpm); also installs the Git hooks
-vp run dev            # Rebuild on change and restart the proxy on port 4142 (PI_SWITCHBOARD_DEV_PORT to change)
+vp run dev            # Rebuild on change (the proxy and the admin UI's pages) and restart the proxy on port 4143 (PI_SWITCHBOARD_DEV_PORT to change), with the variables in .env.dev
 pnpm run check:all    # The gate: format, lint + type check, tests with coverage, fallow, build, smoke (the built CLI starts)
 vp check --fix        # Format and apply lint fixes
 vp test               # Offline tests (unit + integration), and the admin UI's pages in jsdom (test/web): no real login, no network beyond 127.0.0.1
@@ -16,6 +16,16 @@ pnpm run openai-spec:update <commit>  # Re-pin OpenAI's OpenAPI spec subset to a
 pnpm run build        # Build for npm (ESM + .d.ts, `vp pack`), then the admin UI's pages into dist/admin-ui (`vite.admin.config.ts`)
 pnpm run build:binary # Standalone binary for this machine (dist-bin/pi-switchboard), with the admin UI's pages embedded; needs Bun
 pnpm run test:binary  # Build it, then run it against the fixtures (test/binary); needs Bun, not in the gate
+```
+
+`dev` reads `.env.dev` when there is one (gitignored, like every `.env.*`), so the admin UI can be on in every dev run. It needs a GitHub App for sign-in ([`docs/admin-ui.md`](docs/admin-ui.md)); with the App's callback at `http://127.0.0.1:4142/admin/auth/callback`, the default admin port, a `.env.dev` like this opens the admin UI at `http://127.0.0.1:4142/admin/`:
+
+```bash
+PI_SWITCHBOARD_ADMIN_UI=true
+PI_SWITCHBOARD_ADMIN_EDITORS=<your GitHub login>
+PI_SWITCHBOARD_GITHUB_CLIENT_ID_FILE=/absolute/path/to/client-id
+PI_SWITCHBOARD_GITHUB_CLIENT_SECRET_FILE=/absolute/path/to/client-secret
+PI_SWITCHBOARD_ADMIN_SESSION_KEY_FILE=/absolute/path/to/session-key
 ```
 
 `check:all` (`scripts/gate.ts`) is the one definition of "green": the pre-commit hook, CI, and the release workflow all run it.
