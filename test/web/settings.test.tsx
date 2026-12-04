@@ -152,10 +152,16 @@ describe('the Settings page', () => {
 })
 
 describe('where a setting comes from (#436)', () => {
-  // Catches a setting a flag holds offered a control whose save would change nothing, or the
-  // flag not named.
+  // Catches a setting a flag holds offered a control whose save would change nothing, the flag
+  // not named, or marked "edited" for a file value that isn't what runs.
   test('a setting a flag sets is locked and names the flag', async () => {
-    stubApi({ '/session': EDITOR, '/settings': { ...SETTINGS, settings: [PORT] } })
+    stubApi({
+      '/session': EDITOR,
+      '/settings': {
+        ...SETTINGS,
+        settings: [{ ...PORT, saved: '4000', value: 4000, atDefault: false }]
+      }
+    })
     renderApp('#/settings')
 
     expect(
@@ -163,6 +169,7 @@ describe('where a setting comes from (#436)', () => {
     ).toBeTruthy()
     expect(screen.getByText('set by --port')).toBeTruthy()
     expect(screen.queryByRole('spinbutton', { name: 'Port' })).toBeNull()
+    expect(screen.queryByText('edited')).toBeNull()
   })
 
   // Catches an edited setting with no way back, or a reset that sends something other than the

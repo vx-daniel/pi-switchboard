@@ -93,7 +93,9 @@ function Control(edit: {
  */
 function Provenance(tags: { readonly setting: Setting }): ReactElement {
   const { setting } = tags
-  const edited = !setting.atDefault && setting.input.kind !== 'console'
+  // A flag or env var holds it: the file's value isn't what runs, so "edited" would mislead.
+  const edited =
+    !setting.atDefault && setting.input.kind !== 'console' && setting.override === undefined
   return (
     <>
       {setting.running === undefined ? null : (

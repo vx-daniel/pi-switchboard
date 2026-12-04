@@ -282,8 +282,20 @@ describe('admin settings', () => {
       ])
     })
 
-    // Catches the file view giving the token away, or showing a file when there is none.
-    test('shows the file with the token masked, or none without a file', async () => {
+    // Catches the file view giving a secret away to a viewer: the proxy token, the usage export's
+    // header values (a collector's API key, #424) or a key in its endpoint's query; or showing a
+    // file when there is none.
+    test('shows the file with its secrets masked, or none without a file', async () => {
+      writeProxyConfig(agentDir.path, {
+        authToken: TOKEN,
+        port: 4141,
+        usageExport: {
+          otlp: {
+            endpoint: 'http://127.0.0.1:4318/ingest?key=notarealsecret-query-key',
+            headers: { Authorization: 'Bearer notarealsecret-collector-key' }
+          }
+        }
+      })
       const withFile = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
       const text = await withFile.text()
       rmSync(join(agentDir.path, 'proxy-config.json'))
@@ -293,9 +305,18 @@ describe('admin settings', () => {
         role: 'viewer'
       })
 
-      expect(text).not.toContain(TOKEN)
+      expect(text).not.toMatch(/notarealsecret/u)
       expect(JSON.parse(text)).toMatchObject({
-        configFile: { port: 4141, authToken: '•••• (set in the console)' }
+        configFile: {
+          port: 4141,
+          authToken: '•••• (set in the console)',
+          usageExport: {
+            otlp: {
+              endpoint: 'http://127.0.0.1:4318/ingest?••••',
+              headers: { Authorization: '•••• (set in the file)' }
+            }
+          }
+        }
       })
       expect(await withoutFile.json()).toMatchObject({ configFile: null })
     })

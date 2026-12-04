@@ -1,7 +1,7 @@
 /**
  * Where each setting's value comes from, for the admin UI's Settings page (#436): a flag, an env
  * var, the config file or the shipped default; the default itself; and the config file as the proxy
- * reads it, the token masked.
+ * reads it, its secrets masked (the token, and the usage export's header values, #424).
  *
  * @remarks
  * A flag or env var wins over the file, so the page locks a setting one holds and the write is
@@ -87,16 +87,108 @@ export function settingSource(
   return fileNames(raw, key) ? 'file' : 'default'
 }
 
+/** What the file view shows for a usage-export header's value (#424): a collector's API key. */
+const HEADER_SET = '•••• (set in the file)'
+
+/** How the file view shows a field: as the file holds it, or through a mask. */
+type FieldView = 'shown' | ((file: ProxyConfig, authInvalid: boolean) => unknown)
+
 /**
- * Shows the config file as the proxy reads it, every field, with the token masked.
+ * Masks the proxy token: whether one is set, or that it is not a string.
  *
  * @param file - the file, normalized
  * @param authInvalid - whether the file's `authToken` is not a string
- * @returns the fields, in the file's order
+ * @returns what the view shows for it
+ */
+function maskedToken(file: ProxyConfig, authInvalid: boolean): string {
+  if (authInvalid) return TOKEN_INVALID
+  return file.authToken === '' ? '' : TOKEN_SET
+}
+
+/**
+ * Masks the usage export's secrets: each header's value (its names stay), and an endpoint's query,
+ * where a collector's key could sit too.
+ *
+ * @param file - the file, normalized
+ * @returns what the view shows for the section; `undefined` when the export is off
+ */
+function maskedUsageExport(file: ProxyConfig): unknown {
+  if (file.usageExport === undefined) return undefined
+  const { endpoint, headers } = file.usageExport.otlp
+  const url = new URL(endpoint)
+  const shownEndpoint = url.search === '' ? endpoint : `${url.origin}${url.pathname}?••••`
+  return {
+    otlp: {
+      endpoint: shownEndpoint,
+      ...(headers === undefined
+        ? {}
+        : {
+            headers: Object.fromEntries(
+              Object.keys(headers).map((headerName) => [headerName, HEADER_SET])
+            )
+          })
+    }
+  }
+}
+
+/**
+ * How the file view shows each field. Every field of the file is named, so one added later is
+ * shown only once someone decides here whether it holds a secret (constitution III).
+ */
+const FIELD_VIEWS: Readonly<Record<keyof ProxyConfig, FieldView>> = {
+  host: 'shown',
+  port: 'shown',
+  authToken: maskedToken,
+  hostOriginGuard: 'shown',
+  remoteImages: 'shown',
+  docsUi: 'shown',
+  responsesApi: 'shown',
+  stats: 'shown',
+  consoleLog: 'shown',
+  maxBodySizeMb: 'shown',
+  upstreamTimeoutSec: 'shown',
+  defaultReasoningEffort: 'shown',
+  lifetime: 'shown',
+  publicModelIdMode: 'shown',
+  modelExposureMode: 'shown',
+  customModels: 'shown',
+  providerPrefixes: 'shown',
+  aliases: 'shown',
+  labels: 'shown',
+  budgets: 'shown',
+  logLevel: 'shown',
+  routing: 'shown',
+  zed: 'shown',
+  adminUi: 'shown',
+  credentialStore: 'shown',
+  usageExport: maskedUsageExport
+}
+
+/**
+ * Says whether a name is one of the file's fields.
+ *
+ * @param key - the name
+ * @returns whether {@link FIELD_VIEWS} names it
+ */
+function isConfigField(key: string): key is keyof ProxyConfig {
+  return Object.hasOwn(FIELD_VIEWS, key)
+}
+
+/**
+ * Shows the config file as the proxy reads it, every field, with its secrets masked: the proxy
+ * token and the usage export's header values.
+ *
+ * @param file - the file, normalized
+ * @param authInvalid - whether the file's `authToken` is not a string
+ * @returns the fields, in the schema's order; a section that is off is left out
  */
 export function configFileView(file: ProxyConfig, authInvalid: boolean): Record<string, unknown> {
-  let token = ''
-  if (authInvalid) token = TOKEN_INVALID
-  else if (file.authToken !== '') token = TOKEN_SET
-  return { ...file, authToken: token }
+  const view: Record<string, unknown> = {}
+  for (const key of Object.keys(FIELD_VIEWS)) {
+    if (!isConfigField(key)) continue
+    const field = FIELD_VIEWS[key]
+    const value = field === 'shown' ? file[key] : field(file, authInvalid)
+    if (value !== undefined) view[key] = value
+  }
+  return view
 }
