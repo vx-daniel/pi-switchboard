@@ -268,7 +268,7 @@ const ActivityEntrySchema = z.looseObject({
   id: z.int(),
   at: z.number(),
   actor: z.string().trim(),
-  surface: z.enum(['web', 'console', 'extension']),
+  surface: z.string().trim(),
   action: z.string().trim(),
   target: z.string().trim(),
   before: z.string().trim().nullable(),

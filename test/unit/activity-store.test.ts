@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import {
   ACTIVITY_DAYS,
@@ -97,5 +98,23 @@ describe('the activity store', () => {
     )
     proxy.close()
     console.close()
+  })
+
+  // Catches a change a newer proxy recorded from a surface this one doesn't know shown as a web
+  // change (#457 review): it is kept as recorded.
+  test('keeps a surface it does not know as recorded', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-activity-'))
+    directories.push(directory)
+    const path = join(directory, 'activity.sqlite')
+    openActivityStore(path).close()
+    const newer = new DatabaseSync(path)
+    newer.exec(
+      "INSERT INTO activity (at, actor, surface, action, target) VALUES (1, 'bot', 'mcp', 'setting', 'port')"
+    )
+    newer.close()
+    const store = openActivityStore(path)
+
+    expect(store.page({ limit: 1 }).entries).toMatchObject([{ actor: 'bot', surface: 'mcp' }])
+    store.close()
   })
 })
