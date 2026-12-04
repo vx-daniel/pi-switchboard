@@ -20,7 +20,8 @@ describe('the finished requests kept for the console', () => {
         model: 'alpha/model',
         stream: false,
         promptCacheKey: false,
-        project: undefined
+        project: undefined,
+        job: undefined
       }).end('ok')
     }
 
@@ -39,7 +40,8 @@ describe('the finished requests kept for the console', () => {
       model: 'alpha/model',
       stream: true,
       promptCacheKey: false,
-      project: undefined
+      project: undefined,
+      job: undefined
     })
     handle.streaming()
     handle.settled('ok')
@@ -61,7 +63,8 @@ describe('the finished requests kept for the console', () => {
       model: 'alpha/model',
       stream: true,
       promptCacheKey: false,
-      project: undefined
+      project: undefined,
+      job: undefined
     })
     handle.settled('failed')
 
@@ -80,7 +83,8 @@ describe('the finished requests kept for the console', () => {
       model: 'alpha/model',
       stream: false,
       promptCacheKey: false,
-      project: undefined
+      project: undefined,
+      job: undefined
     })
     served.end('ok')
     for (let requestIndex = 0; requestIndex <= REJECTED_KEPT * 2; requestIndex += 1) {

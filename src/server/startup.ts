@@ -20,6 +20,7 @@ import {
   type ServerConfig,
   UnusableProxyAuthError
 } from '@proxy/config/env'
+import { readInstanceId } from '@proxy/config/instance-id'
 import {
   authOffRisk,
   describeConfigFileProblem,
@@ -27,6 +28,7 @@ import {
   intBounds,
   isLoopbackHost,
   isReasoningEffort,
+  loadConfigFromFile,
   parseIntText,
   ProxyConfigSchema,
   ReasoningEffortSchema
@@ -43,8 +45,11 @@ import { getAvailableModels } from '@proxy/pi/registry'
 import { createApp } from '@proxy/server/app'
 import { recordConsoleEvent } from '@proxy/server/console-events'
 import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
+import { startUsageExport } from '@proxy/stats/otlp-export'
 import { recordStatsToFile } from '@proxy/stats/recorder'
 import type * as z from 'zod'
+
+import packageJson from '../../package.json' with { type: 'json' }
 
 /** Logger for process lifecycle (`server` category). */
 const lifecycleLogger = proxyLogger('server')
@@ -438,6 +443,17 @@ export async function openServer(
   const app = createApp(config, undefined, undefined, proxyAuth)
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
   await untilListening(server)
+  // Opt-in (#403): usage records go to the operator's collector until this server closes.
+  const usageExport = loadConfigFromFile().usageExport?.otlp
+  if (usageExport !== undefined) {
+    const exporting = startUsageExport(usageExport, {
+      serviceVersion: packageJson.version,
+      instanceId: readInstanceId()
+    })
+    server.once('close', () => {
+      void exporting.stop()
+    })
+  }
   const modelCount = getAvailableModels().length
   lifecycleLogger.info('Listening on http://{host}:{port} with {modelCount} models', {
     host: config.host,

@@ -58,6 +58,7 @@ The stable routes are the first three rows. [`PLAN.md`](../PLAN.md) "Stable surf
 | `POST /v1/responses` | Off by default, experimental: OpenAI's Responses API, stateless ([below](#responses-api-experimental)) |
 | `GET /v1/switchboard/models` | Not OpenAI's: each exposed model's pi capabilities, such as its supported `reasoning_effort` values ([below](#discovering-available-models)) |
 | `GET /v1/switchboard/usage` | Not OpenAI's: usage over today, the last week or 30 days, per model, per alias and per project, from the stats file ([below](#usage-over-http)) |
+| `GET /v1/switchboard/jobs/{job}/usage` | Not OpenAI's: one job's model calls by login and model, from the stats file ([below](#usage-by-job)) |
 | `DELETE /v1/switchboard/cooldowns` | Not OpenAI's: ends cooldowns early, all of them or one login's or model's ([Cooldowns](routing.md#cooldowns)) |
 | `GET /v1/switchboard/openapi.json` | Not OpenAI's: this API as an OpenAPI 3.1 document ([below](#api-documentation)) |
 | `GET /docs` | Off by default: Swagger UI for the document, to read the API and try requests ([below](#api-documentation)) |
@@ -285,6 +286,31 @@ An empty header (`X-Switchboard-Upstream-Api-Key:` with no value, or only spaces
 ## Counting usage by project
 
 The `X-Switchboard-Project` header names the project a chat request is for (`owner/repository`, up to 64 characters), and the proxy counts its requests, tokens and cost apart, in `GET /v1/switchboard/usage`, the console and the admin UI. It is read only with proxy auth on; without a token it is ignored. With auth on, a label that isn't one is refused with `400`. Budgets per project, and the rest: [Projects and budgets](projects.md).
+
+## Usage by job
+
+The `X-Switchboard-Job` header names the job a chat request belongs to, such as a j5 job key (`Viaanix/number-5:JOB#build#build#613#0a98b1a3`), so the proxy's side of the job (the logins it used, its tokens and cache tokens, its rate limits and retries across logins) joins the job's own traces.
+
+- **A key is 1 to 256 characters:** a letter or digit, then letters, digits and `._:/@#+=-`. Any other value is refused with `400`, naming the header.
+- **Only with proxy auth on**, as for projects: without a token the header is ignored. It is never sent to the provider.
+- **The stats cap distinct jobs at 100 a minute;** past that, a minute's other jobs are counted as `(other)`. Rows are kept as long as the stats keep anything (30 days).
+
+`GET /v1/switchboard/jobs/{job}/usage` (proxy token, if set) answers one job's calls, the key URL-encoded in the path:
+
+```bash
+curl -s "http://localhost:4141/v1/switchboard/jobs/$(jq -rn --arg k "$JOB" '$k|@uri')/usage" \
+  -H "Authorization: Bearer $PI_SWITCHBOARD_AUTH_TOKEN"
+```
+
+```json
+{ "object": "switchboard.job_usage", "job": "Viaanix/number-5:JOB#build#build#613#0a98b1a3",
+  "first_minute": "2026-12-04T15:02:00.000Z", "last_minute": "2026-12-04T15:09:00.000Z",
+  "logins": [{ "login": "anthropic", "model": "anthropic/claude-opus-5-5", "attempts": 3, "failures": 1,
+    "rate_limited": 1, "fallbacks": 1, "input_tokens": 1200, "output_tokens": 800,
+    "cache_read_tokens": 91000, "cache_write_tokens": 4000, "cost_usd": 0.42 }] }
+```
+
+One row per login and model the job's calls went to, summed over every minute kept: `attempts` (upstream calls), `failures`, `rate_limited` (of the failures, rate and usage limits), `fallbacks` (moves on to the next login or target), tokens and cost. A job with no rows is `404`; an invalid key is `400`; with stats off (`--no-stats`) the route answers as `GET /v1/switchboard/usage` does. Like the usage route, an answer can be up to 5 seconds behind. To receive each call as it happens instead, see the [usage export](configuration.md#usage-export).
 
 ## API compatibility
 

@@ -146,12 +146,13 @@ describe('the stats store', () => {
   test('adds batches for the same minute and route together', () => {
     const store = memoryStore()
     const row = requestRow({ minute: 10, model: 'a/m', durationMsTotal: 100, durationMsMax: 100 })
-    store.add({ requests: [row], attempts: [], failures: [], projects: [] })
+    store.add({ requests: [row], attempts: [], failures: [], projects: [], jobs: [] })
     store.add({
       requests: [{ ...row, durationMsTotal: 300, durationMsMax: 300 }],
       attempts: [],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
 
     expect(store.models({ fromMinute: 0, toMinute: 60 })).toEqual([
@@ -172,7 +173,8 @@ describe('the stats store', () => {
       ],
       attempts: [],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
 
     expect(store.timeline({ fromMinute: 100, toMinute: 120 }, 5)).toEqual([
@@ -216,7 +218,8 @@ describe('the stats store', () => {
         attemptRow({ minute: 3, model: 'c/refused', failures: 1 })
       ],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
 
     expect(store.models({ fromMinute: 0, toMinute: 10 })).toEqual([
@@ -269,7 +272,8 @@ describe('the stats store', () => {
         { minute: 1, model: 'a/m', failureClass: 'rate_limit', failures: 2 },
         { minute: 2, model: 'b/m', failureClass: 'rate_limit', failures: 1 }
       ],
-      projects: []
+      projects: [],
+      jobs: []
     })
 
     expect(store.errors({ fromMinute: 0, toMinute: 10 })).toEqual({
@@ -294,7 +298,8 @@ describe('the stats store', () => {
         { minute: 5, model: 'a/m', failureClass: 'timeout', failures: 1 },
         { minute: 6, model: 'a/m', failureClass: 'timeout', failures: 1 }
       ],
-      projects: [projectRow({ minute: 5 }), projectRow({ minute: 6 })]
+      projects: [projectRow({ minute: 5 }), projectRow({ minute: 6 })],
+      jobs: []
     })
     store.prune(6)
 
@@ -320,7 +325,8 @@ describe('the stats store', () => {
       requests: [requestRow({ minute: 1, model: 'a/m' })],
       attempts: [],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
     first.close()
 
@@ -334,7 +340,7 @@ describe('the stats store', () => {
     const newer = new DatabaseSync(path)
     newer.exec('PRAGMA user_version = 99')
     newer.close()
-    expect(() => openStatsStore(path)).toThrow(/newer than this pi-switchboard's \(3\): upgrade/)
+    expect(() => openStatsStore(path)).toThrow(/newer than this pi-switchboard's \(4\): upgrade/)
     expect(() => openStatsStore(path, { readOnly: true })).toThrow(/upgrade/)
   })
 
@@ -361,7 +367,8 @@ describe('the stats store', () => {
       ],
       attempts: [],
       failures: [],
-      projects: [projectRow({ minute: 1 })]
+      projects: [projectRow({ minute: 1 })],
+      jobs: []
     })
 
     expect(store.models({ fromMinute: 0, toMinute: 10 })).toEqual([
@@ -376,7 +383,63 @@ describe('the stats store', () => {
       expect.objectContaining({ project: 'j5', requests: 1 })
     ])
     const check = new DatabaseSync(path, { readOnly: true })
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    check.close()
+  })
+
+  // Catches the 3 → 4 migration (#403) dropping a version 3 file's rows, or not adding the job
+  // table, so the recorder's job writes would fail on every flush.
+  test('migrates a version 3 file to version 4, keeping its rows', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-stats-'))
+    directories.push(directory)
+    const path = join(directory, 'stats.sqlite')
+    const current = openStatsStore(path)
+    current.add({
+      requests: [],
+      attempts: [],
+      failures: [],
+      projects: [projectRow({ minute: 1 })],
+      jobs: []
+    })
+    current.close()
+    // A version 3 file: the same tables, without the job table.
+    const v3 = new DatabaseSync(path)
+    v3.exec('DROP TABLE job_minutes')
+    v3.exec('PRAGMA user_version = 3')
+    v3.close()
+
+    const store = openStatsStore(path)
+    opened.push(store)
+    store.add({
+      requests: [],
+      attempts: [],
+      failures: [],
+      projects: [],
+      jobs: [
+        {
+          minute: 2,
+          job: 'job-a',
+          login: 'alpha',
+          model: 'alpha/one',
+          attempts: 1,
+          failures: 0,
+          rateLimited: 0,
+          fallbacks: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          costUsd: 0
+        }
+      ]
+    })
+
+    expect(store.projects({ fromMinute: 0, toMinute: 10 })).toEqual([
+      expect.objectContaining({ project: 'j5', requests: 1 })
+    ])
+    expect(store.jobUsage('job-a')).toEqual(expect.objectContaining({ job: 'job-a' }))
+    const check = new DatabaseSync(path, { readOnly: true })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
     check.close()
   })
 
@@ -428,7 +491,8 @@ describe('the stats store', () => {
       requests: [requestRow({ minute: 1, model: 'a/m' })],
       attempts: [],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
     const whileWriting = openStatsStore(path, { readOnly: true })
     expect(whileWriting.models({ fromMinute: 0, toMinute: 10 })).toEqual([
@@ -448,7 +512,8 @@ describe('the stats store', () => {
         requests: [requestRow({ minute: 2, model: 'a/m' })],
         attempts: [],
         failures: [],
-        projects: []
+        projects: [],
+        jobs: []
       })
     }).toThrow(/readonly/i)
     reader.close()
@@ -473,7 +538,8 @@ describe('the stats store', () => {
         })
       ],
       failures: [],
-      projects: []
+      projects: [],
+      jobs: []
     })
 
     expect(store.models({ fromMinute: 0, toMinute: 10 })).toEqual([
@@ -498,7 +564,8 @@ describe('the stats store', () => {
         requests: [requestRow({ minute: 1, model: 'a/m' })],
         attempts: [],
         failures: [],
-        projects: []
+        projects: [],
+        jobs: []
       })
     }).toThrow(/locked|busy/i)
     expect(performance.now() - started).toBeLessThan(2000)

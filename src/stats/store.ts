@@ -32,6 +32,14 @@ import { pathToFileURL } from 'node:url'
 
 import { numberOf, textOf } from '@proxy/stats/columns'
 import {
+  JOB_TABLE,
+  type JobMinute,
+  jobUsageOf,
+  type JobUsage,
+  UPSERT_JOB,
+  writeJobRows
+} from '@proxy/stats/job-store'
+import {
   PROJECT_TABLE,
   type ProjectMinute,
   projectsOf,
@@ -49,7 +57,9 @@ const MIGRATIONS: readonly string[] = [
   // 1 → 2 (#299): how many finished requests sent a `prompt_cache_key`.
   'ALTER TABLE request_minutes ADD COLUMN prompt_cache_key_requests INTEGER NOT NULL DEFAULT 0',
   // 2 → 3 (#366): each project's requests, tokens and cost.
-  PROJECT_TABLE
+  PROJECT_TABLE,
+  // 3 → 4 (#403): each job's requests, tokens and cost by login and model.
+  JOB_TABLE
 ]
 /** The schema version, in SQLite's `user_version`: 1, plus one per migration. */
 const SCHEMA_VERSION = 1 + MIGRATIONS.length
@@ -66,6 +76,7 @@ interface Statements {
   readonly upsertAttempt: StatementSync
   readonly upsertFailure: StatementSync
   readonly upsertProject: StatementSync
+  readonly upsertJob: StatementSync
   /** One `DELETE … WHERE minute < ?` per table. */
   readonly prunes: readonly StatementSync[]
 }
@@ -108,7 +119,7 @@ CREATE TABLE IF NOT EXISTS failure_minutes (
   failures INTEGER NOT NULL,
   PRIMARY KEY (minute, model, failure_class)
 ) WITHOUT ROWID;
-${PROJECT_TABLE}`
+${PROJECT_TABLE}${JOB_TABLE}`
 
 /** Adds a batch row to `request_minutes`, or to the row already there. */
 const UPSERT_REQUEST = `
@@ -194,6 +205,7 @@ export interface StatsBatch {
   readonly attempts: readonly AttemptMinute[]
   readonly failures: readonly FailureMinute[]
   readonly projects: readonly ProjectMinute[]
+  readonly jobs: readonly JobMinute[]
 }
 
 /** A span of minutes: from `fromMinute`, up to but not including `toMinute`. */
@@ -312,6 +324,13 @@ export interface StatsStore {
    * @returns one entry per project, most spent first
    */
   projects(range: MinuteRange): ProjectStats[]
+  /**
+   * Adds up one job's numbers by login and model (#403).
+   *
+   * @param job - the job key
+   * @returns the job's usage, or `undefined` when the stats hold no rows for it
+   */
+  jobUsage(job: string): JobUsage | undefined
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -390,6 +409,7 @@ function writeBatch(statements: Statements, batch: StatsBatch): void {
     statements.upsertFailure.run(row.minute, row.model, row.failureClass, row.failures)
   }
   writeProjectRows(statements.upsertProject, batch.projects)
+  writeJobRows(statements.upsertJob, batch.jobs)
 }
 
 /**
@@ -665,9 +685,14 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     upsertAttempt: db.prepare(UPSERT_ATTEMPT),
     upsertFailure: db.prepare(UPSERT_FAILURE),
     upsertProject: db.prepare(UPSERT_PROJECT),
-    prunes: ['request_minutes', 'attempt_minutes', 'failure_minutes', 'project_minutes'].map(
-      (table) => db.prepare(`DELETE FROM ${table} WHERE minute < ?`)
-    )
+    upsertJob: db.prepare(UPSERT_JOB),
+    prunes: [
+      'request_minutes',
+      'attempt_minutes',
+      'failure_minutes',
+      'project_minutes',
+      'job_minutes'
+    ].map((table) => db.prepare(`DELETE FROM ${table} WHERE minute < ?`))
   }
   let open = true
   return {
@@ -686,6 +711,7 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     aliases: (range) => usageBy(db, range, 'alias').map(([alias, usage]) => ({ alias, ...usage })),
     errors: (range) => errorsOf(db, range),
     projects: (range) => projectsOf(db, range),
+    jobUsage: (job) => jobUsageOf(db, job),
     close: () => {
       if (!open) return
       open = false

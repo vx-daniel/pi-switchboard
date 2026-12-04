@@ -2,6 +2,10 @@
 
 ## From 0.7 to the next release (unreleased)
 
+### Configuration
+
+- **`usageExport` (#403):** sends each upstream call's usage and each failed attempt to an OpenTelemetry collector by OTLP/HTTP. Off unless set ([Usage export](configuration.md#usage-export)).
+
 ### pi 1.8.0, up from 1.5.2 (#422)
 
 - **Amazon Ergo 1.0 is in pi's catalogue (#410):** `amazon-bedrock/global.amazon.ergo-1.0` and `us.amazon.ergo-1.0` (Bedrock's inference profiles), `openrouter/amazon/ergo-1.0` and `vercel-ai-gateway/amazon/ergo-1.0`. A Bedrock login is pi's: `AWS_BEARER_TOKEN_BEDROCK`, or the AWS credential chain.
@@ -11,6 +15,7 @@
 
 ### API changes
 
+- **`X-Switchboard-Job` counts a request's usage under a job (#403),** read only with proxy auth on, never sent upstream; `GET /v1/switchboard/jobs/{job}/usage` lists a job's calls by login and model ([Usage by job](api.md#usage-by-job)). The stats file is now schema version 4 (a `job_minutes` table): the first new proxy migrates it in place, and an older proxy can't open it and runs without stats, so upgrade every pi-switchboard that shares an agent directory.
 - **`reasoning_effort` on a Bedrock model that takes no effort is dropped and reported as not applied (#422).** pi's Bedrock adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names it. Ergo, Nova, Grok, DeepSeek, MiniMax and others on Bedrock have no map, so they always ran at their own effort while the proxy reported the one asked. Now a requested effort on one is dropped, logged once per model at `info`, and reported as `x_pi.reasoning_effort: { "requested": "medium", "applied": null }`; one that leaves it out gets no default and no report. `GET /v1/switchboard/models` lists no efforts for them, and `x_pi.reasoning_effort.applied` may now be `null`. On GLM 5.3 and Kimi K3.1, whose maps name some levels, only those are listed, and another is clamped to one of them (`none` on GLM 5.3 runs at `low`).
 
 ## From 0.6 to 0.7

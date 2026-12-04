@@ -93,7 +93,8 @@ function recordUncachedTraffic(provider = 'alpha'): void {
       }
     ],
     failures: [],
-    projects: []
+    projects: [],
+    jobs: []
   })
   store.close()
 }
