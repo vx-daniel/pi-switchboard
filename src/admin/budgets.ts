@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { recordChange } from '@proxy/activity/trail'
 import { badRequest, fileUnusable, notWritten, type Refusal } from '@proxy/admin/answers'
 import { type BudgetSchema, type Budgets, ProjectLabelSchema } from '@proxy/config/projects'
 import { loadConfigFromFile, saveConfigToFile } from '@proxy/config/schema'
@@ -74,11 +75,21 @@ export function setBudget(change: BudgetChange): Refusal | undefined {
   const removing = Object.keys(change.budget).length === 0
   const budgets = removing ? others : { ...others, [change.project]: change.budget }
   if (!saveConfigToFile({ ...config, budgets })) return notWritten()
+  const was = budgetText(before)
+  const now = budgetText(removing ? undefined : change.budget)
   auditLogger.info('{login} set the budget of {project}: {before} to {after}', {
     login: change.login,
     project: change.project,
-    before: budgetText(before),
-    after: budgetText(removing ? undefined : change.budget)
+    before: was,
+    after: now
+  })
+  recordChange({
+    actor: change.login,
+    surface: 'web',
+    action: 'budget',
+    target: change.project,
+    before: was,
+    after: now
   })
   return undefined
 }

@@ -415,6 +415,18 @@ export function settingLabel(key: SettingKey): string {
 }
 
 /**
+ * Shows a setting's value in a config file, as the Settings view shows it: for the record of
+ * changes. Proxy auth shows on or off, never the token.
+ *
+ * @param file - the config file
+ * @param key - the setting
+ * @returns the value as shown
+ */
+export function savedText(file: ProxyConfig, key: SettingKey): string {
+  return SPECS[key].saved(file)
+}
+
+/**
  * Says which group a setting is listed in.
  *
  * @param key - the setting

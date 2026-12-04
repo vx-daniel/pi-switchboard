@@ -13,6 +13,7 @@
  * @packageDocumentation
  */
 
+import { recordChange } from '@proxy/activity/trail'
 import {
   badRequest,
   fileUnusable,
@@ -21,17 +22,14 @@ import {
   refused,
   type Refusal
 } from '@proxy/admin/answers'
-import { aliasNameProblem, deleteAlias, saveAlias } from '@proxy/config/aliases'
+import { aliasNameProblem, aliasText, deleteAlias, saveAlias } from '@proxy/config/aliases'
 import {
   type AliasModel,
   type AliasTarget,
-  aliasFallbackOn,
-  aliasModels,
   type FailureClass,
   FailureClassSchema,
   isFamilyTarget,
-  loadConfigFromFile,
-  targetSummary
+  loadConfigFromFile
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ModelExposureResult } from '@proxy/openai/model-exposure'
@@ -188,26 +186,6 @@ function targetProblem(exposure: ModelExposureResult, target: AliasModel): strin
   return effortProblem(exposure, target.pin ?? option.newest ?? undefined, target.reasoningEffort)
 }
 
-/**
- * Describes an alias for the audit line: its targets in order, with their efforts, and its
- * `fallbackOn`.
- *
- * @param target - the alias, or `undefined` when there was none
- * @returns the description; `none` for no alias
- */
-function aliasText(target: AliasTarget | undefined): string {
-  if (target === undefined) return 'none'
-  const models = aliasModels(target).map((model) =>
-    model.reasoningEffort === undefined
-      ? targetSummary(model)
-      : `${targetSummary(model)} at ${model.reasoningEffort}`
-  )
-  const fallbackOn = aliasFallbackOn(target)
-  return fallbackOn.length === 0
-    ? models.join(' → ')
-    : `${models.join(' → ')} (on ${fallbackOn.join(', ')})`
-}
-
 /** What saving an alias needs: who, the name, and what was sent. */
 export interface AliasChange {
   /** The operator, an editor, for the audit line. */
@@ -250,14 +228,46 @@ export function changeAlias(
     return refused(HTTP_CONFLICT, 'name_taken', `An alias named "${name}" was added meanwhile.`)
   }
   if (outcome === 'not-written') return notWritten()
-  auditLogger.info('{login} saved alias {alias}{renamed}: {before} to {after}', {
-    login: change.login,
-    alias: name,
-    renamed: previousName === undefined || previousName === name ? '' : ` (was ${previousName})`,
-    before: aliasText(before),
-    after: aliasText(loadConfigFromFile().aliases[name])
-  })
+  noteAliasSaved(change.login, { name, previousName, before })
   return undefined
+}
+
+/**
+ * Logs and records a saved alias, with what it was and what it is now.
+ *
+ * @param login - the operator
+ * @param saved - the alias's name, the name it had when renamed, and what it was
+ * @param saved.name - its name
+ * @param saved.previousName - the name it had, when it was renamed or edited
+ * @param saved.before - what it was; `undefined` for a new one
+ */
+function noteAliasSaved(
+  login: string,
+  saved: {
+    readonly name: string
+    readonly previousName: string | undefined
+    readonly before: AliasTarget | undefined
+  }
+): void {
+  const { name, previousName } = saved
+  const renamed = previousName !== undefined && previousName !== name
+  const was = aliasText(saved.before)
+  const now = aliasText(loadConfigFromFile().aliases[name])
+  auditLogger.info('{login} saved alias {alias}{renamed}: {before} to {after}', {
+    login,
+    alias: name,
+    renamed: renamed ? ` (was ${previousName})` : '',
+    before: was,
+    after: now
+  })
+  recordChange({
+    actor: login,
+    surface: 'web',
+    action: renamed ? 'alias.rename' : 'alias.save',
+    target: renamed ? `${previousName} → ${name}` : name,
+    before: was,
+    after: now
+  })
 }
 
 /**
@@ -273,10 +283,8 @@ export function removeAlias(login: string, name: string): Refusal | undefined {
   const before = loadConfigFromFile().aliases
   if (!Object.hasOwn(before, name)) return notFound('unknown_alias', `There is no alias ${name}.`)
   if (!deleteAlias(name)) return notWritten()
-  auditLogger.info('{login} deleted alias {alias}: {before}', {
-    login,
-    alias: name,
-    before: aliasText(before[name])
-  })
+  const was = aliasText(before[name])
+  auditLogger.info('{login} deleted alias {alias}: {before}', { login, alias: name, before: was })
+  recordChange({ actor: login, surface: 'web', action: 'alias.delete', target: name, before: was })
   return undefined
 }

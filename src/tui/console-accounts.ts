@@ -12,6 +12,7 @@ import {
   OAuthSelectorComponent
 } from '@earendil-works/pi-coding-agent'
 import type { TuiAltScreen } from '@earendil-works/pi-tui'
+import { recordConsoleChange } from '@proxy/activity/trail'
 import {
   type LoginPlace,
   loginPlaces,
@@ -103,6 +104,7 @@ async function loginTo(context: ConsoleContext, providerId: string, type: AuthTy
       { dialog, select: (prompt) => selectOption(context.tui, prompt) }
     )
     loggedIn = true
+    recordConsoleChange({ action: 'login.signin', target: providerId })
   } catch (error) {
     consoleLogger.warn('Login to {provider} ended: {reason}', {
       provider: providerId,
@@ -131,8 +133,26 @@ async function askForLabel(context: ConsoleContext, providerId: string): Promise
       : `Label for ${providerId} (now "${current}"; Enter to remove)`
   const label = await askLine(context.tui, title)
   if (label === undefined) return
-  saveLoginLabel(providerId, label)
+  saveLabel(providerId, current, label)
   await context.refresh()
+}
+
+/**
+ * Saves a login's label and records the change: an empty label removes it.
+ *
+ * @param providerId - the login
+ * @param current - its label now, if it has one
+ * @param label - the new label
+ */
+function saveLabel(providerId: string, current: string | undefined, label: string): void {
+  if (!saveLoginLabel(providerId, label)) return
+  const trimmed = label.trim()
+  recordConsoleChange({
+    action: 'login.label',
+    target: providerId,
+    before: current ?? 'none',
+    after: trimmed === '' ? 'none' : trimmed
+  })
 }
 
 /**
@@ -162,6 +182,7 @@ export function openLogin(context: ConsoleContext): void {
 async function logoutOf(context: ConsoleContext, providerId: string): Promise<void> {
   try {
     await runLogout(getRuntime(), providerId, AbortSignal.timeout(LOGOUT_TIMEOUT_MS))
+    recordConsoleChange({ action: 'login.signout', target: providerId })
   } catch (error) {
     consoleLogger.warn('Logout of {provider} failed: {reason}', {
       provider: providerId,
@@ -221,13 +242,21 @@ export function openSelected(context: ConsoleContext): void {
 }
 
 /**
- * Writes a login's routing change (#233) and redraws: the next request uses it.
+ * Writes a login's routing change (#233), records it, and redraws: the next request uses it.
  *
  * @param context - the console
+ * @param change - what changes on which login, for the record
+ * @param change.action - what, such as `login.first`
+ * @param change.login - the login
  * @param write - the config write; returns whether the file was written
  */
-async function changeRouting(context: ConsoleContext, write: () => boolean): Promise<void> {
-  if (!write()) consoleLogger.warn('The login routing change was not saved')
+async function changeRouting(
+  context: ConsoleContext,
+  change: { readonly action: string; readonly login: string },
+  write: () => boolean
+): Promise<void> {
+  if (write()) recordConsoleChange({ action: change.action, target: change.login })
+  else consoleLogger.warn('The login routing change was not saved')
   await context.refresh()
 }
 
@@ -252,7 +281,9 @@ async function disableLogin(
     )
     if (sure !== 'Disable it') return
   }
-  await changeRouting(context, () => saveLoginDisabled(login, true))
+  await changeRouting(context, { action: 'login.disable', login }, () =>
+    saveLoginDisabled(login, true)
+  )
 }
 
 /** The account an action acts on, and its place in its provider's routing order. */
@@ -280,7 +311,7 @@ const ACCOUNT_ACTIONS: Readonly<
   first: {
     what: 'Use first',
     run: (context, { account }) =>
-      changeRouting(context, () =>
+      changeRouting(context, { action: 'login.first', login: account.provider }, () =>
         saveLoginFirst(
           account.provider,
           context.state.accounts.map((each) => each.provider)
@@ -295,7 +326,9 @@ const ACCOUNT_ACTIONS: Readonly<
   enable: {
     what: 'Enable',
     run: (context, { account }) =>
-      changeRouting(context, () => saveLoginDisabled(account.provider, false))
+      changeRouting(context, { action: 'login.enable', login: account.provider }, () =>
+        saveLoginDisabled(account.provider, false)
+      )
   },
   logout: { what: 'Logout', run: (context, { account }) => logoutOf(context, account.provider) }
 }

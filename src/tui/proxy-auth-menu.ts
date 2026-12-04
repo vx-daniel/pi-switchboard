@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto'
 
 import { copyToClipboard } from '@earendil-works/pi-coding-agent'
 import type { TuiAltScreen } from '@earendil-works/pi-tui'
+import { recordConsoleChange } from '@proxy/activity/trail'
 import type { OverrideSource, ServerConfig } from '@proxy/config/env'
 import {
   authOffRisk,
@@ -153,6 +154,12 @@ function tokenProblem(token: string): string | undefined {
 function applyToken(target: AuthTarget, token: string, save: (token: string) => boolean): void {
   target.proxyAuth.set({ kind: 'token', token })
   const saved = save(token)
+  // The token itself is never recorded: only that it changed.
+  recordConsoleChange({
+    action: 'setting',
+    target: 'authToken',
+    after: saved ? 'changed' : 'changed until restart'
+  })
   if (saved) {
     authLogger.info('Proxy auth is on: clients must send the new token; saved to {path}', {
       path: getConfigPath()
@@ -182,8 +189,14 @@ function turnOff(
   save: (token: string) => boolean
 ): void {
   target.proxyAuth.set({ kind: 'off' })
+  const saved = override === undefined && save('')
+  recordConsoleChange({
+    action: 'setting',
+    target: 'authToken',
+    after: saved ? 'off' : 'off until restart'
+  })
   if (override === undefined) {
-    if (save('')) {
+    if (saved) {
       authLogger.warn('Proxy auth is off; saved to {path}', { path: getConfigPath() })
     } else {
       authLogger.warn(

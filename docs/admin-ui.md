@@ -172,6 +172,8 @@ On the Settings tab, an editor changes what the console's Settings view changes,
 
 Every change is logged at `info` under the category `pi-switchboard.admin.audit`: who made it (the GitHub login), the setting, and its value before and after, as the Settings view shows them (proxy auth as `on` or `off`).
 
+Every change people make is also kept in `pi-switchboard-activity.sqlite` in the proxy's directory, for 90 days, which `GET /admin/api/activity` reads: changes from the admin UI (the GitHub login), from the terminal console (`console`) and from the pi extension's `/proxy` panel (`pi`), and refused admin writes with the refusal's code. Each entry has when, who, from where (`web`, `console` or `extension`), what, on what, and the value before and after as shown; a token change records `changed` or `off`, never the token. A seeding step that left a login where it was records its result as the reason it was not done. One person's refused writes are kept to 20 a minute, so a client retrying one can't fill the file. Cooldowns that start and end by themselves are not recorded here; ending them by hand is. A file that can't be opened or written (another process holding it for more than 100 ms, say) is a warning in the log, and the change stands.
+
 ## Changing aliases and logins
 
 An editor changes on the Models and Accounts tabs what the console's Models and Accounts views change. Each change is saved to `proxy-config.json` and used by the next request, with no restart; each is logged under `pi-switchboard.admin.audit` with who made it, and for an alias or a label its value before and after.
@@ -212,5 +214,6 @@ Every route under `/admin/api/` needs a session, editor or viewer, and answers `
 | `GET /admin/api/budgets` | `{ "budgets" }`: each project's budget per window, as `proxy-config.json` holds it |
 | `PUT /admin/api/budgets/{project}` | `{ "today"?, "week"?, "all"? }`, each in US dollars above 0, replaces the project's budget (URL-encode the project: it may hold `/`) and answers as `GET /admin/api/budgets`; no window removes it. Refused with `400` `invalid_body` or `invalid_project` |
 | `DELETE /admin/api/budgets/{project}` | Removes the project's budget and answers as `GET /admin/api/budgets`; `400` `invalid_project` |
+| `GET /admin/api/activity?before=&limit=` | The record of changes, newest first: `{ "entries": [{ "id", "at", "actor", "surface", "action", "target", "before", "after", "refused" }], "next" }`. `limit` is 1 to 200 (default 50); `before` is the `next` of the page before, which is `null` on the last page. Refused with `400` `invalid_query` |
 
 A `window` other than `today`, `week` or `all` is a `400`.

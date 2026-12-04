@@ -14,6 +14,7 @@
  */
 
 import { getLogLevels } from '@logtape/logtape'
+import { recordChange } from '@proxy/activity/trail'
 import {
   badRequest,
   fileUnusable,
@@ -41,7 +42,6 @@ import {
   loadConfigFromFile,
   ModelExposureModeSchema,
   rawConfigFile,
-  type ProxyConfig,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
@@ -58,6 +58,7 @@ import {
   type SettingOverrides,
   type SettingRow,
   settingRows,
+  savedText,
   settingSection
 } from '@proxy/config/settings'
 import { proxyLogger } from '@proxy/logging'
@@ -203,25 +204,6 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
   }
 }
 
-/**
- * Says how a setting shows in the file, for the audit line: as the Settings view shows it.
- *
- * @param file - the config file
- * @param server - the running config, for the rows
- * @param key - the setting
- * @returns the value as shown
- */
-function shown(file: ProxyConfig, server: AdminServerFacts, key: SettingKey): string {
-  const rows = settingRows({
-    file,
-    running: server.running,
-    authOn: server.proxyAuth,
-    authInvalid: false,
-    overrides: server.overrides
-  })
-  return rows.find((row) => row.key === key)?.saved ?? ''
-}
-
 /** What a write sends. */
 export interface SettingChange {
   /** The operator, an editor, for the audit line. */
@@ -289,11 +271,21 @@ export async function changeSetting(
   }
   if (JSON.stringify(written.file) !== JSON.stringify(file)) {
     if (!saveConfigToFile(written.file)) return notWritten()
+    const before = savedText(file, key)
+    const after = savedText(written.file, key)
     auditLogger.info('{login} changed {setting} from {before} to {after}', {
       login: change.login,
       setting: key,
-      before: shown(file, server, key),
-      after: shown(written.file, server, key)
+      before,
+      after
+    })
+    recordChange({
+      actor: change.login,
+      surface: 'web',
+      action: 'setting',
+      target: key,
+      before,
+      after
     })
   }
   return { status: HTTP_OK, body: await settingsSnapshot(server) }

@@ -31,6 +31,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { ExtensionAPI, ExtensionCommandContext } from '@earendil-works/pi-coding-agent'
+import { recordExtensionChange } from '@vx-daniel/pi-switchboard/activity'
 import {
   DEFAULT_CONFIG,
   getConfigPath,
@@ -100,7 +101,11 @@ const SUBCOMMAND_HANDLERS: Record<string, SubcommandHandler> = {
     state.config = { ...DEFAULT_CONFIG }
     // A reset is an explicit choice: it may replace an invalid authToken with the default, off
     // (#82), and a file that can't be read or parsed with the defaults (#288).
-    saveConfigToFile(state.config, { replaceInvalidAuthToken: true, replaceUnusableFile: true })
+    if (
+      saveConfigToFile(state.config, { replaceInvalidAuthToken: true, replaceUnusableFile: true })
+    ) {
+      recordExtensionChange({ action: 'reset', target: '*', after: 'defaults' })
+    }
     extensionLogger.info('Proxy settings reset to defaults and saved to {configPath}', {
       configPath: getConfigPath()
     })

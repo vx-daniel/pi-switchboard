@@ -7,6 +7,7 @@
 
 import { getSettingsListTheme } from '@earendil-works/pi-coding-agent'
 import { type Component, type SettingItem, SettingsList } from '@earendil-works/pi-tui'
+import { recordExtensionChange } from '@vx-daniel/pi-switchboard/activity'
 import {
   getConfigPath,
   loadConfigFromFile,
@@ -218,6 +219,11 @@ export function buildModelSelectorSubmenu(
         action: newValue === 'true' ? 'selected' : 'deselected',
         selectedCount: selected.size,
         configPath: getConfigPath()
+      })
+      recordExtensionChange({
+        action: 'setting',
+        target: 'customModels',
+        after: `${ticked ? 'added' : 'removed'} ${id}`
       })
     },
     () => done(`${String(selected.size)} selected`),

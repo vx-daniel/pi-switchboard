@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { SettingsManager } from '@earendil-works/pi-coding-agent'
 import type { SettingItem } from '@earendil-works/pi-tui'
 import { resetSync } from '@logtape/logtape'
+import { readActivity } from '@proxy/activity/trail'
 import { DEFAULT_CONFIG, loadConfigFromFile, type ProxyConfig } from '@proxy/config/schema'
 import { configureLogging } from '@proxy/logging'
 import { isRecord } from '@proxy/utils/guards'
@@ -28,6 +29,7 @@ import { maybeAutoSyncZed } from '../../extensions/proxy/zed-sync'
 import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir'
 import { fakeCommandContext } from '../fixtures/extension-context'
 
+vi.mock('@vx-daniel/pi-switchboard/activity', () => import('@proxy/activity/trail'))
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
 vi.mock(
   '@vx-daniel/pi-switchboard/credential-store',
@@ -108,6 +110,20 @@ describe('applySetting: proxy auth', () => {
     expect(token).toMatch(GENERATED_TOKEN)
     expect(savedConfig()).toEqual({ ...DEFAULT_CONFIG, authToken: token })
     expect(state.config).toEqual({ ...DEFAULT_CONFIG, authToken: token })
+  })
+
+  // Catches a change made from pi missing from the record of changes (#434), or the token written
+  // into it.
+  test('records the change from pi, never the token', () => {
+    const token = applySetting(stateWith(), 'authToken', 'enabled') ?? 'no token'
+    applySetting(stateWith(), 'port', '8080')
+
+    const entries = readActivity({ limit: 2 }).entries
+    expect(entries).toMatchObject([
+      { actor: 'pi', surface: 'extension', target: 'port', before: '4141', after: '8080' },
+      { actor: 'pi', surface: 'extension', target: 'authToken', after: 'changed' }
+    ])
+    expect(JSON.stringify(entries)).not.toContain(token)
   })
 
   // Catches re-enabling auth replacing a token every client is already configured with.
