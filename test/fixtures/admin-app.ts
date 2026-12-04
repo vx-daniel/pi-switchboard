@@ -37,9 +37,13 @@ export type TestRole = 'editor' | 'viewer'
  * Creates the admin app over a running proxy, with `alice` its one editor and `bob` its viewer.
  *
  * @param server - what the running proxy differs in: by default no proxy auth and no overrides
+ * @param now - the app's clock; `Date.now` by default
  * @returns the app
  */
-export function adminApp(server: Partial<AdminServerFacts> = {}): Hono {
+export function adminApp(
+  server: Partial<AdminServerFacts> = {},
+  now: () => number = Date.now
+): Hono {
   const settings = resolveAdminUi(
     { ...ADMIN_UI_DEFAULTS, enabled: true, editors: [EDITOR], viewers: [VIEWER] },
     {
@@ -52,7 +56,8 @@ export function adminApp(server: Partial<AdminServerFacts> = {}): Hono {
   if (signIn === undefined) throw new Error('sign-in should be configured')
   return createAdminApp({
     settings: { ...settings, signIn },
-    server: { running: testConfig(), overrides: {}, proxyAuth: false, ...server }
+    server: { running: testConfig(), overrides: {}, proxyAuth: false, ...server },
+    now
   })
 }
 

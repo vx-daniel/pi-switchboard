@@ -6,14 +6,14 @@
  * @packageDocumentation
  */
 
-import { readApi, type StatsWindow, type Usage, UsageSchema } from '@proxy/admin/web/api'
+import type { StatsWindow, Usage } from '@proxy/admin/web/api'
 import { BudgetEditor } from '@proxy/admin/web/budget-editor'
 import { DataTable } from '@proxy/admin/web/data-table'
 import { dollars, duration, percent, tokens } from '@proxy/admin/web/format'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { Timeline } from '@proxy/admin/web/pages/timeline'
+import { useUsage } from '@proxy/admin/web/queries'
 import type { PageView } from '@proxy/admin/web/router'
-import { useQuery } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 
 /** The windows, as the picker offers them. */
@@ -124,7 +124,7 @@ const PROGRESS_MAX = 100
  * @param share - the share of its budget spent
  * @returns the progress class
  */
-function barColor(share: number): string {
+export function barColor(share: number): string {
   if (share > 1) return 'progress-error'
   return share >= NEAR_BUDGET ? 'progress-warning' : 'progress-success'
 }
@@ -218,10 +218,7 @@ function UsageView(view: { readonly usage: Usage }): ReactElement {
  * @returns the page
  */
 export function StatsPage(view: PageView): ReactElement {
-  const query = useQuery({
-    queryKey: ['stats', view.statsWindow],
-    queryFn: () => readApi(`/stats?window=${view.statsWindow}`, UsageSchema)
-  })
+  const query = useUsage(view.statsWindow)
   return (
     <div className="flex flex-col gap-4">
       <WindowPicker window={view.statsWindow} onPick={view.onPickWindow} />

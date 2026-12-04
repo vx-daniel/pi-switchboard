@@ -65,20 +65,28 @@ describe("an editor's login actions", () => {
     expect(screen.queryByRole('button', { name: 'End all cooldowns' })).toBeNull()
   })
 
-  // Catches "Use first" offered to the login already first, or sent for the wrong login.
-  test('puts the second login first', async () => {
+  // Catches an arrow offered where the login can't move, or an order sent that isn't the
+  // provider's logins with the two swapped (#433).
+  test('moves the second login earlier', async () => {
     const calls = stubApi({
       '/session': EDITOR,
       '/accounts': ACCOUNTS,
-      '/logins/groq-2/first': ACCOUNTS
+      '/providers/groq/order': ACCOUNTS
     })
     renderApp('#/accounts')
 
-    expect(within(await card('groq')).queryByRole('button', { name: 'Use first' })).toBeNull()
-    fireEvent.click(within(await card('groq-2')).getByRole('button', { name: 'Use first' }))
+    const first = within(await card('groq'))
+    expect(
+      first.getByRole<HTMLButtonElement>('button', { name: 'Call groq earlier' }).disabled
+    ).toBe(true)
+    fireEvent.click(
+      within(await card('groq-2')).getByRole('button', { name: 'Call groq-2 earlier' })
+    )
 
     await waitFor(() => {
-      expect(writesTo(calls, 'POST', '/logins/groq-2/first')).toHaveLength(1)
+      expect(writesTo(calls, 'PUT', '/providers/groq/order')).toEqual([
+        { order: ['groq-2', 'groq'] }
+      ])
     })
   })
 

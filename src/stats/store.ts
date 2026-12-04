@@ -40,6 +40,12 @@ import {
   writeJobRows
 } from '@proxy/stats/job-store'
 import {
+  type OutcomeCount,
+  outcomesOf,
+  type OverviewTotals,
+  overviewTotalsOf
+} from '@proxy/stats/overview-store'
+import {
   PROJECT_TABLE,
   type ProjectMinute,
   projectsOf,
@@ -338,6 +344,20 @@ export interface StatsStore {
    * @returns the job's usage, or `undefined` when the stats hold no rows for it
    */
   jobUsage(job: string): JobUsage | undefined
+  /**
+   * Adds up a range's totals over every route, for the Overview (#439).
+   *
+   * @param range - the minutes
+   * @returns the totals
+   */
+  totals(range: MinuteRange): OverviewTotals
+  /**
+   * Counts a range's finished requests by how they ended (#439).
+   *
+   * @param range - the minutes
+   * @returns one count per outcome, most first
+   */
+  outcomes(range: MinuteRange): OutcomeCount[]
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -721,6 +741,8 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     errors: (range) => errorsOf(db, range),
     projects: (range) => projectsOf(db, range),
     jobUsage: (job) => jobUsageOf(db, job),
+    totals: (range) => overviewTotalsOf(db, range),
+    outcomes: (range) => outcomesOf(db, range),
     close: () => {
       if (!open) return
       open = false

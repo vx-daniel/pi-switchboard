@@ -13,6 +13,7 @@ const PROJECT_PATH = `/budgets/${encodeURIComponent(PROJECT)}`
 const IDLE = {
   window: 'today',
   bucket_minutes: 60,
+  aliases: [],
   models: [],
   failures: [],
   rejected: [],

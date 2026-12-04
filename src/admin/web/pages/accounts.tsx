@@ -75,6 +75,8 @@ function QuotaBars(quota: { readonly account: Account }): ReactElement | null {
 /** What a login's card is given. */
 interface AccountCardView {
   readonly account: Account
+  /** Its provider's logins, first called first. */
+  readonly order: readonly string[]
   /** How an editor changes it; absent for a viewer. */
   readonly write: ((write: LoginWrite) => void) | undefined
   readonly busy: boolean
@@ -127,7 +129,12 @@ function AccountCard(card: AccountCardView): ReactElement {
           </div>
         ))}
         {card.write === undefined ? null : (
-          <AccountActions account={account} write={card.write} busy={card.busy} />
+          <AccountActions
+            account={account}
+            order={card.order}
+            write={card.write}
+            busy={card.busy}
+          />
         )}
         {card.refusal === undefined ? null : (
           <div role="alert" className="alert alert-error alert-soft text-sm">
@@ -209,6 +216,7 @@ export function AccountsPage(page: PageView): ReactElement {
                     <AccountCard
                       key={account.provider}
                       account={account}
+                      order={group.logins.map((each) => each.provider)}
                       write={write}
                       busy={writes.isPending}
                       refusal={refusalFor(writes, account.provider)}

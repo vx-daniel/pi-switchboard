@@ -11,9 +11,11 @@
 import { type Account, type Session, signOut, type StatsWindow } from '@proxy/admin/web/api'
 import { Icon } from '@proxy/admin/web/icons'
 import { AccountsPage } from '@proxy/admin/web/pages/accounts'
+import { ActivityPage } from '@proxy/admin/web/pages/activity'
 import { DoctorPage } from '@proxy/admin/web/pages/doctor'
 import { LoginsPage } from '@proxy/admin/web/pages/logins'
 import { ModelsPage } from '@proxy/admin/web/pages/models'
+import { OverviewPage } from '@proxy/admin/web/pages/overview'
 import { RequestsPage } from '@proxy/admin/web/pages/requests'
 import { SettingsPage } from '@proxy/admin/web/pages/settings'
 import { StatsPage } from '@proxy/admin/web/pages/stats'
@@ -40,12 +42,14 @@ import { type ReactElement, useCallback, useEffect, useRef, useState } from 'rea
 
 /** Each page's component. */
 const PAGE_VIEWS: Readonly<Record<PageId, (view: PageView) => ReactElement>> = {
+  overview: OverviewPage,
   requests: RequestsPage,
   accounts: AccountsPage,
   stats: StatsPage,
   models: ModelsPage,
   settings: SettingsPage,
   doctor: DoctorPage,
+  activity: ActivityPage,
   logins: LoginsPage
 }
 
@@ -89,7 +93,7 @@ function useConsoleKeys(keys: {
       const typing =
         event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
       if (typing || event.altKey || event.ctrlKey || event.metaKey) return
-      const page = PAGES[Number(event.key) - 1]
+      const page = PAGES.find((candidate) => candidate.key === event.key)
       if (page !== undefined) window.location.hash = pageHash(page.id)
       else if (event.key === 's') toggleSidebar()
       else {

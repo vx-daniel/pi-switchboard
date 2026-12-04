@@ -1,7 +1,8 @@
 /**
- * The admin UI's login routing (#367, phase 2): putting a login first, disabling or enabling it,
- * labelling it, and ending cooldowns, through the console's own writers
- * (`src/config/login-routing.ts`, `clearCooldownsAnswer`), each logged for audit.
+ * The admin UI's login routing (#367, phase 2): setting the order a provider's logins are called
+ * in (#433), disabling or enabling a login, labelling it, and ending cooldowns, through the
+ * console's own writers (`src/config/login-routing.ts`, `clearCooldownsAnswer`), each logged for
+ * audit.
  *
  * @remarks
  * None of these touches a credential: a disabled login keeps its credential in pi's store, and a
@@ -15,9 +16,10 @@ import { recordChange } from '@proxy/activity/trail'
 import { badRequest, fileUnusable, notFound, notWritten, type Refusal } from '@proxy/admin/answers'
 import {
   loginPlaces,
+  providerOrder,
   saveLoginDisabled,
-  saveLoginFirst,
-  saveLoginLabel
+  saveLoginLabel,
+  saveLoginOrder
 } from '@proxy/config/login-routing'
 import { loadConfigFromFile } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
@@ -58,22 +60,70 @@ async function writable(login: string): Promise<readonly string[] | Refusal> {
   return fileUnusable() ?? (await knownLogins(login))
 }
 
+/** A provider's new login order: who sets it, which provider, and its logins first to last. */
+export interface LoginOrderChange {
+  /** The operator, an editor, for the audit line. */
+  readonly operator: string
+  /** The base provider (`groq`). */
+  readonly provider: string
+  readonly order: readonly string[]
+}
+
 /**
- * Puts a login first among its provider's logins.
+ * Says why a list is not a provider's logins in some order: each must be one of them, once, and
+ * none left out.
  *
- * @param change - who, and which login
+ * @param provider - the base provider
+ * @param current - its logins now
+ * @param order - the list sent
+ * @returns the reason, or `undefined` when the list will do
+ */
+function orderProblem(
+  provider: string,
+  current: readonly string[],
+  order: readonly string[]
+): string | undefined {
+  const stranger = order.find((login) => !current.includes(login))
+  if (stranger !== undefined) return `${stranger} is not a login of ${provider}.`
+  if (new Set(order).size !== order.length) return 'A login is listed twice.'
+  const missing = current.find((login) => !order.includes(login))
+  return missing === undefined
+    ? undefined
+    : `${missing} is missing: list every login of ${provider}.`
+}
+
+/**
+ * Sets the order routing tries a provider's logins in: the full list, first called first.
+ *
+ * @param change - who, which provider, and the order
  * @returns why it was refused, or `undefined` when it was saved
  */
-export async function useLoginFirst(change: LoginChange): Promise<Refusal | undefined> {
-  const logins = await writable(change.login)
-  if ('status' in logins) return logins
-  if (!saveLoginFirst(change.login, logins)) return notWritten()
-  auditLogger.info('{operator} put login {login} first', { ...change })
+export async function setLoginOrder(change: LoginOrderChange): Promise<Refusal | undefined> {
+  const unusable = fileUnusable()
+  if (unusable !== undefined) return unusable
+  const logins = (await getCredentialStatuses(false)).map((account) => account.provider)
+  const before = providerOrder(change.provider, logins)
+  if (before.length === 0) {
+    return notFound('unknown_provider', `There is no login of ${change.provider}.`)
+  }
+  const problem = orderProblem(change.provider, before, change.order)
+  if (problem !== undefined) return badRequest('invalid_order', problem)
+  if (!saveLoginOrder(change.provider, change.order)) return notWritten()
+  const was = before.join(', ')
+  const now = change.order.join(', ')
+  auditLogger.info('{operator} ordered the logins of {provider}: {before} to {after}', {
+    operator: change.operator,
+    provider: change.provider,
+    before: was,
+    after: now
+  })
   recordChange({
     actor: change.operator,
     surface: 'web',
-    action: 'login.first',
-    target: change.login
+    action: 'login.order',
+    target: change.provider,
+    before: was,
+    after: now
   })
   return undefined
 }

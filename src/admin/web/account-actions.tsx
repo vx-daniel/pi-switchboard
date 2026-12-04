@@ -1,7 +1,8 @@
 /**
  * What an editor does to a login on the Accounts page (#367, phase 2), as the console's account
- * menu does: put it first among its provider's logins, disable or enable it, label it, and end its
- * cooldowns. Logging in and out stay in a terminal; nothing here touches a credential.
+ * menu does: move it earlier or later in its provider's order (#433), disable or enable it, label
+ * it, and end its cooldowns. Logging in and out stay in a terminal; nothing here touches a
+ * credential.
  *
  * @packageDocumentation
  */
@@ -18,7 +19,14 @@ import { type ReactElement, useState } from 'react'
 
 /** A change to the logins. */
 export type LoginWrite =
-  | { readonly kind: 'first'; readonly login: string }
+  | {
+      readonly kind: 'order'
+      /** The login moved, whose card shows a refusal. */
+      readonly login: string
+      readonly provider: string
+      /** Every login of the provider, first called first. */
+      readonly order: readonly string[]
+    }
   | {
       readonly kind: 'disabled'
       readonly login: string
@@ -40,10 +48,18 @@ async function sendLogin(write: LoginWrite): Promise<Account[] | undefined> {
     await sendApi({ method: 'DELETE', path: `/cooldowns${query}` }, EndedCooldownsSchema)
     return undefined
   }
+  if (write.kind === 'order') {
+    return sendApi(
+      {
+        method: 'PUT',
+        path: `/providers/${encodeURIComponent(write.provider)}/order`,
+        body: { order: write.order }
+      },
+      AccountsSchema
+    )
+  }
   const path = `/logins/${encodeURIComponent(write.login)}`
   switch (write.kind) {
-    case 'first':
-      return sendApi({ method: 'POST', path: `${path}/first` }, AccountsSchema)
     case 'disabled':
       return sendApi(
         {
@@ -130,8 +146,74 @@ export function refusalFor(
 /** What a login's actions are given. */
 interface AccountActionsView {
   readonly account: Account
+  /** Its provider's logins, first called first. */
+  readonly order: readonly string[]
   readonly write: (write: LoginWrite) => void
   readonly busy: boolean
+}
+
+/**
+ * Moves a login one place in its provider's order.
+ *
+ * @param order - the provider's logins, first called first
+ * @param login - the login to move
+ * @param step - `-1` to call it earlier, `1` later
+ * @returns the new order
+ */
+function moved(order: readonly string[], login: string, step: -1 | 1): string[] {
+  const from = order.indexOf(login)
+  const next = [...order]
+  const swapped = next[from + step]
+  if (from < 0 || swapped === undefined) return next
+  next[from + step] = login
+  next[from] = swapped
+  return next
+}
+
+/**
+ * The arrows that move a login earlier or later in its provider's order (#433).
+ *
+ * @param arrows - the login, its provider's order, and how to change it
+ * @returns the two buttons, or nothing for a provider's only login
+ */
+function OrderArrows(arrows: AccountActionsView): ReactElement | null {
+  const { account, order, write, busy } = arrows
+  if (order.length <= 1) return null
+  const position = order.indexOf(account.provider)
+  const move = (step: -1 | 1): void => {
+    write({
+      kind: 'order',
+      login: account.provider,
+      provider: account.base,
+      order: moved(order, account.provider, step)
+    })
+  }
+  return (
+    <div className="join">
+      <button
+        type="button"
+        className="btn btn-xs join-item"
+        aria-label={`Call ${account.provider} earlier`}
+        disabled={busy || position <= 0}
+        onClick={() => {
+          move(-1)
+        }}
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        className="btn btn-xs join-item"
+        aria-label={`Call ${account.provider} later`}
+        disabled={busy || position >= order.length - 1}
+        onClick={() => {
+          move(1)
+        }}
+      >
+        ↓
+      </button>
+    </div>
+  )
 }
 
 /**
@@ -149,18 +231,7 @@ export function AccountActions(actions: AccountActionsView): ReactElement {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
-        {place !== null && place.count > 1 && !place.first && !disabled ? (
-          <button
-            type="button"
-            className="btn btn-xs"
-            disabled={actions.busy}
-            onClick={() => {
-              write({ kind: 'first', login: account.provider })
-            }}
-          >
-            Use first
-          </button>
-        ) : null}
+        <OrderArrows {...actions} />
         <button
           type="button"
           className="btn btn-xs"

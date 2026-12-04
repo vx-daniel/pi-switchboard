@@ -23,13 +23,14 @@ describe('the admin UI shell', () => {
       '/requests': { requests: [], active: [], finished: [], events: [] }
     })
 
-    renderApp()
+    renderApp('#/requests')
 
     expect(await screen.findByText('Signed in as alice')).toBeTruthy()
     expect(screen.getByText('viewer')).toBeTruthy()
     const rail = within(screen.getByRole('navigation', { name: 'Pages' }))
     expect(rail.getAllByRole('listitem').map((railRow) => railRow.textContent)).toEqual([
       'Operate',
+      'Overview0',
       'Requests1',
       'Route',
       'Accounts2',
@@ -39,7 +40,8 @@ describe('the admin UI shell', () => {
       'Doctor6',
       'Setup',
       'Settings5',
-      'Logins7'
+      'Logins7',
+      'Activity8'
     ])
     expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()

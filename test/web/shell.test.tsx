@@ -74,6 +74,7 @@ describe('the console layout', () => {
       '/stats?window=week': {
         window: 'week',
         bucket_minutes: 360,
+        aliases: [],
         models: [],
         failures: [],
         rejected: [],

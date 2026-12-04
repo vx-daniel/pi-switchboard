@@ -9,9 +9,13 @@
 import {
   type Account,
   AccountsSchema,
+  ActivityPageSchema,
+  type ActivitySlice,
   checked,
   type Doctor,
   DoctorSchema,
+  type Overview,
+  OverviewSchema,
   readApi,
   type Requests,
   RequestsSchema,
@@ -19,9 +23,18 @@ import {
   SettingsSchema,
   type StatsWindow,
   type Status,
-  StatusSchema
+  StatusSchema,
+  type Usage,
+  UsageSchema
 } from '@proxy/admin/web/api'
-import { type UseQueryResult, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 /** The requests query's key: the stream writes its snapshots here. */
@@ -119,6 +132,60 @@ export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQue
  */
 export function useSettings(): UseQueryResult<Settings> {
   return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readApi('/settings', SettingsSchema) })
+}
+
+/**
+ * Reads the stats over a window: the Stats page's, and the Overview's breakdowns and budgets.
+ *
+ * @param statsWindow - the window
+ * @returns the stats query
+ */
+export function useUsage(statsWindow: StatsWindow): UseQueryResult<Usage> {
+  return useQuery({
+    queryKey: ['stats', statsWindow],
+    queryFn: () => readApi(`/stats?window=${statsWindow}`, UsageSchema)
+  })
+}
+
+/**
+ * Reads the Overview's totals against the earlier windows, every so often as the status is.
+ *
+ * @param statsWindow - the window
+ * @returns the overview query
+ */
+export function useOverview(statsWindow: StatsWindow): UseQueryResult<Overview> {
+  return useQuery({
+    queryKey: ['overview', statsWindow],
+    queryFn: () => readApi(`/overview?window=${statsWindow}`, OverviewSchema),
+    refetchInterval: DOCTOR_MS
+  })
+}
+
+/** How often the record of changes is read again, in milliseconds: a change in the console shows. */
+const ACTIVITY_MS = 30_000
+/** How many entries a page of the record of changes reads. */
+const ACTIVITY_PAGE = 50
+/** The first page's start: the newest entry. */
+const NEWEST: number | null = null
+
+/**
+ * Reads the record of changes a page at a time, newest first; the next page starts where the
+ * last ended.
+ *
+ * @returns the activity query
+ */
+export function useActivity(): UseInfiniteQueryResult<InfiniteData<ActivitySlice>> {
+  return useInfiniteQuery({
+    queryKey: ['activity'],
+    queryFn: ({ pageParam }) =>
+      readApi(
+        `/activity?limit=${String(ACTIVITY_PAGE)}${pageParam === null ? '' : `&before=${String(pageParam)}`}`,
+        ActivityPageSchema
+      ),
+    initialPageParam: NEWEST,
+    getNextPageParam: (last) => last.next,
+    refetchInterval: ACTIVITY_MS
+  })
 }
 
 /**

@@ -106,13 +106,40 @@ function writeLogins(change: (logins: LoginsConfig) => LoginsConfig): boolean {
  */
 export function saveLoginFirst(login: string, logins: readonly string[]): boolean {
   const { base } = loginBase(login)
-  const written = writeLogins((section) => {
-    const ordered = providerLogins(login, logins, section.order)
-    const order = [login, ...ordered.filter((other) => other !== login)]
-    return { ...section, order: { ...section.order, [base]: order } }
-  })
+  const ordered = providerLogins(login, logins, loadConfigFromFile().routing.logins.order)
+  return saveLoginOrder(base, [login, ...ordered.filter((other) => other !== login)])
+}
+
+/**
+ * Lists a provider's logins in routing order.
+ *
+ * @param provider - the base provider (`groq`)
+ * @param logins - every login pi has a credential for
+ * @returns its logins, in the order routing tries them
+ */
+export function providerOrder(provider: string, logins: readonly string[]): string[] {
+  const siblings = logins.filter((login) => loginBase(login).base === provider)
+  return orderLogins(provider, siblings, loadConfigFromFile().routing.logins.order)
+}
+
+/**
+ * Sets the order routing tries a provider's logins in (`routing.logins.order`). The caller checks
+ * that `order` lists the provider's logins.
+ *
+ * @param provider - the base provider (`groq`)
+ * @param order - its logins, first called first
+ * @returns whether the file was written
+ */
+export function saveLoginOrder(provider: string, order: readonly string[]): boolean {
+  const written = writeLogins((section) => ({
+    ...section,
+    order: { ...section.order, [provider]: [...order] }
+  }))
   if (written) {
-    configLogger.info('Routing calls {login} first of {provider}', { login, provider: base })
+    configLogger.info('Routing calls the logins of {provider} in order: {order}', {
+      provider,
+      order: order.join(', ')
+    })
   }
   return written
 }
