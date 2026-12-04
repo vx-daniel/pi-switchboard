@@ -48,7 +48,7 @@ export function createTodayCostSource(
  * @returns a function from a window to what the doctor reads of it
  */
 export function createDoctorStatsSource(
-  store: Pick<StatsStore, 'models' | 'aliases' | 'projects'>,
+  store: Pick<StatsStore, 'models' | 'aliases' | 'projects' | 'outcomes'>,
   now: () => number = Date.now
 ): (window: StatsWindow) => DoctorStats {
   let cached: { window: StatsWindow; at: number; stats: DoctorStats } | undefined

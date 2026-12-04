@@ -104,6 +104,9 @@ function generalInputs(fields: Partial<GeneralInputs> = {}): GeneralInputs {
     configFileProblem: undefined,
     fallback: { aliases: [], logins: ['rate_limit'] },
     fallbacksByAlias: new Map(),
+    aliasProviders: [],
+    loginTests: undefined,
+    failedLastHour: undefined,
     ...fields
   }
 }

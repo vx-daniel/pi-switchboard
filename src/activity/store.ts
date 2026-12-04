@@ -20,6 +20,7 @@
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 
 import { numberOf, textOf } from '@proxy/stats/columns'
+import { readOnlyLocation } from '@proxy/stats/store'
 import { MS_PER_DAY, MS_PER_MINUTE } from '@proxy/utils/time'
 import * as z from 'zod'
 
@@ -120,6 +121,13 @@ export interface ActivityStore {
    * @returns the entries and where the next page starts
    */
   page(query: ActivityPageQuery): ActivityPage
+  /**
+   * Reads when each target was last changed by an action that was made, refused ones left out.
+   *
+   * @param action - the action, such as `login.test`
+   * @returns each target's latest time, in milliseconds since the epoch; empty for none
+   */
+  lastRecorded(action: string): ReadonlyMap<string, number>
   /** Closes the file. */
   close(): void
 }
@@ -158,18 +166,30 @@ function entryOf(row: Readonly<Record<string, SQLOutputValue>>): ActivityEntry {
 /** A count, as SQLite gives it. */
 const CountSchema = z.object({ count: z.number() })
 
+/** How to open the activity file. */
+export interface OpenActivityOptions {
+  /**
+   * Open the file read-only, as the doctor does: nothing is created or written, and a file that is
+   * not at the current schema version is refused.
+   */
+  readonly readOnly?: boolean
+}
+
 /**
  * Opens the activity file, creating it and its table the first time.
  *
  * @param path - the file, or `:memory:` for a store that lives until it closes
+ * @param options - whether to open it read-only
  * @returns the store
- * @throws Error when the file can't be opened or created, or was written by a newer proxy
+ * @throws Error when the file can't be opened or created, was written by a newer proxy, or (read
+ *   only) is not at the current schema version
  */
-export function openActivityStore(path: string): ActivityStore {
-  const db = new DatabaseSync(path)
+export function openActivityStore(path: string, options: OpenActivityOptions = {}): ActivityStore {
+  const readOnly = options.readOnly === true
+  const db = new DatabaseSync(readOnly ? readOnlyLocation(path) : path, { readOnly })
   try {
     db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`)
-    db.exec('PRAGMA journal_mode = WAL')
+    if (!readOnly) db.exec('PRAGMA journal_mode = WAL')
     const version = z
       .object({ user_version: z.number() })
       .parse(db.prepare('PRAGMA user_version').get()).user_version
@@ -178,8 +198,16 @@ export function openActivityStore(path: string): ActivityStore {
         `The activity file is schema version ${String(version)}, newer than this pi-switchboard's`
       )
     }
-    db.exec(SCHEMA)
-    db.exec(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`)
+    if (readOnly) {
+      if (version !== SCHEMA_VERSION) {
+        throw new Error(
+          `The activity file is schema version ${String(version)}, not ${String(SCHEMA_VERSION)}`
+        )
+      }
+    } else {
+      db.exec(SCHEMA)
+      db.exec(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`)
+    }
   } catch (error) {
     db.close()
     throw error
@@ -192,6 +220,9 @@ export function openActivityStore(path: string): ActivityStore {
   const older = db.prepare('SELECT * FROM activity WHERE id < ? ORDER BY id DESC LIMIT ?')
   const refusals = db.prepare(
     'SELECT count(*) AS count FROM activity WHERE actor = ? AND refused IS NOT NULL AND at > ?'
+  )
+  const lastRecorded = db.prepare(
+    'SELECT target, max(at) AS at FROM activity WHERE action = ? AND refused IS NULL GROUP BY target'
   )
   return {
     record: (change, now) => {
@@ -222,6 +253,12 @@ export function openActivityStore(path: string): ActivityStore {
       const last = entries.at(-1)
       return { entries, next: rows.length > query.limit && last !== undefined ? last.id : null }
     },
+    lastRecorded: (action) =>
+      new Map(
+        lastRecorded
+          .all(action)
+          .map((row): [string, number] => [textOf(row, 'target'), numberOf(row, 'at')])
+      ),
     close: () => {
       db.close()
     }
