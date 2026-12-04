@@ -65,6 +65,12 @@ const SHELL_ANSWERS: Readonly<Record<string, Answer>> = {
     window: 'today',
     statsAvailable: true,
     limits: []
+  },
+  '/settings': {
+    path: '/agent/proxy-config.json',
+    fileProblem: null,
+    settings: [],
+    pendingRestart: 0
   }
 }
 

@@ -1,6 +1,7 @@
 /**
  * The admin pages' router (#367): the page is the URL's hash (`#/accounts`), so `/admin/` is the
- * only address the server answers and a page can be bookmarked or reloaded.
+ * only address the server answers and a page can be bookmarked or reloaded. A hash may name a
+ * part of its page after it (`#/settings/port`, #438), which the page brings into view.
  *
  * @packageDocumentation
  */
@@ -8,16 +9,57 @@
 import type { StatsWindow } from '@proxy/admin/web/api'
 import { useSyncExternalStore } from 'react'
 
-/** The pages, in the console's order (its `1`–`6`), then Logins, which the console has no tab for. */
+/** The rail's groups (#438), in order: what an operator does on the pages in each. */
+export const GROUPS = ['Operate', 'Route', 'Understand', 'Setup'] as const
+
+/**
+ * The pages, in the console's order (its `1`–`6`), then Logins, which the console has no tab for;
+ * each with the rail group it sits in and the line under its title.
+ */
 export const PAGES = [
-  { id: 'requests', title: 'Requests' },
-  { id: 'accounts', title: 'Accounts' },
-  { id: 'stats', title: 'Stats' },
-  { id: 'models', title: 'Models' },
-  { id: 'settings', title: 'Settings' },
-  { id: 'doctor', title: 'Doctor' },
-  { id: 'logins', title: 'Logins' }
-] as const
+  {
+    id: 'requests',
+    title: 'Requests',
+    group: 'Operate',
+    subtitle: 'Live requests and the proxy log · metadata only, in memory'
+  },
+  {
+    id: 'accounts',
+    title: 'Accounts',
+    group: 'Route',
+    subtitle: 'Logins, quota windows, reserves and cooldowns'
+  },
+  { id: 'stats', title: 'Stats', group: 'Understand', subtitle: 'Traffic, models and budgets' },
+  {
+    id: 'models',
+    title: 'Models',
+    group: 'Route',
+    subtitle: 'Exposed models, aliases and their fallback chains'
+  },
+  {
+    id: 'settings',
+    title: 'Settings',
+    group: 'Setup',
+    subtitle: 'proxy-config.json · where each value comes from and when it applies'
+  },
+  {
+    id: 'doctor',
+    title: 'Doctor',
+    group: 'Understand',
+    subtitle: 'What needs attention, and how to fix it'
+  },
+  {
+    id: 'logins',
+    title: 'Logins',
+    group: 'Setup',
+    subtitle: 'How a login reaches this proxy · never over the web'
+  }
+] as const satisfies readonly {
+  readonly id: string
+  readonly title: string
+  readonly group: (typeof GROUPS)[number]
+  readonly subtitle: string
+}[]
 
 /** A page's ID. */
 export type PageId = (typeof PAGES)[number]['id']
@@ -30,6 +72,9 @@ export interface PageView {
   readonly editor: boolean
 }
 
+/** A hash's page and the part of it named after the page, `#/{page}/{detail}`. */
+const HASH = /^#\/(?<page>[^/]*)(?:\/(?<detail>.*))?$/u
+
 /**
  * Reads the page a hash names: the first page for any other hash.
  *
@@ -37,7 +82,30 @@ export interface PageView {
  * @returns the page
  */
 function pageOf(hash: string): PageId {
-  return PAGES.find((page) => `#/${page.id}` === hash)?.id ?? 'requests'
+  const named = HASH.exec(hash)?.groups?.['page']
+  return PAGES.find((page) => page.id === named)?.id ?? 'requests'
+}
+
+/**
+ * Reads the part of its page a hash names after it: `port` for `#/settings/port`.
+ *
+ * @param hash - `location.hash`
+ * @returns the part, decoded, or `undefined` for none
+ */
+function detailOf(hash: string): string | undefined {
+  const detail = HASH.exec(hash)?.groups?.['detail']
+  return detail === undefined || detail === '' ? undefined : decodeURIComponent(detail)
+}
+
+/**
+ * Names the hash that opens a page, at a part of it when one is given.
+ *
+ * @param page - the page
+ * @param detail - the part of it, such as a setting's key
+ * @returns the hash, such as `#/settings/port`
+ */
+export function pageHash(page: PageId, detail?: string): string {
+  return detail === undefined ? `#/${page}` : `#/${page}/${encodeURIComponent(detail)}`
 }
 
 /**
@@ -69,4 +137,13 @@ function currentHash(): string {
  */
 export function useCurrentPage(): PageId {
   return pageOf(useSyncExternalStore(subscribe, currentHash))
+}
+
+/**
+ * Follows the part of its page the URL names (#438).
+ *
+ * @returns the part, again whenever the hash changes, or `undefined` for none
+ */
+export function useHashDetail(): string | undefined {
+  return detailOf(useSyncExternalStore(subscribe, currentHash))
 }

@@ -1,14 +1,15 @@
 /**
- * The signed-in admin UI's layout (#367), as the console's screen: the status strip and its
- * alerts, the tabs (Doctor's with the count of its errors and warnings), the page beside the
- * sidebar, and a footer of the keys. The keys work as the console's: `1`–`7` pick a page, `s`
- * hides or shows the sidebar, and `t`, `w` and `a` pick the window the Stats and Doctor pages
- * share.
+ * The signed-in admin UI's layout (#367, redesigned in #438): the page rail on the left (a drawer
+ * on a narrow screen), and beside it the page's title, the status strip and its alerts, the page
+ * and the sidebar. The keys work as the console's: `1`–`7` pick a page, `s` hides or shows the
+ * sidebar, and `t`, `w` and `a` pick the window the Stats and Doctor pages share; Ctrl K (⌘K)
+ * opens the jump palette.
  *
  * @packageDocumentation
  */
 
-import { type Session, signOut, type StatsWindow } from '@proxy/admin/web/api'
+import { type Account, type Session, signOut, type StatsWindow } from '@proxy/admin/web/api'
+import { Icon } from '@proxy/admin/web/icons'
 import { AccountsPage } from '@proxy/admin/web/pages/accounts'
 import { DoctorPage } from '@proxy/admin/web/pages/doctor'
 import { LoginsPage } from '@proxy/admin/web/pages/logins'
@@ -16,17 +17,26 @@ import { ModelsPage } from '@proxy/admin/web/pages/models'
 import { RequestsPage } from '@proxy/admin/web/pages/requests'
 import { SettingsPage } from '@proxy/admin/web/pages/settings'
 import { StatsPage } from '@proxy/admin/web/pages/stats'
+import { JumpPalette } from '@proxy/admin/web/palette'
 import {
   useAccounts,
   useDoctor,
   useFollowedRequests,
   useNow,
+  useSettings,
   useStatus
 } from '@proxy/admin/web/queries'
-import { PAGES, type PageId, type PageView, useCurrentPage } from '@proxy/admin/web/router'
+import { Rail, type RailMarks } from '@proxy/admin/web/rail'
+import {
+  PAGES,
+  type PageId,
+  type PageView,
+  pageHash,
+  useCurrentPage
+} from '@proxy/admin/web/router'
 import { Sidebar } from '@proxy/admin/web/sidebar'
 import { StatusAlerts, StatusStrip } from '@proxy/admin/web/status-strip'
-import { type ReactElement, useCallback, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react'
 
 /** Each page's component. */
 const PAGE_VIEWS: Readonly<Record<PageId, (view: PageView) => ReactElement>> = {
@@ -46,25 +56,36 @@ const WINDOW_KEYS: readonly { readonly key: string; readonly statsWindow: StatsW
   { key: 'a', statsWindow: 'all' }
 ]
 
+/** The narrow screen's drawer toggle, which the rail's links and the menu button share. */
+const DRAWER_ID = 'admin-rail'
+
 /**
- * Follows the console's keys, unless one is typed into a field or pressed with a modifier.
+ * Follows the console's keys, unless one is typed into a field or pressed with a modifier, and
+ * Ctrl K or ⌘K, which opens the palette from anywhere.
  *
  * @param keys - what the keys do
  * @param keys.toggleSidebar - `s`
  * @param keys.pickWindow - `t`, `w` and `a`
+ * @param keys.openPalette - Ctrl K, ⌘K
  */
 function useConsoleKeys(keys: {
   readonly toggleSidebar: () => void
   readonly pickWindow: (statsWindow: StatsWindow) => void
+  readonly openPalette: () => void
 }): void {
-  const { toggleSidebar, pickWindow } = keys
+  const { toggleSidebar, pickWindow, openPalette } = keys
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        openPalette()
+        return
+      }
       const typing =
         event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
       if (typing || event.altKey || event.ctrlKey || event.metaKey) return
       const page = PAGES[Number(event.key) - 1]
-      if (page !== undefined) window.location.hash = `#/${page.id}`
+      if (page !== undefined) window.location.hash = pageHash(page.id)
       else if (event.key === 's') toggleSidebar()
       else {
         const picked = WINDOW_KEYS.find((windowKey) => windowKey.key === event.key)
@@ -75,42 +96,138 @@ function useConsoleKeys(keys: {
     return () => {
       window.removeEventListener('keydown', onKey)
     }
-  }, [toggleSidebar, pickWindow])
+  }, [toggleSidebar, pickWindow, openPalette])
 }
 
 /**
- * The tabs, Doctor's with the count of its errors and warnings, in the color of the worst.
+ * Says whether a login is off healthy: cooling down, below its reserve, or disabled.
  *
- * @param tabs - the page shown, and the window the Doctor reads
- * @param tabs.current - the page shown
- * @param tabs.statsWindow - the window
- * @returns the tab list
+ * @param account - the login
+ * @returns whether the rail counts it
  */
-function Tabs(tabs: { readonly current: PageId; readonly statsWindow: StatsWindow }): ReactElement {
-  const doctor = useDoctor(tabs.statsWindow)
+function offHealthy(account: Account): boolean {
+  return (
+    account.cooldowns.length > 0 ||
+    account.belowReserve !== null ||
+    account.place?.disabled === true
+  )
+}
+
+/**
+ * Reads what the rail marks: the doctor's errors and warnings, the logins off healthy, and the
+ * settings waiting for a restart.
+ *
+ * @param statsWindow - the window the Doctor reads
+ * @returns the marks, none for what is not read yet
+ */
+function useRailMarks(statsWindow: StatsWindow): RailMarks {
+  const doctor = useDoctor(statsWindow)
+  const accounts = useAccounts()
+  const settings = useSettings()
   const findings = doctor.data === undefined ? [] : [...doctor.data.general, ...doctor.data.cache]
   const errors = findings.filter((finding) => finding.severity === 'error').length
-  const count = errors + findings.filter((finding) => finding.severity === 'warning').length
+  return {
+    doctor: {
+      count: errors + findings.filter((finding) => finding.severity === 'warning').length,
+      errors
+    },
+    accounts: accounts.data?.filter(offHealthy).length ?? 0,
+    restart: settings.data?.pendingRestart ?? 0
+  }
+}
+
+/**
+ * The page's title bar: the menu button on a narrow screen, the page's title and what it shows,
+ * and who is signed in, with their role and sign-out.
+ *
+ * @param bar - the page and who is signed in
+ * @param bar.page - the page shown
+ * @param bar.session - their login and role
+ * @returns the bar
+ */
+function TitleBar(bar: { readonly page: PageId; readonly session: Session }): ReactElement {
+  const page = PAGES.find((candidate) => candidate.id === bar.page) ?? PAGES[0]
   return (
-    <nav role="tablist" className="tabs tabs-border bg-base-100 px-4">
-      {PAGES.map((page, position) => (
-        <a
-          key={page.id}
-          role="tab"
-          href={`#/${page.id}`}
-          className={`tab gap-2 ${page.id === tabs.current ? 'tab-active' : ''}`}
-          aria-selected={page.id === tabs.current}
-        >
-          <span className="text-base-content/40">{position + 1}</span>
-          {page.title}
-          {page.id === 'doctor' && count > 0 ? (
-            <span className={`badge badge-xs ${errors > 0 ? 'badge-error' : 'badge-warning'}`}>
-              {count}
-            </span>
-          ) : null}
-        </a>
-      ))}
-    </nav>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label
+        htmlFor={DRAWER_ID}
+        aria-label="Open the pages"
+        className="btn btn-square btn-ghost btn-sm drawer-button lg:hidden"
+      >
+        <Icon name="menu" />
+      </label>
+      <div className="min-w-48 flex-1">
+        <h1 className="text-lg font-semibold">{page.title}</h1>
+        <p className="truncate text-sm text-base-content/60">{page.subtitle}</p>
+      </div>
+      <span className="text-sm">Signed in as {bar.session.login}</span>
+      <span className="badge badge-ghost badge-sm">{bar.session.role}</span>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={() => {
+          void signOut()
+        }}
+      >
+        Sign out
+      </button>
+    </div>
+  )
+}
+
+/**
+ * The page's header: its title bar, the status strip and the status's alerts.
+ *
+ * @param header - the page and who is signed in
+ * @param header.page - the page shown
+ * @param header.session - their login and role
+ * @returns the header
+ */
+function PageHeader(header: { readonly page: PageId; readonly session: Session }): ReactElement {
+  const status = useStatus()
+  return (
+    <header className="flex flex-col gap-2 border-b border-base-content/10 bg-base-100 px-4 py-3">
+      <TitleBar page={header.page} session={header.session} />
+      {status.data === undefined ? null : (
+        <>
+          <StatusStrip status={status.data} />
+          <StatusAlerts status={status.data} />
+        </>
+      )}
+    </header>
+  )
+}
+
+/**
+ * The page and, unless hidden, the sidebar beside it. It follows the requests' stream, which the
+ * sidebar and the Requests page read.
+ *
+ * @param body - the page, what it is given, and whether the sidebar shows
+ * @param body.page - the page shown
+ * @param body.view - what the page is given
+ * @param body.sidebarShown - whether the sidebar shows
+ * @returns the page and the sidebar
+ */
+function PageBody(body: {
+  readonly page: PageId
+  readonly view: PageView
+  readonly sidebarShown: boolean
+}): ReactElement {
+  const status = useStatus()
+  const requests = useFollowedRequests()
+  const accounts = useAccounts()
+  const now = useNow()
+  const View = PAGE_VIEWS[body.page]
+  const columns = body.sidebarShown ? 'xl:grid-cols-[minmax(0,1fr)_22rem]' : ''
+  return (
+    <div className={`grid flex-1 grid-cols-1 gap-4 p-4 ${columns}`}>
+      <main className="min-w-0">
+        <View {...body.view} />
+      </main>
+      {body.sidebarShown ? (
+        <Sidebar accounts={accounts.data} requests={requests.data} status={status.data} now={now} />
+      ) : null}
+    </div>
   )
 }
 
@@ -124,69 +241,56 @@ function Tabs(tabs: { readonly current: PageId; readonly statsWindow: StatsWindo
 export function Shell(shell: { readonly session: Session }): ReactElement {
   const current = useCurrentPage()
   const [sidebarShown, setSidebarShown] = useState(true)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [statsWindow, setStatsWindow] = useState<StatsWindow>('today')
   const toggleSidebar = useCallback(() => {
     setSidebarShown((shown) => !shown)
   }, [])
-  useConsoleKeys({ toggleSidebar, pickWindow: setStatsWindow })
+  const openPalette = useCallback(() => {
+    setPaletteOpen(true)
+  }, [])
+  useConsoleKeys({ toggleSidebar, pickWindow: setStatsWindow, openPalette })
   const status = useStatus()
-  const requests = useFollowedRequests()
-  const accounts = useAccounts()
-  const now = useNow()
-  const View = PAGE_VIEWS[current]
+  const marks = useRailMarks(statsWindow)
+  const drawer = useRef<HTMLInputElement>(null)
+  // On a narrow screen the rail is a drawer over the page: a page picked closes it.
+  useEffect(() => {
+    if (drawer.current !== null) drawer.current.checked = false
+  }, [current])
+  const view: PageView = {
+    statsWindow,
+    onPickWindow: setStatsWindow,
+    editor: shell.session.role === 'editor'
+  }
   return (
-    <div className="flex min-h-screen flex-col bg-base-200">
-      <header className="flex flex-col gap-2 bg-base-100 px-4 py-2">
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            {status.data === undefined ? null : <StatusStrip status={status.data} />}
-          </div>
-          <span className="text-sm">{shell.session.login}</span>
-          <span className="badge badge-ghost badge-sm">{shell.session.role}</span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => {
-              void signOut()
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-        {status.data === undefined ? null : <StatusAlerts status={status.data} />}
-      </header>
-      <Tabs current={current} statsWindow={statsWindow} />
-      <div
-        className={`grid flex-1 grid-cols-1 gap-4 p-4 ${sidebarShown ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''}`}
-      >
-        <main className="min-w-0">
-          <View
-            statsWindow={statsWindow}
-            onPickWindow={setStatsWindow}
-            editor={shell.session.role === 'editor'}
-          />
-        </main>
-        {sidebarShown ? (
-          <Sidebar
-            accounts={accounts.data}
-            requests={requests.data}
-            status={status.data}
-            now={now}
-          />
-        ) : null}
+    <div className="drawer min-h-screen bg-base-200 lg:drawer-open">
+      <input
+        ref={drawer}
+        id={DRAWER_ID}
+        type="checkbox"
+        className="drawer-toggle"
+        aria-label="Show the pages"
+      />
+      <div className="drawer-content flex min-w-0 flex-col">
+        <PageHeader page={current} session={shell.session} />
+        <PageBody page={current} view={view} sidebarShown={sidebarShown} />
       </div>
-      <footer className="flex flex-wrap gap-x-4 bg-base-100 px-4 py-1 text-xs text-base-content/60">
-        <span>
-          <kbd className="kbd kbd-xs">1</kbd>–<kbd className="kbd kbd-xs">7</kbd> page
-        </span>
-        <span>
-          <kbd className="kbd kbd-xs">s</kbd> sidebar
-        </span>
-        <span>
-          <kbd className="kbd kbd-xs">t</kbd> <kbd className="kbd kbd-xs">w</kbd>{' '}
-          <kbd className="kbd kbd-xs">a</kbd> window (Stats, Doctor): {statsWindow}
-        </span>
-      </footer>
+      <div className="drawer-side z-20">
+        <label htmlFor={DRAWER_ID} aria-label="Close the pages" className="drawer-overlay" />
+        <Rail
+          current={current}
+          marks={marks}
+          version={status.data?.version}
+          openPalette={openPalette}
+        />
+      </div>
+      {paletteOpen ? (
+        <JumpPalette
+          close={() => {
+            setPaletteOpen(false)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

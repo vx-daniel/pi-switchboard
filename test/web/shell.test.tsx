@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 
 import { openedSources, renderApp, STATUS, stubApi, VIEWER } from './harness'
 
@@ -39,9 +39,9 @@ describe('the console layout', () => {
     expect(screen.getByText('auth off').className).toContain('badge-error')
   })
 
-  // Catches the Doctor tab not counting what needs fixing (advice alone shows none), or not in the
-  // color of the worst.
-  test("the Doctor tab counts the errors and warnings, in the worst one's color", async () => {
+  // Catches the Doctor's rail link not counting what needs fixing (advice alone shows none), or
+  // not in the color of the worst.
+  test("the Doctor's link counts the errors and warnings, in the worst one's color", async () => {
     const found = (severity: string): Record<string, string> => ({
       check: severity,
       severity,
@@ -61,8 +61,8 @@ describe('the console layout', () => {
 
     renderApp()
 
-    const tab = await screen.findByRole('tab', { name: /Doctor/u })
-    const badge = await within(tab).findByText('2')
+    const link = await screen.findByRole('link', { name: /Doctor/u })
+    const badge = await within(link).findByText('2')
     expect(badge.className).toContain('badge-error')
   })
 
@@ -152,5 +152,111 @@ describe('the console layout', () => {
     expect(await sidebar.findByText('quick → a/two (attempt 2)')).toBeTruthy()
     expect(sidebar.getByText('7')).toBeTruthy()
     expect(sidebar.getByText('2K')).toBeTruthy()
+  })
+})
+
+/** A setting the palette offers and the Settings page lists. */
+const LOG_LEVEL = {
+  key: 'logLevel',
+  label: 'Log level',
+  section: 'server',
+  help: 'The lowest level the proxy logs.',
+  saved: 'info',
+  applies: 'live',
+  value: 'info',
+  input: { kind: 'choice', options: ['info', 'debug'] }
+}
+
+describe('the page rail (#438)', () => {
+  // Catches the rail not saying where to look: logins off healthy (cooling, below reserve or
+  // disabled, not a healthy one) counted on Accounts, and settings waiting for a restart marked
+  // on Settings.
+  test('marks the logins off healthy and the settings waiting for a restart', async () => {
+    const login = (provider: string, change: Record<string, unknown>): Record<string, unknown> => ({
+      provider,
+      base: provider,
+      type: 'oauth',
+      availableModelCount: 1,
+      label: null,
+      quota: null,
+      belowReserve: null,
+      cooldowns: [],
+      place: null,
+      ...change
+    })
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [
+        login('a', { cooldowns: [{ reason: 'rate_limit', until: NOW + 60_000 }] }),
+        login('b', { place: { position: 1, count: 1, first: true, disabled: true } }),
+        login('c', {})
+      ],
+      '/settings': {
+        path: '/agent/proxy-config.json',
+        fileProblem: null,
+        settings: [LOG_LEVEL],
+        pendingRestart: 1
+      }
+    })
+
+    renderApp()
+
+    const accounts = await screen.findByRole('link', { name: /Accounts/u })
+    expect(await within(accounts).findByText('2')).toBeTruthy()
+    expect(
+      await screen.findByRole('status', { name: '1 saved setting waits for a restart' })
+    ).toBeTruthy()
+  })
+})
+
+describe('the jump palette (#438)', () => {
+  // Catches the palette not opening on its key, not finding a setting by part of its name, or
+  // going to the Settings page without bringing that setting into view.
+  test('Ctrl K finds a setting and Enter opens it on the Settings page', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/settings': {
+        path: '/agent/proxy-config.json',
+        fileProblem: null,
+        settings: [LOG_LEVEL],
+        pendingRestart: 0
+      }
+    })
+    renderApp()
+    await screen.findByRole('navigation', { name: 'Pages' })
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const box = await screen.findByRole('searchbox', { name: 'Page or setting' })
+    fireEvent.change(box, { target: { value: 'level' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    expect(window.location.hash).toBe('#/settings/logLevel')
+    expect(screen.queryByRole('dialog', { name: 'Jump to a page or setting' })).toBeNull()
+    const row = await screen.findByText('Log level')
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute('aria-current')).toBe('location')
+    })
+    expect(document.activeElement?.contains(row)).toBe(true)
+  })
+
+  // Catches the arrows not moving the choice, the letters of a query in order not finding a page
+  // ("dctr" for Doctor), or Escape leaving the palette open.
+  test('the arrows pick, letters in order match, and Escape closes', async () => {
+    stubApi({ '/session': VIEWER })
+    renderApp()
+    await screen.findByRole('navigation', { name: 'Pages' })
+
+    fireEvent.keyDown(window, { key: 'K', metaKey: true })
+    const box = await screen.findByRole('searchbox', { name: 'Page or setting' })
+    fireEvent.change(box, { target: { value: 'dctr' } })
+    expect(screen.getByRole('button', { current: true }).textContent).toContain('Doctor')
+
+    // "s" starts Stats, then Settings, in the pages' order.
+    fireEvent.change(box, { target: { value: 's' } })
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    expect(screen.getByRole('button', { current: true }).textContent).toContain('Settings')
+
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Jump to a page or setting' })).toBeNull()
   })
 })
