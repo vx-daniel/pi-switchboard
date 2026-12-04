@@ -618,7 +618,7 @@ export interface OpenStatsOptions {
  * @param path - the file
  * @returns the path, or an `immutable` file URL
  */
-function readOnlyLocation(path: string): string | URL {
+export function readOnlyLocation(path: string): string | URL {
   if (existsSync(`${path}-wal`)) return path
   const url = pathToFileURL(path)
   url.searchParams.set('immutable', '1')

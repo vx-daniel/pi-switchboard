@@ -29,11 +29,16 @@ const LINKS: Readonly<Record<string, FindingLink>> = {
   'enabled-models': MODELS,
   'alias': MODELS,
   'login-routing': MODELS,
+  // A disabled login is re-enabled on the Accounts page; the alias's target is left as it is.
+  'alias-no-login': ACCOUNTS,
   'credentials': ACCOUNTS,
   'logins': ACCOUNTS,
+  'login-untested': ACCOUNTS,
   // An alias's `fallbackOn` is edited with the alias; the logins' in Settings.
   'fallback-on': (finding) =>
     finding.subject === 'routing.logins' ? pageHash('settings', 'loginFallbackOn') : MODELS,
+  // The failed requests are listed on the Requests page, filtered to the failed outcome.
+  'no-path-failures': pageHash('requests', 'outcome=failed'),
   'budget': STATS,
   'window': STATS,
   'hit-rate': STATS,

@@ -14,6 +14,7 @@
  */
 
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import { readLoginTestTimes } from '@proxy/activity/trail'
 import { type AliasOptions, aliasOptions } from '@proxy/admin/aliases'
 import type { ServerConfig } from '@proxy/config/env'
 import { type LoginPlace, loginPlaces } from '@proxy/config/login-routing'
@@ -239,6 +240,8 @@ export async function doctorSnapshot(
     configFileProblem: problem === undefined ? undefined : describeConfigFileProblem(problem),
     stats: readStats(server.running.statsEnabled, window, now),
     window,
+    now,
+    loginTests: readLoginTestTimes(),
     howToWiden: HOW_TO_WIDEN
   })
 }

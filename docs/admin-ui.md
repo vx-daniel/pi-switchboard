@@ -155,7 +155,7 @@ The address's `#/accounts` names the page, so a page can be bookmarked; `#/setti
 | Stats | A day, a week or 30 days: totals, requests and failures over time, each model's numbers, each [project](projects.md)'s spend against its budget for the window, and what failed; an editor sets each project's budget ([Changing budgets](#changing-budgets)) |
 | Models | The models a client can name, with their context and reasoning efforts; each alias and what it points at, the built-in `-latest` ones, and why any is left out; an editor adds, edits, renames and deletes the configured aliases |
 | Settings | `proxy-config.json`'s settings, grouped as the console's Settings view groups them: each one's saved value, the value running when it differs, a flag or environment variable that holds it, and what it does; an editor changes them here ([Changing settings](#changing-settings)) |
-| Doctor | `pi-switchboard doctor`'s findings over the same windows: how many are blocking, warnings and advice, then each finding, most serious first, with **Open** to the page that acts on it |
+| Doctor | `pi-switchboard doctor`'s findings over the same windows: how many are blocking, warnings and advice, then each finding, most serious first, with **Open** to the page that acts on it (a failed request's to the Requests page, filtered to the failed outcome; a login not tested in 7 days, or never, to Accounts) |
 | Logins | The commands that add a login, in a terminal; this page can't |
 | Activity | The record of changes people made from the admin UI, the console and the pi extension, newest first, refused writes shown as refused with the reason; **Older changes** reads further back, up to 90 days ([Changing settings](#changing-settings)) |
 

@@ -7,7 +7,7 @@
  */
 
 import type { MinuteRange } from '@proxy/stats/store'
-import { MS_PER_MINUTE } from '@proxy/utils/time'
+import { MS_PER_HOUR, MS_PER_MINUTE } from '@proxy/utils/time'
 
 /** The windows, shortest first. */
 export const STATS_WINDOWS = ['today', 'week', 'all'] as const
@@ -47,4 +47,15 @@ export function windowMinutes(window: StatsWindow, now: number): MinuteRange {
     return { fromMinute: Math.floor(midnight.getTime() / MS_PER_MINUTE), toMinute }
   }
   return { fromMinute: toMinute - WINDOW_DAYS[window] * MINUTES_PER_DAY, toMinute }
+}
+
+/**
+ * Works out the minutes of the last hour, up to and including the current minute (#437).
+ *
+ * @param now - the current time, in milliseconds since the epoch
+ * @returns the minutes
+ */
+export function lastHourMinutes(now: number): MinuteRange {
+  const toMinute = Math.floor(now / MS_PER_MINUTE) + 1
+  return { fromMinute: Math.floor((now - MS_PER_HOUR) / MS_PER_MINUTE), toMinute }
 }
