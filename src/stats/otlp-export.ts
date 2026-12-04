@@ -19,6 +19,7 @@
  * @packageDocumentation
  */
 
+import { isLoopbackHost } from '@proxy/config/schema'
 import type { OtlpExportConfig } from '@proxy/config/usage-export-schema'
 import { proxyLogger } from '@proxy/logging'
 import { onRouteTotalsChange, type RouteEvent, type RouteKey } from '@proxy/server/route-totals'
@@ -382,6 +383,37 @@ class UsageBatcher {
   }
 }
 
+/** The exports running in this process, so every exit can end them ({@link stopUsageExports}). */
+const running = new Set<UsageExport>()
+
+/**
+ * Ends every running export, each with its last flush bounded to
+ * {@link SHUTDOWN_FLUSH_TIMEOUT_MS}: called on every exit (#405's `exitAfterCredentialWrites`),
+ * the forced one included, where the server's `close` never comes because streams are still open.
+ * Ending one twice is harmless.
+ */
+export async function stopUsageExports(): Promise<void> {
+  await Promise.all([...running].map(async (exporting) => exporting.stop()))
+}
+
+/**
+ * Warns once when the collector is reached over plain `http` beyond this machine while headers
+ * are set: they may hold its API key, and would cross the network in clear text. Allowed, as an
+ * operator may run a collector on a trusted network; never names the URL or the headers.
+ *
+ * @param config - the OTLP section
+ */
+function warnIfClearText(config: OtlpExportConfig): void {
+  const url = new URL(config.endpoint)
+  const hostname = url.hostname.replace(/^\[|\]$/gu, '')
+  const headerCount = Object.keys(config.headers ?? {}).length
+  if (url.protocol !== 'http:' || isLoopbackHost(hostname) || headerCount === 0) return
+  exportLogger.warn(
+    'The usage export sends {headerCount} configured headers over plain http beyond this machine: use https for a collector on another host',
+    { headerCount }
+  )
+}
+
 /**
  * Starts exporting usage and failure records to the configured collector.
  *
@@ -411,11 +443,15 @@ export function startUsageExport(
   }, options.flushMs ?? FLUSH_INTERVAL_MS)
   timer.unref()
   exportLogger.info('Exporting usage records to an OTLP collector')
-  return {
+  warnIfClearText(config)
+  const exporting: UsageExport = {
     stop: async () => {
+      running.delete(exporting)
       unsubscribe()
       clearInterval(timer)
       await batcher.stop()
     }
   }
+  running.add(exporting)
+  return exporting
 }

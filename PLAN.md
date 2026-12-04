@@ -886,7 +886,10 @@ join the job's traces on one key.
   every drop counted and warned about at most once a minute (the status or error code, never the
   URL or headers). Header values may be secrets: read from the config file only, never logged; an
   endpoint with credentials in it is refused. Started per listening server (`openServer`), so the
-  console's servers export too; a stop gives the queue one last post bounded to 2 s. No
+  console's servers export too. Every exit ends it (`stopUsageExports`, from #405's
+  `exitAfterCredentialWrites`, after the credential writes settle), so the forced exit, where the
+  server's `close` never comes, still gives the queue one last post bounded to 2 s. A plain `http`
+  endpoint beyond loopback with headers set is allowed and warned about at startup. No
   OpenTelemetry SDK: global `fetch` and the OTLP JSON encoding.
 
 ### Route handling

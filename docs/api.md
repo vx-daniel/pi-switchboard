@@ -293,13 +293,14 @@ The `X-Switchboard-Job` header names the job a chat request belongs to, such as 
 
 - **A key is 1 to 256 characters:** a letter or digit, then letters, digits and `._:/@#+=-`. Any other value is refused with `400`, naming the header.
 - **Only with proxy auth on**, as for projects: without a token the header is ignored. It is never sent to the provider.
-- **The stats cap distinct jobs at 100 a minute;** past that, a minute's other jobs are counted as `(other)`. Rows are kept as long as the stats keep anything (30 days).
+- **The stats cap distinct jobs at 100 a minute;** past that, a minute's other jobs are counted as `(other)`, and those minutes are missing from each such job's own usage, so its totals come out low. 100 jobs in one minute is far past j5's concurrency. Rows are kept as long as the stats keep anything (30 days).
 
-`GET /v1/switchboard/jobs/{job}/usage` (proxy token, if set) answers one job's calls, the key URL-encoded in the path:
+`GET /v1/switchboard/jobs/{job}/usage` (proxy token, if set) answers one job's calls. The key goes URL-encoded in the path: a `#` sent as is starts the URL's fragment, so most HTTP clients would drop the rest of the key, and a `/` would split the path. The key above is:
 
 ```bash
-curl -s "http://localhost:4141/v1/switchboard/jobs/$(jq -rn --arg k "$JOB" '$k|@uri')/usage" \
+curl -s "http://localhost:4141/v1/switchboard/jobs/Viaanix%2Fnumber-5%3AJOB%23build%23build%23613%230a98b1a3/usage" \
   -H "Authorization: Bearer $PI_SWITCHBOARD_AUTH_TOKEN"
+# or, for any key: jobs/$(jq -rn --arg k "$JOB" '$k|@uri')/usage
 ```
 
 ```json

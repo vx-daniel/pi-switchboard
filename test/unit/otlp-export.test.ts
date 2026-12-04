@@ -15,7 +15,7 @@ import {
   recordRouteFailure,
   recordRouteUsage
 } from '@proxy/server/route-totals'
-import { startUsageExport, type UsageExport } from '@proxy/stats/otlp-export'
+import { startUsageExport, stopUsageExports, type UsageExport } from '@proxy/stats/otlp-export'
 import { isRecord } from '@proxy/utils/guards'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
@@ -456,5 +456,48 @@ describe('the usage export', () => {
     recordRouteUsage(KEY_WITH_JOB, usage(0.01))
     await running.stop()
     expect(dropWarnings().reduce((sum, warned) => sum + warned, 0)).toBe(3)
+  })
+})
+
+describe('ending the usage export on exit', () => {
+  // Catches the forced exit (#406) losing the records of requests still running: the server's
+  // `close` never comes then, so every exit ends the exports itself, sending what is queued.
+  test('stopUsageExports sends what is queued and ends every running export', async () => {
+    const collector = await startCollector()
+    startTestExport(collector.origin, { flushMs: TIMER_NEVER_MS })
+    recordRouteUsage(KEY_WITH_JOB, usage(0.01))
+
+    await stopUsageExports()
+    recordRouteUsage(KEY_WITH_JOB, usage(0.01))
+    await sleep(TIMER_FAST_MS)
+
+    expect(postedRecords(collector.posts)).toHaveLength(1)
+  })
+})
+
+describe('the clear-text warning', () => {
+  // Catches a collector's API key sent across the network in clear text without a word, or the
+  // warning raised for a loopback collector or one with no headers.
+  test.each([
+    ['http beyond this machine, with headers', 'http://10.0.0.5:4318', true, 1],
+    ['http on loopback, with headers', 'http://127.0.0.1:4318', true, 0],
+    ['https beyond this machine, with headers', 'https://collector.example:4318', true, 0],
+    ['http beyond this machine, without headers', 'http://10.0.0.5:4318', false, 0]
+  ])('%s', async (_case, endpoint, withHeaders, expected) => {
+    captureWarnings()
+    const running = startTestExport(endpoint, {
+      flushMs: TIMER_NEVER_MS,
+      ...(withHeaders ? { headers: { 'x-api-key': SECRET_HEADER_VALUE } } : {})
+    })
+    await running.stop()
+
+    const warned = logs.filter((line) => String(field(line, 'message')).includes('plain http'))
+    expect({
+      warned: warned.length,
+      leaked: JSON.stringify(logs).includes(SECRET_HEADER_VALUE)
+    }).toEqual({
+      warned: expected,
+      leaked: false
+    })
   })
 })
