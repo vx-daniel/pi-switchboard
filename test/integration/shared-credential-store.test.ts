@@ -287,6 +287,12 @@ describe('with the shared credential store on', () => {
 
   // Catches a login made on another instance served here only after a restart (a headless
   // instance could never pick one up), or a login logged out elsewhere still served here.
+  //
+  // Served "soon", not on the sync's return: registering groq-2's provider starts a refresh of its
+  // own in pi, beside the one the sync awaits, and pi keeps only the latest refresh's result
+  // (`runAvailabilityRefresh` returns early when a newer one started). Which of the two is the
+  // latest depends on which reads models.json first, so on a loaded machine the awaited one can
+  // be dropped and the other lands a moment later.
   test('serves a login another instance signs in, and stops serving one it logs out', async () => {
     writeProxyConfig(directory, STORE_ON)
     await initRegistry()
@@ -297,13 +303,14 @@ describe('with the shared credential store on', () => {
       type: 'api_key',
       key: 'notarealsecret-elsewhere-groq-key'
     }))
-    const signedIn = (await syncStoreLogins(getRuntime(), known)) && servedProviders()
+    expect(await syncStoreLogins(getRuntime(), known)).toBe(true)
+    await vi.waitFor(() => {
+      expect(servedProviders()).toEqual(['groq', 'groq-2'])
+    })
     await elsewhere.delete('groq')
-    const loggedOut = (await syncStoreLogins(getRuntime(), known)) && servedProviders()
-
-    expect({ signedIn, loggedOut }).toEqual({
-      signedIn: ['groq', 'groq-2'],
-      loggedOut: ['groq-2']
+    expect(await syncStoreLogins(getRuntime(), known)).toBe(true)
+    await vi.waitFor(() => {
+      expect(servedProviders()).toEqual(['groq-2'])
     })
   })
 })
