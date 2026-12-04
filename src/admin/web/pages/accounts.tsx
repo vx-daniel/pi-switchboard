@@ -14,7 +14,7 @@ import {
   useLoginWrites
 } from '@proxy/admin/web/account-actions'
 import type { Account } from '@proxy/admin/web/api'
-import { dayTime, duration, percent, until } from '@proxy/admin/web/format'
+import { dayTime, duration, hourMinute, percent, until } from '@proxy/admin/web/format'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { testRefusalFor, useLoginTest } from '@proxy/admin/web/login-test'
 import { useAccounts } from '@proxy/admin/web/queries'
@@ -198,8 +198,16 @@ function AccountCard(card: AccountCardView): ReactElement {
             role="alert"
             className="alert alert-soft text-sm"
           >
-            Cooling {cooldown.model ?? 'every model'} after {cooldown.reason},{' '}
-            {until(cooldown.until, now)}
+            {cooldown.reason === 'paused' ? (
+              <>
+                Paused by {cooldown.by ?? 'an operator'} until {hourMinute(cooldown.until)}
+              </>
+            ) : (
+              <>
+                Cooling {cooldown.model ?? 'every model'} after {cooldown.reason},{' '}
+                {until(cooldown.until, now)}
+              </>
+            )}
           </div>
         ))}
         {card.write === undefined ? null : (

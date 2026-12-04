@@ -15,6 +15,9 @@
  * - **Keyed by login.** A 429 or a refused credential cools the login that met it
  *   (`candidate.login`), not the provider's other logins; a 503 or 529 cools the model, under
  *   every login (#227).
+ * - **A pause moves to another login only** (#432). An operator's pause names no failure class: it
+ *   passes a login over for a later login of the same model, whatever `routing.logins.fallbackOn`
+ *   names, as a disabled login is, but never moves a request to another model (principle VI).
  *
  * @packageDocumentation
  */
@@ -23,11 +26,36 @@ import type { FailureClass } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import type { Attempt } from '@proxy/openai/responses'
-import { activeCooldown, type Cooldown, loginSubject, startCooldown } from '@proxy/pi/cooldowns'
+import {
+  activeCooldown,
+  type Cooldown,
+  type CooldownReason,
+  loginSubject,
+  startCooldown
+} from '@proxy/pi/cooldowns'
 import { movesOn, type RouteHops } from '@proxy/server/route-hops'
 
 /** Logger for routing decisions, as for the chat route's other skips. */
 const chatLogger = proxyLogger('server', 'chat')
+
+/**
+ * Says whether a cooldown moves the route from one candidate to a later one: a failure's when the
+ * hop names its class, a pause's when the later one is another login of the same model.
+ *
+ * @param hops - the classes named for each kind of hop
+ * @param from - the cooling candidate
+ * @param to - a later candidate
+ * @param reason - the cooldown's reason
+ * @returns whether the route may pass `from` over for `to`
+ */
+function passesOver(
+  hops: RouteHops,
+  from: ExposedModel,
+  to: ExposedModel,
+  reason: CooldownReason
+): boolean {
+  return reason === 'paused' ? from.canonicalId === to.canonicalId : movesOn(hops, from, to, reason)
+}
 
 /**
  * A later candidate's cooldown, when the hop to it from `from` is named for the cooldown's class:
@@ -46,7 +74,9 @@ function namedCooldown(
   now: number
 ): Cooldown | undefined {
   const cooldown = activeCooldown(loginSubject(to), now)
-  return cooldown !== undefined && movesOn(hops, from, to, cooldown.reason) ? cooldown : undefined
+  return cooldown !== undefined && passesOver(hops, from, to, cooldown.reason)
+    ? cooldown
+    : undefined
 }
 
 /**
@@ -93,7 +123,7 @@ export function cooldownSkip(
   if (own === undefined) return undefined
   const reachable = candidates
     .slice(position + 1)
-    .filter((later) => movesOn(hops, candidate, later, own.reason))
+    .filter((later) => passesOver(hops, candidate, later, own.reason))
   if (reachable.length === 0) return undefined
   const cooling = reachable.map((later) => namedCooldown(hops, candidate, later, now))
   if (cooling.some((cooldown) => cooldown === undefined)) return own

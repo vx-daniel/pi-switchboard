@@ -67,7 +67,7 @@ export interface RequestAttempt {
    * Why the route moved past it: a failure's class (absent for a failure with none, such as a
    * 400), the class it is cooling down from, or `quota` below its reserve. Absent when served.
    */
-  readonly failure?: FailureClass | 'quota'
+  readonly failure?: FailureClass | 'quota' | 'paused'
   /** When it was called, checked or passed over, in milliseconds since the epoch. */
   readonly at: number
   /**
@@ -455,7 +455,10 @@ function laterFailure(
   const failed = step.outcome === 'failed' || step.outcome === 'refused'
   if (!failed || (latest !== null && step.at <= latest.at)) return latest
   // A failure has the class it was called or checked for, never `quota`, which only a skip has.
-  const failure = step.failure === undefined || step.failure === 'quota' ? null : step.failure
+  const failure =
+    step.failure === undefined || step.failure === 'quota' || step.failure === 'paused'
+      ? null
+      : step.failure
   return { at: step.at, failure }
 }
 

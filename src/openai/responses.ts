@@ -55,10 +55,11 @@ const attemptSchema = z.object({
         'and the `defaultReasoningEffort` filled in for it (#397) are reported only in ' +
         '`x_pi.reasoning_effort`.'
     }),
-  reason: z.enum([...FailureClassSchema.options, 'quota']).meta({
+  reason: z.enum([...FailureClassSchema.options, 'quota', 'paused']).meta({
     description:
-      'Why the chain moved on from it: its failure, the one it is cooling down from, or `quota` ' +
-      "when its provider had less than the config's `routing.reserve` left."
+      'Why the chain moved on from it: its failure, the one it is cooling down from, `quota` ' +
+      "when its provider had less than the config's `routing.reserve` left, or `paused` when " +
+      'an operator paused its login (#432).'
   }),
   skipped: z
     .literal(true)

@@ -1,7 +1,7 @@
 /**
  * What an editor does to a login on the Accounts page (#367, phase 2), as the console's account
  * menu does: move it earlier or later in its provider's order (#433), disable or enable it, label
- * it, and end its cooldowns. Logging in and out stay in a terminal; nothing here touches a
+ * it, pause it for a while (#432), and end its cooldowns. Logging in and out stay in a terminal; nothing here touches a
  * credential.
  *
  * @packageDocumentation
@@ -34,6 +34,7 @@ export type LoginWrite =
       readonly confirm: boolean
     }
   | { readonly kind: 'label'; readonly login: string; readonly label: string }
+  | { readonly kind: 'pause'; readonly login: string; readonly minutes: number }
   | { readonly kind: 'cooldowns'; readonly login: string | undefined }
 
 /**
@@ -47,6 +48,16 @@ async function sendLogin(write: LoginWrite): Promise<Account[] | undefined> {
     const query = write.login === undefined ? '' : `?provider=${encodeURIComponent(write.login)}`
     await sendApi({ method: 'DELETE', path: `/cooldowns${query}` }, EndedCooldownsSchema)
     return undefined
+  }
+  if (write.kind === 'pause') {
+    return sendApi(
+      {
+        method: 'POST',
+        path: `/logins/${encodeURIComponent(write.login)}/pause`,
+        body: { minutes: write.minutes }
+      },
+      AccountsSchema
+    )
   }
   if (write.kind === 'order') {
     return sendApi(
@@ -216,6 +227,46 @@ function OrderArrows(arrows: AccountActionsView): ReactElement | null {
   )
 }
 
+/** The pauses the Accounts page offers: the length in minutes, and its label (#432). */
+const PAUSES: readonly { readonly minutes: number; readonly label: string }[] = [
+  { minutes: 15, label: '15 min' },
+  { minutes: 60, label: '1 h' },
+  { minutes: 240, label: '4 h' }
+]
+
+/**
+ * The buttons that pause a login for 15 minutes, an hour or four hours (#432).
+ *
+ * @param pause - the login, how to change it, and whether a change is running
+ * @returns the buttons
+ */
+function PauseButtons(pause: {
+  readonly login: string
+  readonly write: (write: LoginWrite) => void
+  readonly busy: boolean
+}): ReactElement {
+  const { login, write, busy } = pause
+  return (
+    <div className="join">
+      <span className="join-item flex items-center px-2 text-xs text-base-content/60">Pause</span>
+      {PAUSES.map((choice) => (
+        <button
+          key={choice.minutes}
+          type="button"
+          className="btn btn-xs join-item"
+          aria-label={`Pause ${login} for ${choice.label}`}
+          disabled={busy}
+          onClick={() => {
+            write({ kind: 'pause', login, minutes: choice.minutes })
+          }}
+        >
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /**
  * An editor's actions on one login.
  *
@@ -232,6 +283,7 @@ export function AccountActions(actions: AccountActionsView): ReactElement {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
         <OrderArrows {...actions} />
+        <PauseButtons login={account.provider} write={write} busy={actions.busy} />
         <button
           type="button"
           className="btn btn-xs"

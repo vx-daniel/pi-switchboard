@@ -20,6 +20,7 @@ import { testLogin } from '@proxy/admin/login-test'
 import {
   endCooldowns,
   type LoginChange,
+  pauseLoginFor,
   setLoginDisabled,
   setLoginLabel,
   setLoginOrder
@@ -219,6 +220,9 @@ const DisabledBodySchema = z
 /** What labelling a login sends; an empty label removes it. */
 const LabelBodySchema = z.object({ label: z.string().trim() }).strict()
 
+/** What pausing a login sends: its length in minutes, 15, 60 or 240 (#432). */
+const PauseBodySchema = z.object({ minutes: z.number() }).strict()
+
 /** What ordering a provider's logins sends: every one of its logins, first called first. */
 const OrderBodySchema = z.object({ order: z.array(z.string().trim()).min(1) }).strict()
 
@@ -342,8 +346,8 @@ function addAliases(api: Hono<AdminApiEnv>): void {
 
 /**
  * Adds the login routes: an editor orders a provider's logins (#433), disables or enables one,
- * labels it, or ends cooldowns. The first three answer with the Accounts page's data, the last
- * with the cooldowns it ended.
+ * labels it, pauses it (#432), tests it, or ends cooldowns. The writes answer with the Accounts
+ * page's data, except ending cooldowns, which answers with the cooldowns it ended.
  *
  * @param api - the API app
  * @param deps - what the API reads with
@@ -383,6 +387,17 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     const body = await bodyOf(context, LabelBodySchema)
     if (body === undefined) return invalidBody(context, 'Send { "label": "…" }; empty removes it.')
     return written(context, await setLoginLabel(changeOf(context), body.label), accounts)
+  })
+
+  api.post('/logins/:login/pause', async (context) => {
+    const body = await bodyOf(context, PauseBodySchema)
+    if (body === undefined) return invalidBody(context, 'Send { "minutes": 15, 60 or 240 }.')
+    const refusal = await pauseLoginFor({
+      ...changeOf(context),
+      minutes: body.minutes,
+      now: deps.now()
+    })
+    return written(context, refusal, accounts)
   })
 
   api.post('/logins/:login/test', async (context) => {
