@@ -12,6 +12,7 @@
  * @packageDocumentation
  */
 
+import { addActivity, recordIfRefused, recordRefusal } from '@proxy/admin/activity-api'
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
 import type { Refusal } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
@@ -465,10 +466,12 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
         login: session.login,
         ...request
       })
+      recordRefusal(session.login, request, EDITOR_ONLY.error.code)
       return context.json(EDITOR_ONLY, HTTP_FORBIDDEN)
     }
     context.set('session', session)
     await next()
+    if (write) await recordIfRefused(session.login, request, context.res)
     return undefined
   })
   api.onError((error, context) => {
@@ -491,5 +494,6 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addAliases(api)
   addLogins(api, deps)
   addBudgets(api)
+  addActivity(api)
   return api
 }

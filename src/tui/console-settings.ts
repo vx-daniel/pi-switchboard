@@ -13,6 +13,7 @@
  */
 
 import { getLogLevels } from '@logtape/logtape'
+import { recordConsoleChange } from '@proxy/activity/trail'
 import {
   FailureClassSchema,
   configFileProblem,
@@ -40,7 +41,8 @@ import {
   settingLabel,
   type SettingOverrides,
   type SettingRow,
-  settingRows
+  settingRows,
+  savedText
 } from '@proxy/config/settings'
 import { proxyLogger } from '@proxy/logging'
 import { canonicalModelId } from '@proxy/pi/model-id'
@@ -583,6 +585,12 @@ export async function runSetting(editor: SettingsEditor, key: SettingKey): Promi
     return
   }
   configLogger.info('Saved {setting} to {path}', { setting: key, path: getConfigPath() })
+  recordConsoleChange({
+    action: 'setting',
+    target: key,
+    before: savedText(file, key),
+    after: savedText(next, key)
+  })
   await editor.refresh()
   if (appliesOnRestart(key)) await afterRestartOnlySave(editor, key)
 }

@@ -11,6 +11,7 @@
  * @packageDocumentation
  */
 
+import { recordChange } from '@proxy/activity/trail'
 import { badRequest, fileUnusable, notFound, notWritten, type Refusal } from '@proxy/admin/answers'
 import {
   loginPlaces,
@@ -68,6 +69,12 @@ export async function useLoginFirst(change: LoginChange): Promise<Refusal | unde
   if ('status' in logins) return logins
   if (!saveLoginFirst(change.login, logins)) return notWritten()
   auditLogger.info('{operator} put login {login} first', { ...change })
+  recordChange({
+    actor: change.operator,
+    surface: 'web',
+    action: 'login.first',
+    target: change.login
+  })
   return undefined
 }
 
@@ -102,6 +109,12 @@ export async function setLoginDisabled(change: LoginDisabledChange): Promise<Ref
       login: change.login
     }
   )
+  recordChange({
+    actor: change.operator,
+    surface: 'web',
+    action: change.disabled ? 'login.disable' : 'login.enable',
+    target: change.login
+  })
   return undefined
 }
 
@@ -120,10 +133,19 @@ export async function setLoginLabel(
   if ('status' in logins) return logins
   const before = loadConfigFromFile().labels[change.login] ?? 'none'
   if (!saveLoginLabel(change.login, label)) return notWritten()
+  const after = label.trim() === '' ? 'none' : label.trim()
   auditLogger.info('{operator} labelled login {login}: {before} to {after}', {
     ...change,
     before,
-    after: label.trim() === '' ? 'none' : label.trim()
+    after
+  })
+  recordChange({
+    actor: change.operator,
+    surface: 'web',
+    action: 'login.label',
+    target: change.login,
+    before,
+    after
   })
   return undefined
 }
@@ -158,10 +180,18 @@ export async function endCooldowns(
     const { param, message } = answer.body.error
     return notFound(param === 'model' ? 'unknown_model' : 'unknown_login', message)
   }
+  const scope = change.provider ?? change.model ?? 'every login'
   auditLogger.info('{operator} ended {ended} cooldowns of {scope}', {
     operator: change.operator,
     ended: answer.body.data.length,
-    scope: change.provider ?? change.model ?? 'every login'
+    scope
+  })
+  recordChange({
+    actor: change.operator,
+    surface: 'web',
+    action: 'cooldowns.end',
+    target: scope,
+    after: `${String(answer.body.data.length)} ended`
   })
   return answer.body.data
 }

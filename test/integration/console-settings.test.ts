@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { readActivity } from '@proxy/activity/trail'
 import { runSetting, type SettingsEditor } from '@proxy/tui/console-settings'
 import type { DialogScreens } from '@proxy/tui/dialogs'
 import type { RestartReport } from '@proxy/tui/proxy-server'
@@ -122,6 +123,25 @@ describe('runSetting', () => {
     expect(asked[1]).toMatch(/^Not a whole number from 1 to 65535\./)
     expect(savedConfig()['port']).toBe(8080)
     expect(restarts()).toBe(1)
+  })
+
+  // Catches a console change missing from the record of changes (#434), or recorded without the
+  // values before and after.
+  test('records the change, from the console', async () => {
+    const { editor } = scripted(['8080', 'Later (r on this view)'])
+
+    await runSetting(editor, 'port')
+
+    expect(readActivity({ limit: 1 }).entries).toMatchObject([
+      {
+        actor: 'console',
+        surface: 'console',
+        action: 'setting',
+        target: 'port',
+        before: '4141',
+        after: '8080'
+      }
+    ])
   })
 
   // Catches a saved setting a flag holds offered a restart, which would not apply it.

@@ -1,3 +1,4 @@
+import { readActivity } from '@proxy/activity/trail'
 import type { OverrideSource, ProxyAuth } from '@proxy/config/env'
 import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import {
@@ -106,6 +107,19 @@ describe('the proxy auth menu', () => {
     expect(saved).toEqual([token])
     expect(script.titles[1]).toContain(token)
     expect(script.copied).toEqual([token])
+  })
+
+  // Catches the token itself written to the record of changes (#434): only that it changed.
+  test('records a new token as changed, never its value', async () => {
+    const proxy = proxyWith({ kind: 'off' })
+
+    await runAuthMenu(proxy, scripted(['Generate a token', 'Close']).screens, recordingSave().save)
+
+    const applied = proxy.proxyAuth.current()
+    const token = applied.kind === 'token' ? applied.token : 'no token'
+    const [entry] = readActivity({ limit: 1 }).entries
+    expect(entry).toMatchObject({ actor: 'console', target: 'authToken', after: 'changed' })
+    expect(JSON.stringify(entry)).not.toContain(token)
   })
 
   // Catches turning off a saved token for this session only: it would come back at the restart.
