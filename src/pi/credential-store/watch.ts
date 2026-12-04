@@ -9,6 +9,10 @@
  * login logged out elsewhere stops being served. A listing that fails changes nothing; the store
  * reports itself unreachable.
  *
+ * A new login's models can land a moment after a sync returns: registering its provider starts a
+ * refresh of pi's own beside the one a sync awaits, and pi keeps only the latest refresh's result,
+ * which may be that other one.
+ *
  * @packageDocumentation
  */
 
