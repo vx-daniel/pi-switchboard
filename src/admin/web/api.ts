@@ -67,6 +67,28 @@ const HttpRequestSchema = z.looseObject({
   endedAt: z.number().optional()
 })
 
+/** One step of a chat's route (#435): the model and login it went to, and how it ended there. */
+const AttemptSchema = z.looseObject({
+  model: z.string().trim(),
+  login: z.string().trim(),
+  outcome: z.enum(['served', 'failed', 'refused', 'skipped', 'ended']),
+  /** The failure class it moved on for, or `quota`; absent when served. */
+  failure: z.string().trim().optional(),
+  at: z.number(),
+  durationMs: z.number().optional(),
+  /** The effort the served model ran at; `null` when it takes none. */
+  reasoningEffort: z.string().trim().nullable().optional()
+})
+
+/** A chat's upstream calls' tokens and estimated cost, added up. */
+const ChatUsageSchema = z.looseObject({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
+  costUsd: z.number()
+})
+
 /** One chat request, in flight or finished. */
 const ChatSchema = z.looseObject({
   requestId: z.string().trim(),
@@ -74,7 +96,10 @@ const ChatSchema = z.looseObject({
   model: z.string().trim(),
   attempt: z.int(),
   stream: z.boolean(),
+  project: z.string().trim().nullable(),
   startedAt: z.number(),
+  attempts: z.array(AttemptSchema),
+  usage: ChatUsageSchema.optional(),
   outcome: z.enum(['ok', 'failed', 'left', 'rejected']).optional(),
   endedAt: z.number().optional()
 })
@@ -100,6 +125,8 @@ export type Requests = z.infer<typeof RequestsSchema>
 export type HttpRequest = z.infer<typeof HttpRequestSchema>
 /** One chat request. */
 export type Chat = z.infer<typeof ChatSchema>
+/** One step of a chat's route. */
+export type ChatAttempt = z.infer<typeof AttemptSchema>
 /** One lifecycle event. */
 export type ProxyEvent = z.infer<typeof EventSchema>
 
