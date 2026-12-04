@@ -64,7 +64,7 @@ import { attemptOf, recordCooldown, skipCooling } from '@proxy/server/route-cool
 import { nextFor, type RouteHops } from '@proxy/server/route-hops'
 import type { ChatRoute } from '@proxy/server/route-plan'
 import { skipBelowReserve } from '@proxy/server/route-reserve'
-import { calledStep, noteLastStep } from '@proxy/server/route-steps'
+import { type CallResult, calledStep, noteLastStep, refusalClass } from '@proxy/server/route-steps'
 import {
   recordRouteAttempt,
   recordRouteFailure,
@@ -176,7 +176,7 @@ function passRefused(
   const candidate = chain.candidates[position]
   if (refused === PROXY_STOPPING || candidate === undefined) return undefined
   const key = routeKey(chain.alias, candidate, chain.tags)
-  const failure: FailureClass = refused === STORE_UNREACHABLE ? 'unavailable' : 'auth'
+  const failure: FailureClass = refusalClass(refused)
   if (failure === 'auth') {
     recordRouteAttempt(key)
     recordRouteFailure(key, failureClass(refused))
@@ -277,6 +277,8 @@ type AttemptOutcome =
       readonly answer: FailedAnswer
       /** Logs the failure when it is the one the client gets. */
       readonly report: () => void
+      /** The credential check refused it: nothing was sent to the provider. */
+      readonly refused?: true
     }
   /** Ended for good: the client left, or the response is already decided. */
   | { readonly kind: 'final'; readonly response: Response }
@@ -506,7 +508,12 @@ async function runAttempt(
   }
   if (refused !== undefined) {
     // checkCredential already logged why.
-    const outcome: AttemptOutcome = { kind: 'failed', answer: refused, report: () => undefined }
+    const outcome: AttemptOutcome = {
+      kind: 'failed',
+      answer: refused,
+      report: () => undefined,
+      refused: true
+    }
     return { outcome, captured: undefined }
   }
   let captured: FailedResponse | undefined
@@ -665,7 +672,11 @@ async function tryCandidate(
     return { response: answerWith(outcome.respond, candidate, job, { attempts, effort }) }
   }
   const failed = failureClass(outcome.answer)
-  job.active.attempted(calledStep(candidate, sentAt, { outcome: 'failed', failure: failed }))
+  const result: CallResult =
+    outcome.refused === true
+      ? { outcome: 'refused', answer: outcome.answer }
+      : { outcome: 'failed', failure: failed }
+  job.active.attempted(calledStep(candidate, sentAt, result))
   const waitMs = recordFailedCall(candidate, job, outcome.answer, captured)
   const next = moveOn(job, position, failed, attempts)
   if (next !== undefined) return { next }

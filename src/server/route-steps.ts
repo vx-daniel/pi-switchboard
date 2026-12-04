@@ -5,7 +5,8 @@
  *
  * @remarks
  * A step names its login whether or not the model has another, unlike `x_pi.attempts`, which
- * names it only then: the Accounts page counts calls per login.
+ * names it only then: the Accounts page counts calls per login. A candidate whose credential check
+ * refused it is `refused`, never `failed`: nothing was sent to the provider (#449 review).
  *
  * @packageDocumentation
  */
@@ -15,15 +16,30 @@ import type { ExposedModel } from '@proxy/openai/model-exposure'
 import type { EffortReport } from '@proxy/openai/reasoning-effort'
 import type { Attempt } from '@proxy/openai/responses'
 import type { RequestAttempt } from '@proxy/server/active-requests'
+import { STORE_UNREACHABLE } from '@proxy/server/errors'
+import type { FailedAnswer } from '@proxy/server/failure-class'
 
 /**
- * How a called candidate ended: served, at the effort it ran at; failed, with the failure's class
- * (none for a failure that has none, such as a 400); or ended without an answer.
+ * How a candidate ended once the route reached it: served, at the effort it ran at; failed, with
+ * the failure's class (none for a failure that has none, such as a 400); refused by its credential
+ * check before anything was sent; or ended without an answer.
  */
 export type CallResult =
   | { readonly outcome: 'served'; readonly effort: EffortReport | undefined }
   | { readonly outcome: 'failed'; readonly failure: FailureClass | undefined }
+  | { readonly outcome: 'refused'; readonly answer: FailedAnswer }
   | { readonly outcome: 'ended' }
+
+/**
+ * Names why a credential check refused a candidate: `unavailable` when the shared store can't be
+ * reached (#401), no verdict on the login; `auth` when pi can't resolve the credential.
+ *
+ * @param answer - the answer the check gave
+ * @returns the class the route moves on for
+ */
+export function refusalClass(answer: FailedAnswer): 'auth' | 'unavailable' {
+  return answer === STORE_UNREACHABLE ? 'unavailable' : 'auth'
+}
 
 /**
  * Passes on the step the route just added to `attempts`, a skip or a refused credential.
@@ -42,31 +58,31 @@ export function noteLastStep(
   note({
     model: candidate.canonicalId,
     login: candidate.login,
-    outcome: attempt.skipped === true ? 'skipped' : 'failed',
+    // The credential preflight adds a skip or a refusal; nothing else adds a step without a call.
+    outcome: attempt.skipped === true ? 'skipped' : 'refused',
     failure: attempt.reason,
     at: Date.now()
   })
 }
 
 /**
- * Names a called candidate's step.
+ * Names a candidate's step once the route reached it.
  *
- * @param candidate - the candidate called
- * @param sentAt - when it was called, in milliseconds since the epoch
- * @param result - how the call ended
- * @returns the step, timed until now
+ * @param candidate - the candidate
+ * @param sentAt - when the route reached it, in milliseconds since the epoch
+ * @param result - how it ended
+ * @returns the step, timed until now when it was called
  */
 export function calledStep(
   candidate: ExposedModel,
   sentAt: number,
   result: CallResult
 ): RequestAttempt {
-  const step = {
-    model: candidate.canonicalId,
-    login: candidate.login,
-    at: sentAt,
-    durationMs: Date.now() - sentAt
+  const named = { model: candidate.canonicalId, login: candidate.login, at: sentAt }
+  if (result.outcome === 'refused') {
+    return { ...named, outcome: 'refused', failure: refusalClass(result.answer) }
   }
+  const step = { ...named, durationMs: Date.now() - sentAt }
   if (result.outcome === 'served') {
     const effort = result.effort === undefined ? {} : { reasoningEffort: result.effort.applied }
     return { ...step, outcome: 'served', ...effort }

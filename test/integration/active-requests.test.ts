@@ -99,7 +99,12 @@ beforeAll(async () => {
           fallbackOn: ['rate_limit']
         },
         // A 429 cools alpha down; the answer comes from beta, which leaves that standing.
-        cooling: { targets: ['alpha/limited-mock', 'beta/answer-mock'], fallbackOn: ['rate_limit'] }
+        cooling: {
+          targets: ['alpha/limited-mock', 'beta/answer-mock'],
+          fallbackOn: ['rate_limit']
+        },
+        // keyless's credential doesn't resolve, so the preflight refuses it before any call.
+        locked: { targets: ['keyless/locked-mock', 'alpha/answer-mock'], fallbackOn: ['auth'] }
       }
     })
   )
@@ -297,6 +302,26 @@ describe('requests in flight', () => {
         at: expect.any(Number)
       },
       expect.objectContaining({ model: 'beta/answer-mock', login: 'beta', outcome: 'served' })
+    ])
+  })
+
+  // Catches a credential check recorded as a call that failed (#449 review): pi can't resolve
+  // keyless's credential, so nothing is sent; the step is refused, untimed, with its class.
+  test('keeps a credential the preflight refused as refused, not failed', async () => {
+    await (await send('locked')).text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.attempts).toEqual([
+      {
+        model: 'keyless/locked-mock',
+        login: 'keyless',
+        outcome: 'refused',
+        failure: 'auth',
+        at: expect.any(Number)
+      },
+      expect.objectContaining({ model: 'alpha/answer-mock', outcome: 'served' })
     ])
   })
 

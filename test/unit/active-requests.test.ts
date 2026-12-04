@@ -192,4 +192,26 @@ describe("each login's traffic, from the requests in memory (#435)", () => {
     expect(traffic.has('alpha')).toBe(false)
     expect(traffic.get('beta')?.lastFailure).toEqual({ at: 60, failure: null })
   })
+
+  // Catches a credential check counted as a call (#449 review): nothing was sent, so it is no
+  // call and no last use. A credential pi can't resolve is the login's failure; an unreachable
+  // shared store is no verdict on the login, and must not mark it failing during an outage.
+  test('counts a refused credential as a failure, not a call, and an unreachable store as nothing', () => {
+    const traffic = loginTraffic([
+      routed([
+        { model: 'alpha/model', login: 'alpha', outcome: 'refused', failure: 'auth', at: 70 },
+        { model: 'beta/model', login: 'beta', outcome: 'refused', failure: 'unavailable', at: 71 },
+        { model: 'gamma/model', login: 'gamma', outcome: 'served', at: 72 }
+      ])
+    ])
+
+    expect(traffic.get('alpha')).toEqual({
+      served: 0,
+      tried: 0,
+      lastUsedAt: null,
+      lastFailure: { at: 70, failure: 'auth' }
+    })
+    expect(traffic.has('beta')).toBe(false)
+    expect(traffic.get('gamma')?.tried).toBe(1)
+  })
 })

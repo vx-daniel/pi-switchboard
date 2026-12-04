@@ -44,11 +44,17 @@ export const REJECTED_KEPT = 100
 export type RequestOutcome = 'ok' | 'failed' | 'left' | 'rejected'
 
 /**
- * How one step of a request's route ended: the model answered, it was called and failed, it was
- * passed over without a call (cooling down, or below its quota reserve), or the request ended
- * there without an answer (the client left, or the proxy is stopping).
+ * How one step of a request's route ended:
+ * - `served`: the model accepted the request. A stream may still fail after that; the request's
+ *   own outcome says whether it did.
+ * - `failed`: it was called and failed before answering.
+ * - `refused`: its credential check refused it, so nothing was sent: `auth` when pi can't resolve
+ *   the credential, `unavailable` when the shared credential store can't be reached (#401).
+ * - `skipped`: passed over without a call (cooling down, or below its quota reserve).
+ * - `ended`: the request ended there without an answer (the client left, or the proxy is
+ *   stopping).
  */
-export type AttemptOutcome = 'served' | 'failed' | 'skipped' | 'ended'
+export type AttemptOutcome = 'served' | 'failed' | 'refused' | 'skipped' | 'ended'
 
 /** One step of a request's route (#435), as the dispatch took it. */
 export interface RequestAttempt {
@@ -62,11 +68,11 @@ export interface RequestAttempt {
    * 400), the class it is cooling down from, or `quota` below its reserve. Absent when served.
    */
   readonly failure?: FailureClass | 'quota'
-  /** When it was called or passed over, in milliseconds since the epoch. */
+  /** When it was called, checked or passed over, in milliseconds since the epoch. */
   readonly at: number
   /**
-   * How long the call took until the model accepted the request or it failed; absent when passed
-   * over. A served stream's own length is the request's.
+   * How long the call took until the model accepted the request or it failed; absent when nothing
+   * was sent (refused, skipped). A served stream's own length is the request's.
    */
   readonly durationMs?: number
   /** The effort the served model ran at (`x_pi.reasoning_effort.applied`); only when served. */
@@ -388,12 +394,31 @@ export function finishedRequests(): readonly FinishedRequest[] {
 export interface LoginTraffic {
   /** Calls it answered. */
   readonly served: number
-  /** Calls made to it: answered, failed, or ended without an answer. A skip is no call. */
+  /**
+   * Calls made to it: answered, failed, or ended without an answer. A skip is no call, nor is a
+   * credential check that refused it, since nothing was sent.
+   */
   readonly tried: number
-  /** When it was last called, in milliseconds since the epoch. */
-  readonly lastUsedAt: number
-  /** Its latest failed call: when, and its class (`null` for a failure with none, such as a 400). */
+  /** When it was last called, in milliseconds since the epoch; `null` when it never was. */
+  readonly lastUsedAt: number | null
+  /**
+   * Its latest failure: a failed call, or its credential refused (`auth`). When, and its class
+   * (`null` for a failure with none, such as a 400).
+   */
   readonly lastFailure: { readonly at: number; readonly failure: FailureClass | null } | null
+}
+
+/**
+ * Says whether a step says anything of its login: a call does, and so does a refused credential,
+ * since the login is broken. A skip doesn't, nor does an unreachable shared store, which is no
+ * verdict on the login (#401, #449 review).
+ *
+ * @param step - the step
+ * @returns whether its login's traffic counts it
+ */
+function saysOfLogin(step: RequestAttempt): boolean {
+  if (step.outcome === 'skipped') return false
+  return step.outcome !== 'refused' || step.failure === 'auth'
 }
 
 /**
@@ -401,38 +426,54 @@ export interface LoginTraffic {
  * empty after a restart.
  *
  * @param chats - the requests, in any order
- * @returns each login that was called, by login ID
+ * @returns each login a request called or found refused, by login ID
  */
 export function loginTraffic(chats: readonly ActiveRequest[]): ReadonlyMap<string, LoginTraffic> {
   const traffic = new Map<string, LoginTraffic>()
   for (const chat of chats) {
     for (const step of chat.attempts) {
-      if (step.outcome !== 'skipped') {
-        traffic.set(step.login, addCall(traffic.get(step.login), step))
-      }
+      if (saysOfLogin(step)) traffic.set(step.login, addStep(traffic.get(step.login), step))
     }
   }
   return traffic
 }
 
+/** A login's traffic before any step. */
+const NO_TRAFFIC: LoginTraffic = { served: 0, tried: 0, lastUsedAt: null, lastFailure: null }
+
 /**
- * Adds one call to a login's traffic.
+ * Keeps the later of a login's latest failure and a step's, when the step failed.
+ *
+ * @param latest - the latest failure so far, or `null`
+ * @param step - the step
+ * @returns the latest failure
+ */
+function laterFailure(
+  latest: LoginTraffic['lastFailure'],
+  step: RequestAttempt
+): LoginTraffic['lastFailure'] {
+  const failed = step.outcome === 'failed' || step.outcome === 'refused'
+  if (!failed || (latest !== null && step.at <= latest.at)) return latest
+  // A failure has the class it was called or checked for, never `quota`, which only a skip has.
+  const failure = step.failure === undefined || step.failure === 'quota' ? null : step.failure
+  return { at: step.at, failure }
+}
+
+/**
+ * Adds one step to a login's traffic: a call, or a refused credential.
  *
  * @param before - its traffic so far, or `undefined` for none
- * @param step - the call
+ * @param step - the step
  * @returns the traffic with it
  */
-function addCall(before: LoginTraffic | undefined, step: RequestAttempt): LoginTraffic {
-  const lastFailure = before?.lastFailure ?? null
-  const failedLater =
-    step.outcome === 'failed' && (lastFailure === null || step.at > lastFailure.at)
-  // A call fails with a class it was called for, never `quota`, which only a skip has.
-  const failure = step.failure === undefined || step.failure === 'quota' ? null : step.failure
+function addStep(before: LoginTraffic | undefined, step: RequestAttempt): LoginTraffic {
+  const prior = before ?? NO_TRAFFIC
+  const called = step.outcome !== 'refused'
   return {
-    served: (before?.served ?? 0) + (step.outcome === 'served' ? 1 : 0),
-    tried: (before?.tried ?? 0) + 1,
-    lastUsedAt: Math.max(before?.lastUsedAt ?? step.at, step.at),
-    lastFailure: failedLater ? { at: step.at, failure } : lastFailure
+    served: prior.served + (step.outcome === 'served' ? 1 : 0),
+    tried: prior.tried + (called ? 1 : 0),
+    lastUsedAt: called ? Math.max(prior.lastUsedAt ?? step.at, step.at) : prior.lastUsedAt,
+    lastFailure: laterFailure(prior.lastFailure, step)
   }
 }
 
