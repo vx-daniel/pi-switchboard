@@ -13,55 +13,77 @@ import { useSyncExternalStore } from 'react'
 export const GROUPS = ['Operate', 'Route', 'Understand', 'Setup'] as const
 
 /**
- * The pages, in the console's order (its `1`–`6`), then Logins and Activity (#444), which the
- * console has no tab for; each with the rail group it sits in and the line under its title.
+ * The pages: Overview, the landing page (#439), then the console's in its order (its `1`–`6`),
+ * then Logins and Activity (#444), which the console has no tab for. Each has the key that opens
+ * it, the rail group it sits in and the line under its title; the console's keys stay its own.
  */
 export const PAGES = [
   {
+    id: 'overview',
+    key: '0',
+    title: 'Overview',
+    group: 'Operate',
+    subtitle: 'Is anything wrong, where traffic went, and will the subscriptions last'
+  },
+  {
     id: 'requests',
+    key: '1',
     title: 'Requests',
     group: 'Operate',
     subtitle: 'Live requests and the proxy log · metadata only, in memory'
   },
   {
     id: 'accounts',
+    key: '2',
     title: 'Accounts',
     group: 'Route',
     subtitle: 'Logins, quota windows, reserves and cooldowns'
   },
-  { id: 'stats', title: 'Stats', group: 'Understand', subtitle: 'Traffic, models and budgets' },
+  {
+    id: 'stats',
+    key: '3',
+    title: 'Stats',
+    group: 'Understand',
+    subtitle: 'Traffic, models and budgets'
+  },
   {
     id: 'models',
+    key: '4',
     title: 'Models',
     group: 'Route',
     subtitle: 'Exposed models, aliases and their fallback chains'
   },
   {
     id: 'settings',
+    key: '5',
     title: 'Settings',
     group: 'Setup',
     subtitle: 'proxy-config.json · where each value comes from and when it applies'
   },
   {
     id: 'doctor',
+    key: '6',
     title: 'Doctor',
     group: 'Understand',
     subtitle: 'What needs attention, and how to fix it'
   },
   {
     id: 'logins',
+    key: '7',
     title: 'Logins',
     group: 'Setup',
     subtitle: 'How a login reaches this proxy · never over the web'
   },
   {
     id: 'activity',
+    key: '8',
     title: 'Activity',
     group: 'Setup',
     subtitle: 'Who changed what, from the web, the console or pi · 90 days'
   }
 ] as const satisfies readonly {
   readonly id: string
+  readonly key: string
   readonly title: string
   readonly group: (typeof GROUPS)[number]
   readonly subtitle: string
@@ -89,7 +111,7 @@ const HASH = /^#\/(?<page>[^/]*)(?:\/(?<detail>.*))?$/u
  */
 function pageOf(hash: string): PageId {
   const named = HASH.exec(hash)?.groups?.['page']
-  return PAGES.find((page) => page.id === named)?.id ?? 'requests'
+  return PAGES.find((page) => page.id === named)?.id ?? 'overview'
 }
 
 /**

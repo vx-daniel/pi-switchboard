@@ -22,6 +22,7 @@ export interface RailMarks {
 
 /** Each page's icon, and the color its icon chip takes. */
 const LOOKS: Readonly<Record<PageId, { readonly icon: IconName; readonly tone: string }>> = {
+  overview: { icon: 'overview', tone: 'text-info' },
   requests: { icon: 'requests', tone: 'text-accent' },
   accounts: { icon: 'accounts', tone: 'text-success' },
   stats: { icon: 'stats', tone: 'text-info' },
@@ -117,7 +118,7 @@ export function Rail(rail: {
                     <Icon name={look.icon} className={`size-4 ${shown ? '' : look.tone}`} />
                     <span className="flex-1">{page.title}</span>
                     <Mark page={page.id} marks={rail.marks} />
-                    <kbd className="kbd kbd-xs">{PAGES.indexOf(page) + 1}</kbd>
+                    <kbd className="kbd kbd-xs">{page.key}</kbd>
                   </a>
                 </li>
               )

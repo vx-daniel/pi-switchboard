@@ -14,6 +14,8 @@ import {
   checked,
   type Doctor,
   DoctorSchema,
+  type Overview,
+  OverviewSchema,
   readApi,
   type Requests,
   RequestsSchema,
@@ -21,7 +23,9 @@ import {
   SettingsSchema,
   type StatsWindow,
   type Status,
-  StatusSchema
+  StatusSchema,
+  type Usage,
+  UsageSchema
 } from '@proxy/admin/web/api'
 import {
   type InfiniteData,
@@ -128,6 +132,33 @@ export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQue
  */
 export function useSettings(): UseQueryResult<Settings> {
   return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readApi('/settings', SettingsSchema) })
+}
+
+/**
+ * Reads the stats over a window: the Stats page's, and the Overview's breakdowns and budgets.
+ *
+ * @param statsWindow - the window
+ * @returns the stats query
+ */
+export function useUsage(statsWindow: StatsWindow): UseQueryResult<Usage> {
+  return useQuery({
+    queryKey: ['stats', statsWindow],
+    queryFn: () => readApi(`/stats?window=${statsWindow}`, UsageSchema)
+  })
+}
+
+/**
+ * Reads the Overview's totals against the earlier windows, every so often as the status is.
+ *
+ * @param statsWindow - the window
+ * @returns the overview query
+ */
+export function useOverview(statsWindow: StatsWindow): UseQueryResult<Overview> {
+  return useQuery({
+    queryKey: ['overview', statsWindow],
+    queryFn: () => readApi(`/overview?window=${statsWindow}`, OverviewSchema),
+    refetchInterval: DOCTOR_MS
+  })
 }
 
 /** How many entries a page of the record of changes reads. */

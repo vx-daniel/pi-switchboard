@@ -23,6 +23,7 @@ import {
   setLoginLabel,
   setLoginOrder
 } from '@proxy/admin/logins'
+import { addOverview } from '@proxy/admin/overview'
 import {
   accountsSnapshot,
   type AdminServerFacts,
@@ -505,5 +506,6 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addLogins(api, deps)
   addBudgets(api)
   addActivity(api)
+  addOverview(api, { statsEnabled: deps.server.running.statsEnabled, now: deps.now })
   return api
 }

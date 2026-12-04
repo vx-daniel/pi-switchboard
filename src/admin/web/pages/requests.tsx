@@ -1,6 +1,7 @@
 /**
  * The Requests page (#367): the proxy's requests and lifecycle events, newest first, kept current
- * by the shell's `/admin/api/requests/stream` (`useFollowedRequests`).
+ * by the shell's `/admin/api/requests/stream` (`useFollowedRequests`). Another page can link to it
+ * with a filter, `#/requests/alias=main` (#439): only the chats with that alias, model or outcome.
  *
  * @packageDocumentation
  */
@@ -10,7 +11,15 @@ import { DataTable } from '@proxy/admin/web/data-table'
 import { clock, duration } from '@proxy/admin/web/format'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { useRequests } from '@proxy/admin/web/queries'
-import { type EventRow, type RequestRow, requestRows } from '@proxy/admin/web/request-rows'
+import {
+  type EventRow,
+  type RequestRow,
+  type Row,
+  requestRows,
+  rowFilterOf,
+  rowMatches
+} from '@proxy/admin/web/request-rows'
+import { pageHash, useHashDetail } from '@proxy/admin/web/router'
 import type { ReactElement } from 'react'
 
 /** The first status that is not a success. */
@@ -105,8 +114,44 @@ function EventLine(line: { readonly row: EventRow }): ReactElement {
  * @returns the table
  */
 function RequestsTable(table: { readonly requests: Requests }): ReactElement {
-  const rows = requestRows(table.requests, Date.now())
-  if (rows.length === 0) return <p className="p-4 text-base-content/60">No requests yet.</p>
+  const filter = rowFilterOf(useHashDetail())
+  const all = requestRows(table.requests, Date.now())
+  const rows = filter === undefined ? all : all.filter((row) => rowMatches(row, filter))
+  return (
+    <div className="flex flex-col gap-2">
+      {filter === undefined ? null : (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="badge badge-info badge-soft">
+            {filter.field} = {filter.value === '' ? '(none)' : filter.value}
+          </span>
+          <span className="text-base-content/60">
+            {rows.length} of the {all.length} rows in memory
+          </span>
+          <a className="btn btn-ghost btn-xs" href={pageHash('requests')}>
+            Show all
+          </a>
+        </div>
+      )}
+      {rows.length === 0 ? (
+        <p className="p-4 text-base-content/60">
+          {filter === undefined ? 'No requests yet.' : 'No request in memory matches.'}
+        </p>
+      ) : (
+        <RequestRows rows={rows} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Shows the table's rows.
+ *
+ * @param table - the rows
+ * @param table.rows - newest first
+ * @returns the table
+ */
+function RequestRows(table: { readonly rows: readonly Row[] }): ReactElement {
+  const { rows } = table
   return (
     <DataTable headings={['Time', 'Request', 'Status', 'Took', 'Model']}>
       {rows.map((row) =>

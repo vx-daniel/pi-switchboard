@@ -131,7 +131,9 @@ const AccountSchema = z.looseObject({
   ),
   place: z
     .looseObject({ position: z.int(), count: z.int(), first: z.boolean(), disabled: z.boolean() })
-    .nullable()
+    .nullable(),
+  /** Its calls among the requests held in memory (#435); `null` before its first. */
+  traffic: z.looseObject({ served: z.int(), tried: z.int() }).nullable().optional()
 })
 
 /** `GET /admin/api/accounts`. */
@@ -203,6 +205,7 @@ export const UsageSchema = z.looseObject({
   window: z.enum(['today', 'week', 'all']),
   bucket_minutes: z.int(),
   models: z.array(UsageFieldsSchema.extend({ model: z.string().trim() })),
+  aliases: z.array(UsageFieldsSchema.extend({ alias: z.string().trim().nullable() })),
   failures: z.array(z.looseObject({ class: z.string().trim(), count: z.int() })),
   rejected: z.array(z.looseObject({ status: z.int(), count: z.int() })),
   projects: z.array(
@@ -225,6 +228,37 @@ export const UsageSchema = z.looseObject({
 })
 /** The Stats page's data. */
 export type Usage = z.infer<typeof UsageSchema>
+
+/** A window's totals and the rates the Overview shows (#439). */
+const OverviewFiguresSchema = z.looseObject({
+  requests: z.number(),
+  failed: z.number(),
+  fallbacks: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  costUsd: z.number(),
+  averageMs: z.number().nullable(),
+  averageFirstEventMs: z.number().nullable(),
+  successRate: z.number().nullable(),
+  fallbackRate: z.number().nullable(),
+  cacheHitRate: z.number().nullable()
+})
+
+/** `GET /admin/api/overview`. */
+export const OverviewSchema = z.looseObject({
+  window: z.enum(['today', 'week', 'all']),
+  stats: z.enum(['ok', 'off', 'missing', 'unreadable']),
+  now: OverviewFiguresSchema.nullable(),
+  earlier: OverviewFiguresSchema.nullable(),
+  earlierWindows: z.int(),
+  outcomes: z.array(z.looseObject({ outcome: z.string().trim(), requests: z.int() })),
+  latency: z.looseObject({ p50Ms: z.number(), p95Ms: z.number(), count: z.int() }).nullable()
+})
+/** The Overview's data. */
+export type Overview = z.infer<typeof OverviewSchema>
+/** A window's figures. */
+export type OverviewFigures = z.infer<typeof OverviewFiguresSchema>
 
 /** One project's budget per window, in US dollars. */
 const BudgetSchema = z.looseObject({

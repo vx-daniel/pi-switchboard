@@ -46,6 +46,7 @@ function usage(window: string): Record<string, unknown> {
   return {
     window,
     bucket_minutes: 60,
+    aliases: [],
     models: [USAGE_MODEL],
     failures: [{ class: 'rate_limit', count: 2 }],
     rejected: [{ status: 401, count: 1 }],
