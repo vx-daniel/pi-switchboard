@@ -853,7 +853,7 @@ export function loadConfigFromFile(): ProxyConfig {
  *
  * @returns The parsed JSON, or `undefined` when the file is missing, unreadable or not JSON.
  */
-function rawConfigFile(): unknown {
+export function rawConfigFile(): unknown {
   const contents = readConfigFile()
   return contents.kind === 'parsed' ? contents.value : undefined
 }

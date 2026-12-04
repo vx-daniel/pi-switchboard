@@ -20,9 +20,17 @@ import {
   notFound,
   notWritten,
   type Refusal,
+  refused,
   type WriteAnswer
 } from '@proxy/admin/answers'
 import type { AdminServerFacts } from '@proxy/admin/reads'
+import {
+  configFileView,
+  settingDefault,
+  type SettingSource,
+  settingSource,
+  settingValue
+} from '@proxy/admin/setting-sources'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
@@ -32,6 +40,7 @@ import {
   intBounds,
   loadConfigFromFile,
   ModelExposureModeSchema,
+  rawConfigFile,
   type ProxyConfig,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
@@ -45,6 +54,8 @@ import {
   SETTING_KEYS,
   type SettingKey,
   settingHelp,
+  settingLabel,
+  type SettingOverrides,
   type SettingRow,
   settingRows,
   settingSection
@@ -52,7 +63,7 @@ import {
 import { proxyLogger } from '@proxy/logging'
 import { canonicalModelId } from '@proxy/pi/model-id'
 import { getAvailableModels, getCredentialStatuses } from '@proxy/pi/registry'
-import { HTTP_OK } from '@proxy/server/http-status'
+import { HTTP_CONFLICT, HTTP_OK } from '@proxy/server/http-status'
 
 /** Logger for the changes operators make. */
 const auditLogger = proxyLogger('admin', 'audit')
@@ -74,6 +85,12 @@ export interface SettingEntry extends SettingRow {
   readonly help: string
   /** The value an editor changes, as the file holds it; `null` for proxy auth. */
   readonly value: unknown
+  /** Where the running value comes from; a flag or env var names itself in `override`. */
+  readonly source: SettingSource
+  /** The shipped default, as an editor would write it; `null` for proxy auth. */
+  readonly defaultValue: unknown
+  /** Whether the file's value is the default. */
+  readonly atDefault: boolean
   readonly input: SettingInput
 }
 
@@ -86,6 +103,8 @@ export interface SettingsSnapshot {
   readonly settings: readonly SettingEntry[]
   /** Settings saved but not running, which a restart would apply. */
   readonly pendingRestart: number
+  /** The file as the proxy reads it, every field, the token masked; `null` without a usable file. */
+  readonly configFile: Record<string, unknown> | null
 }
 
 /** A write's answer: the page's data after it, or why it was refused. */
@@ -144,20 +163,6 @@ const INPUTS: Readonly<Record<SettingKey, (choices: Choices) => SettingInput>> =
 }
 
 /**
- * Reads the value an editor changes, as the file holds it.
- *
- * @param file - the config file
- * @param key - the setting
- * @returns the value; `null` for proxy auth, whose token is never sent
- */
-function valueOf(file: ProxyConfig, key: SettingKey): unknown {
-  if (key === 'authToken') return null
-  if (key === 'reserve') return file.routing.reserve
-  if (key === 'loginFallbackOn') return file.routing.logins.fallbackOn
-  return file[key]
-}
-
-/**
  * Reads the Settings page's data.
  *
  * @param server - the API listener's running config and what overrides it
@@ -165,26 +170,36 @@ function valueOf(file: ProxyConfig, key: SettingKey): unknown {
  */
 export async function settingsSnapshot(server: AdminServerFacts): Promise<SettingsSnapshot> {
   const problem = configFileProblem()
+  const raw = rawConfigFile()
   const file = loadConfigFromFile()
+  const authInvalid = configFileAuthTokenInvalid()
   const choices = await readChoices()
   const rows = settingRows({
     file,
     running: server.running,
     authOn: server.proxyAuth,
-    authInvalid: configFileAuthTokenInvalid(),
+    authInvalid,
     overrides: server.overrides
   })
   return {
     path: getConfigPath(),
     fileProblem: problem === undefined ? null : describeConfigFileProblem(problem),
-    settings: rows.map((row) => ({
-      ...row,
-      section: settingSection(row.key),
-      help: settingHelp(row.key),
-      value: valueOf(file, row.key),
-      input: INPUTS[row.key](choices)
-    })),
-    pendingRestart: pendingRestart(rows)
+    settings: rows.map((row) => {
+      const value = settingValue(file, row.key)
+      const defaultValue = settingDefault(row.key)
+      return {
+        ...row,
+        section: settingSection(row.key),
+        help: settingHelp(row.key),
+        value,
+        source: settingSource(row.key, raw, server.overrides),
+        defaultValue,
+        atDefault: JSON.stringify(value) === JSON.stringify(defaultValue),
+        input: INPUTS[row.key](choices)
+      }
+    }),
+    pendingRestart: pendingRestart(rows),
+    configFile: raw === undefined ? null : configFileView(file, authInvalid)
   }
 }
 
@@ -218,18 +233,28 @@ export interface SettingChange {
 }
 
 /**
- * Finds the setting a write names, if it is one a value can change.
+ * Finds the setting a write names, if it is one a value can change: not proxy auth, and not one a
+ * flag or env var sets, which wins over the file.
  *
  * @param key - the name sent
+ * @param overrides - the flags and env vars that set settings
  * @returns the setting, or the answer refusing it
  */
-function writableKey(key: string): WritableSetting | Refusal {
+function writableKey(key: string, overrides: SettingOverrides): WritableSetting | Refusal {
   const setting = SETTING_KEYS.find((candidate) => candidate === key)
   if (setting === undefined) return notFound('unknown_setting', `There is no setting ${key}.`)
   if (!isWritableSetting(setting)) {
     return badRequest(
       'console_only',
       'Proxy auth is a credential: change it in the console (pi-switchboard tui, p).'
+    )
+  }
+  const override = overrides[setting]
+  if (override !== undefined) {
+    return refused(
+      HTTP_CONFLICT,
+      'set_by_override',
+      `${override} sets ${settingLabel(setting)}, and wins over the config file: change it there.`
     )
   }
   return setting
@@ -247,7 +272,7 @@ export async function changeSetting(
   server: AdminServerFacts,
   change: SettingChange
 ): Promise<SettingAnswer> {
-  const key = writableKey(change.key)
+  const key = writableKey(change.key, server.overrides)
   if (typeof key !== 'string') return key
   const unusable = fileUnusable()
   if (unusable !== undefined) return unusable

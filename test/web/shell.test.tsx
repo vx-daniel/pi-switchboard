@@ -164,6 +164,9 @@ const LOG_LEVEL = {
   saved: 'info',
   applies: 'live',
   value: 'info',
+  source: 'file',
+  defaultValue: 'info',
+  atDefault: true,
   input: { kind: 'choice', options: ['info', 'debug'] }
 }
 
@@ -195,7 +198,8 @@ describe('the page rail (#438)', () => {
         path: '/agent/proxy-config.json',
         fileProblem: null,
         settings: [LOG_LEVEL],
-        pendingRestart: 1
+        pendingRestart: 1,
+        configFile: null
       }
     })
 
@@ -219,7 +223,8 @@ describe('the jump palette (#438)', () => {
         path: '/agent/proxy-config.json',
         fileProblem: null,
         settings: [LOG_LEVEL],
-        pendingRestart: 0
+        pendingRestart: 0,
+        configFile: null
       }
     })
     renderApp()
@@ -267,7 +272,8 @@ describe('the jump palette (#438)', () => {
       path: '/agent/proxy-config.json',
       fileProblem: null,
       settings: [LOG_LEVEL],
-      pendingRestart: 0
+      pendingRestart: 0,
+      configFile: null
     }
     stubApi({ '/session': VIEWER, '/settings': settings })
     renderApp('#/settings/logLevel')
