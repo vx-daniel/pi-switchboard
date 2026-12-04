@@ -39,4 +39,5 @@ pi-switchboard is an HTTP API over pi's models, logins and providers that speaks
 - [PLAN.md](../PLAN.md): the architecture, the API compatibility policy and the security boundaries in full.
 - [ROADMAP.md](../ROADMAP.md) and [TODO.md](../TODO.md): what is done and what comes next.
 - `diagrams/`: the diagrams these pages show, each as an HTML source per skin (Tokyo Night Light and Storm) and the SVG exported from it.
+- `design/admin-ui-mock.html`: the admin UI redesign mock (#367, #438–#446), a self-contained page with demo data. It is a design reference, not the shipped UI: where it and the issues disagree, the issues win (for example, it loads its fonts from Google; the shipped UI bundles them).
 - `reference/`, `engineering/` and `discovery/`: comparisons, analyses and research behind past decisions; `archive/`: plans from before the rename.
