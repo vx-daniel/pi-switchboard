@@ -1,6 +1,6 @@
 # pi-switchboard documentation
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API. The [project README](../README.md) says what it does and shows a first request; these pages cover the rest.
+pi-switchboard is an HTTP API over pi's models, logins and providers that speaks OpenAI's API, run on your own machine or on a remote one you operate through its admin UI. The [project README](../README.md) says what it does and shows a first request; these pages cover the rest.
 
 ## Where to start
 
