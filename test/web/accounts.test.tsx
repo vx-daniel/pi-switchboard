@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vite-plus/test'
 import { renderApp, stubApi, VIEWER } from './harness'
 
 const HOUR_MS = 3_600_000
+const MINUTE_MS = 60_000
 
 describe('the Accounts page', () => {
   // Catches a login shown without what routing knows of it: its label, kind, place, quota, reserve
@@ -64,6 +65,37 @@ describe('the Accounts page', () => {
     expect(page.getByText('below its reserve of', { exact: false })).toBeTruthy()
     expect(page.getByText('Cooling every model after rate_limit', { exact: false })).toBeTruthy()
     expect(page.getAllByText('subscription')).toHaveLength(3)
+  })
+
+  // Catches a pause shown as a rate limit, or without who paused the login and the time it ends:
+  // the operator reads the pause to know who did it and until when.
+  test('shows a pause by who paused the login, and when it ends', async () => {
+    const until = Date.now() + 15 * MINUTE_MS
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [
+        {
+          provider: 'groq',
+          base: 'groq',
+          type: 'api_key',
+          availableModelCount: 3,
+          label: null,
+          quota: null,
+          belowReserve: null,
+          cooldowns: [{ reason: 'paused', until, by: 'vx-daniel' }],
+          place: null
+        }
+      ]
+    })
+
+    renderApp('#/accounts')
+
+    const page = within(await screen.findByRole('main'))
+    const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+    expect(
+      await page.findByText(`Paused by vx-daniel until ${clock.format(until)}`, { exact: true })
+    ).toBeTruthy()
+    expect(page.queryByText('Cooling', { exact: false })).toBeNull()
   })
 
   // Catches a provider's logins split up by another provider's, as pi lists them: each provider's

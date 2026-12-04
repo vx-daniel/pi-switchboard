@@ -353,9 +353,10 @@
                   "enum": [
                     "rate_limit",
                     "unavailable",
-                    "auth"
+                    "auth",
+                    "paused"
                   ],
-                  "description": "A 429, a 503 or 529, or a refused or unresolvable credential (#357)."
+                  "description": "A 429, a 503 or 529, a refused or unresolvable credential (#357), or an operator pause (#432)."
                 },
                 "until": {
                   "type": "string",
@@ -370,9 +371,14 @@
                   "type": "string",
                   "enum": [
                     "response",
-                    "backoff"
+                    "backoff",
+                    "operator"
                   ],
-                  "description": "Whether the failed response gave the time, or the default did (60 s, 180 s, then doubling; a fixed 2 minutes after a refused credential)."
+                  "description": "Whether the failed response gave the time, or the default did (60 s, 180 s, then doubling; a fixed 2 minutes after a refused credential), or an operator set it (#432)."
+                },
+                "by": {
+                  "description": "For a pause: the operator's GitHub login, who paused the login (#432).",
+                  "type": "string"
                 }
               },
               "required": [
@@ -839,9 +845,10 @@
                     "enum": [
                       "rate_limit",
                       "unavailable",
-                      "auth"
+                      "auth",
+                      "paused"
                     ],
-                    "description": "The failure it is cooling down from: a 429, a 503 or 529, or a refused or unresolvable credential (#357: a 401 or 403, or a token pi could not refresh)."
+                    "description": "The failure it is cooling down from: a 429, a 503 or 529, or a refused or unresolvable credential (#357: a 401 or 403, or a token pi could not refresh); or `paused`, an operator's pause of the login (#432)."
                   },
                   "scope": {
                     "type": "string",
@@ -1095,7 +1102,8 @@
                         "auth",
                         "refused",
                         "upstream_error",
-                        "quota"
+                        "quota",
+                        "paused"
                       ],
                       "description": "Why it would be passed over: the failure it is cooling down from, or `quota` when its login has less than the config's `routing.reserve` left (#69)."
                     },
@@ -1162,9 +1170,10 @@
                           "enum": [
                             "rate_limit",
                             "unavailable",
-                            "auth"
+                            "auth",
+                            "paused"
                           ],
-                          "description": "The failure it is cooling down from: a 429, a 503 or 529, or a refused or unresolvable credential (#357: a 401 or 403, or a token pi could not refresh)."
+                          "description": "The failure it is cooling down from: a 429, a 503 or 529, or a refused or unresolvable credential (#357: a 401 or 403, or a token pi could not refresh); or `paused`, an operator's pause of the login (#432)."
                         },
                         "scope": {
                           "type": "string",
@@ -1954,9 +1963,10 @@
                   "enum": [
                     "rate_limit",
                     "unavailable",
-                    "auth"
+                    "auth",
+                    "paused"
                   ],
-                  "description": "A 429, a 503 or 529, or a refused or unresolvable credential (#357)."
+                  "description": "A 429, a 503 or 529, a refused or unresolvable credential (#357), or an operator pause (#432)."
                 },
                 "until": {
                   "type": "string",
@@ -1971,9 +1981,14 @@
                   "type": "string",
                   "enum": [
                     "response",
-                    "backoff"
+                    "backoff",
+                    "operator"
                   ],
-                  "description": "Whether the failed response gave the time, or the default did (60 s, 180 s, then doubling; a fixed 2 minutes after a refused credential)."
+                  "description": "Whether the failed response gave the time, or the default did (60 s, 180 s, then doubling; a fixed 2 minutes after a refused credential), or an operator set it (#432)."
+                },
+                "by": {
+                  "description": "For a pause: the operator's GitHub login, who paused the login (#432).",
+                  "type": "string"
                 }
               },
               "required": [
@@ -2212,9 +2227,10 @@
                         "auth",
                         "refused",
                         "upstream_error",
-                        "quota"
+                        "quota",
+                        "paused"
                       ],
-                      "description": "Why the chain moved on from it: its failure, the one it is cooling down from, or `quota` when its provider had less than the config's `routing.reserve` left."
+                      "description": "Why the chain moved on from it: its failure, the one it is cooling down from, `quota` when its provider had less than the config's `routing.reserve` left, or `paused` when an operator paused its login (#432)."
                     },
                     "skipped": {
                       "description": "Not called: it was cooling down after that failure (#68), or below its quota reserve (#69). Absent when tried.",
@@ -2550,9 +2566,10 @@
                         "auth",
                         "refused",
                         "upstream_error",
-                        "quota"
+                        "quota",
+                        "paused"
                       ],
-                      "description": "Why the chain moved on from it: its failure, the one it is cooling down from, or `quota` when its provider had less than the config's `routing.reserve` left."
+                      "description": "Why the chain moved on from it: its failure, the one it is cooling down from, `quota` when its provider had less than the config's `routing.reserve` left, or `paused` when an operator paused its login (#432)."
                     },
                     "skipped": {
                       "description": "Not called: it was cooling down after that failure (#68), or below its quota reserve (#69). Absent when tried.",

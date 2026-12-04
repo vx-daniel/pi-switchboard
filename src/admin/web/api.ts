@@ -166,7 +166,9 @@ const AccountSchema = z.looseObject({
     z.looseObject({
       model: z.string().trim().optional(),
       reason: z.string().trim(),
-      until: z.number()
+      until: z.number(),
+      /** The operator who paused the login, for a `paused` cooldown (#432). */
+      by: z.string().trim().optional()
     })
   ),
   place: z

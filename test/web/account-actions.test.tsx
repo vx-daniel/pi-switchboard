@@ -62,6 +62,7 @@ describe("an editor's login actions", () => {
     renderApp('#/accounts')
 
     expect(within(await card('groq')).queryByRole('button', { name: 'Disable' })).toBeNull()
+    expect(within(await card('groq')).queryByRole('button', { name: /^Pause / })).toBeNull()
     expect(screen.queryByRole('button', { name: 'End all cooldowns' })).toBeNull()
   })
 
@@ -137,6 +138,26 @@ describe("an editor's login actions", () => {
       expect(writesTo(calls, 'PUT', '/logins/groq-2/label')).toEqual([{ label: 'work' }])
     })
     expect(groq2.queryByRole('textbox', { name: 'Label for groq-2' })).toBeNull()
+  })
+
+  // Catches a pause sent for another login or another length, or one of the three lengths not
+  // offered (#432): the button names the login and its length, and sends the minutes it names.
+  test('pauses a login for 15 minutes, an hour or four hours', async () => {
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/accounts': ACCOUNTS,
+      '/logins/groq-2/pause': ACCOUNTS
+    })
+    renderApp('#/accounts')
+
+    const groq2 = within(await card('groq-2'))
+    fireEvent.click(groq2.getByRole('button', { name: 'Pause groq-2 for 1 h' }))
+
+    await waitFor(() => {
+      expect(writesTo(calls, 'POST', '/logins/groq-2/pause')).toEqual([{ minutes: 60 }])
+    })
+    expect(groq2.getByRole('button', { name: 'Pause groq-2 for 15 min' })).toBeTruthy()
+    expect(groq2.getByRole('button', { name: 'Pause groq-2 for 4 h' })).toBeTruthy()
   })
 
   // Catches cooldowns ended for every login when one login's was asked, or the other way round.

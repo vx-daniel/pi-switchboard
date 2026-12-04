@@ -573,6 +573,12 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
 - **Ended by a success.** A call that succeeds clears its provider's and its model's cooldowns,
   if they started before that call was sent. A call sent earlier was taken while the provider
   still had room, so it says nothing about the limit that started a newer cooldown.
+- **Paused by an editor (#432).** `POST /admin/api/logins/{login}/pause` with 15, 60 or 240 minutes
+  starts a provider-scope cooldown with reason `paused` and source `operator`, carrying `by` (the
+  editor's login). Routing (`namedCooldown`, `cooldownSkip`) passes it over only for a later login of
+  the same model; a success never clears it (`clearCooldowns`); a failure's cooldown replaces it only
+  when that one ends later (`startCooldown`). Memory only, like every cooldown: a restart forgets it.
+  Ended by the operator as below.
 - **Ended by the operator (#182).** `DELETE /v1/switchboard/cooldowns` (below) and the console's
   `c` end cooldowns at once, for a limit the operator knows has lifted or a wrong time a provider
   sent; both call `clearCooldownsFor`. There is no ceiling on a cooldown's length (#68's decision

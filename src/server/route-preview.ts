@@ -42,8 +42,8 @@ export interface PreviewSkip {
   readonly model: string
   /** Its login, when the model has more than one. */
   readonly login?: string
-  /** Why: the failure it is cooling down from, or `quota` below its reserve. */
-  readonly reason: FailureClass | 'quota'
+  /** Why: the failure it is cooling down from, `paused` by an operator (#432), or `quota` below its reserve. */
+  readonly reason: FailureClass | 'quota' | 'paused'
   /** When its cooldown ends, in Unix seconds; `null` for a reserve skip. */
   readonly until: number | null
 }
