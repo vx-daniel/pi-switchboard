@@ -21,7 +21,7 @@ import {
   type LoginChange,
   setLoginDisabled,
   setLoginLabel,
-  useLoginFirst
+  setLoginOrder
 } from '@proxy/admin/logins'
 import {
   accountsSnapshot,
@@ -217,6 +217,9 @@ const DisabledBodySchema = z
 /** What labelling a login sends; an empty label removes it. */
 const LabelBodySchema = z.object({ label: z.string().trim() }).strict()
 
+/** What ordering a provider's logins sends: every one of its logins, first called first. */
+const OrderBodySchema = z.object({ order: z.array(z.string().trim()).min(1) }).strict()
+
 /** The API's request context. */
 type ApiContext = Context<AdminApiEnv>
 
@@ -336,9 +339,9 @@ function addAliases(api: Hono<AdminApiEnv>): void {
 }
 
 /**
- * Adds the login routes: an editor puts a login first, disables or enables it, labels it, or
- * ends cooldowns. The first three answer with the Accounts page's data, the last with the
- * cooldowns it ended.
+ * Adds the login routes: an editor orders a provider's logins (#433), disables or enables one,
+ * labels it, or ends cooldowns. The first three answer with the Accounts page's data, the last
+ * with the cooldowns it ended.
  *
  * @param api - the API app
  * @param deps - what the API reads with
@@ -350,9 +353,16 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     login: context.req.param('login') ?? ''
   })
 
-  api.post('/logins/:login/first', async (context) =>
-    written(context, await useLoginFirst(changeOf(context)), accounts)
-  )
+  api.put('/providers/:provider/order', async (context) => {
+    const body = await bodyOf(context, OrderBodySchema)
+    if (body === undefined) return invalidBody(context, 'Send { "order": ["login", …] }.')
+    const refusal = await setLoginOrder({
+      operator: context.get('session').login,
+      provider: context.req.param('provider'),
+      order: body.order
+    })
+    return written(context, refusal, accounts)
+  })
 
   api.put('/logins/:login/disabled', async (context) => {
     const body = await bodyOf(context, DisabledBodySchema)
