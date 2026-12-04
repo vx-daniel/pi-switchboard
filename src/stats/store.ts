@@ -69,6 +69,13 @@ const SCHEMA_VERSION = 1 + MIGRATIONS.length
  * the lock in time is dropped by the recorder rather than stalling every request in flight.
  */
 const BUSY_TIMEOUT_MS = 250
+/**
+ * How long opening the file waits for another proxy's lock, in milliseconds: while that proxy
+ * creates or migrates the same file. Opening happens once, at startup, before the store records
+ * a request, so a longer wait stalls none; the short {@link BUSY_TIMEOUT_MS} made a slow
+ * migration elsewhere cost this proxy its stats (and failed a test on a loaded CI runner).
+ */
+const OPEN_BUSY_TIMEOUT_MS = 5000
 
 /** The statements a store reuses, prepared once when it opens. */
 interface Statements {
@@ -657,8 +664,10 @@ function prepareSchema(db: DatabaseSync, readOnly: boolean): void {
     }
     return
   }
+  db.exec(`PRAGMA busy_timeout = ${String(OPEN_BUSY_TIMEOUT_MS)}`)
   db.exec('PRAGMA journal_mode = WAL')
   migrate(db, version)
+  db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`)
 }
 
 /**
