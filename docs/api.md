@@ -58,6 +58,7 @@ The stable routes are the first three rows. [`PLAN.md`](../PLAN.md) "Stable surf
 | `POST /v1/responses` | Off by default, experimental: OpenAI's Responses API, stateless ([below](#responses-api-experimental)) |
 | `GET /v1/switchboard/models` | Not OpenAI's: each exposed model's pi capabilities, such as its supported `reasoning_effort` values ([below](#discovering-available-models)) |
 | `GET /v1/switchboard/usage` | Not OpenAI's: usage over today, the last week or 30 days, per model, per alias and per project, from the stats file ([below](#usage-over-http)) |
+| `GET /v1/switchboard/jobs/{job}/usage` | Not OpenAI's: one job's model calls by login and model, from the stats file ([below](#usage-by-job)) |
 | `DELETE /v1/switchboard/cooldowns` | Not OpenAI's: ends cooldowns early, all of them or one login's or model's ([Cooldowns](routing.md#cooldowns)) |
 | `GET /v1/switchboard/openapi.json` | Not OpenAI's: this API as an OpenAPI 3.1 document ([below](#api-documentation)) |
 | `GET /docs` | Off by default: Swagger UI for the document, to read the API and try requests ([below](#api-documentation)) |
@@ -122,7 +123,7 @@ curl -fsS http://localhost:4141/healthz/creds?verify=true -H "Authorization: Bea
 | `strict` on function tools | Applied where pi marks the model strict-capable, in each API's own shape (OpenAI, Responses, Anthropic, …). Strict rewrites the schema: every property becomes required and optional ones nullable, so the model may send `null` for a field it would otherwise omit. Elsewhere, or when the schema is outside the provider's strict subset, the tool is sent without strict, with no error (see [PLAN.md](../PLAN.md#strict-on-function-tools--strict-where-supported-44)) |
 | `tool_calls` in messages | Assistant tool call + tool result roundtrip. A `tool` message's `content` is a string or an array of `text` parts, as OpenAI's API takes it (docker-agent sends parts); the parts are joined with nothing between them, so every API gets the client's text exactly |
 | `parallel_tool_calls` | Forwarded to OpenAI/Codex; translated to `disable_parallel_tool_use` for Anthropic |
-| `reasoning_effort` | Maps to pi's thinking level of the same name (`none` through `max`). `none` turns reasoning off (Anthropic `thinking: disabled`, OpenAI `effort: none`). An effort the model does not support is clamped with pi's `clampThinkingLevel`: the nearest supported level above it, else the nearest below. So `none` on a model whose reasoning cannot be turned off is its lowest level (not the provider's default), `xhigh` on a model with `max` but no `xhigh` is `max`, `max` on a model without it is its highest level, and any effort on a model without reasoning is off. Left out, a model that reasons runs at the proxy's [default reasoning effort](configuration.md#every-setting) (`defaultReasoningEffort`, `medium` unless configured, OpenAI's own default; #397), reported with `"requested": null`; a model without reasoning gets none. The effort decided is the one the provider receives: on Claude models pi would otherwise send a fixed top-level `low` with the asked effort only as a later marker, and the proxy keeps that off. The response reports it as `x_pi.reasoning_effort: { "requested": "max", "applied": "xhigh" }`, in the body and in every stream chunk, whenever the request set `reasoning_effort` or the default applied (the two are equal when nothing was clamped; after an alias's fallback, `applied` is for the model that answered). `applied` is the level the proxy asks pi for; pi's adapter may still translate it for the provider. The first clamp per model is logged at `info`, later ones at `debug`. `GET /v1/switchboard/models` lists the efforts each model supports. For a custom `models.json` model with `reasoning: true`, `none` sends whatever its `thinkingLevelMap.off` says: nothing if unset, so set `off: "none"` (or `off: null` if reasoning cannot be turned off) when the endpoint reasons by default |
+| `reasoning_effort` | Maps to pi's thinking level of the same name (`none` through `max`). `none` turns reasoning off (Anthropic `thinking: disabled`, OpenAI `effort: none`). An effort the model does not support is clamped with pi's `clampThinkingLevel`: the nearest supported level above it, else the nearest below. So `none` on a model whose reasoning cannot be turned off is its lowest level (not the provider's default), `xhigh` on a model with `max` but no `xhigh` is `max`, `max` on a model without it is its highest level, and any effort on a model without reasoning is off. **A Bedrock model pi sends no effort to runs at its own (#422):** pi's Bedrock adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names it. Amazon Ergo, Nova, Grok and others have no map: a request's `reasoning_effort` on one is dropped, logged (the first per model at `info`), and reported as `x_pi.reasoning_effort: { "requested": "medium", "applied": null }`, and no default applies to them. On a model whose map names some levels (GLM 5.3, Kimi K3.1), only those are offered, and any other is clamped to one of them. Left out, a model that reasons runs at the proxy's [default reasoning effort](configuration.md#every-setting) (`defaultReasoningEffort`, `medium` unless configured, OpenAI's own default; #397), reported with `"requested": null`; a model without reasoning gets none. The effort decided is the one the provider receives: on Claude models pi would otherwise send a fixed top-level `low` with the asked effort only as a later marker, and the proxy keeps that off. The response reports it as `x_pi.reasoning_effort: { "requested": "max", "applied": "xhigh" }`, in the body and in every stream chunk, whenever the request set `reasoning_effort` or the default applied (the two are equal when nothing was clamped; after an alias's fallback, `applied` is for the model that answered). `applied` is the level the proxy asks pi for; pi's adapter may still translate it for the provider. The first clamp per model is logged at `info`, later ones at `debug`. `GET /v1/switchboard/models` lists the efforts each model supports. For a custom `models.json` model with `reasoning: true`, `none` sends whatever its `thinkingLevelMap.off` says: nothing if unset, so set `off: "none"` (or `off: null` if reasoning cannot be turned off) when the endpoint reasons by default |
 | `response_format` | `text`, `json_object`, and `json_schema`: as is on OpenAI-compatible chat APIs, as `text.format` on the Responses API (`openai-responses`, `azure-openai-responses`) |
 | `top_p` | Supported by OpenAI, Anthropic (native), and Google (translated to `topP`) |
 | `frequency_penalty` | OpenAI and Google only (translated to `frequencyPenalty`) |
@@ -241,7 +242,7 @@ The table below describes each model's entry in `data`.
 |---|---|
 | `provider` | pi's provider (`owned_by` on `/v1/models`) |
 | `reasoning` | Whether the model reasons |
-| `reasoning_efforts` | The `reasoning_effort` values the model runs at as asked, lowest first (`["none"]` for a model without reasoning). Any other value is accepted and clamped |
+| `reasoning_efforts` | The `reasoning_effort` values the model runs at as asked, lowest first (`["none"]` for a model without reasoning). Any other value is accepted and clamped. Empty for a model that reasons but takes no effort through pi (Amazon Ergo on Bedrock, #422): a request's effort is dropped and reported as `applied: null` |
 | `reasoning_effort_fixed` | `true` for an alias whose first target sets its effort ([Reasoning effort per alias](routing.md#reasoning-effort-per-alias)): `reasoning_efforts` is then just that effort, and a request's `reasoning_effort` is replaced by it. `false` otherwise |
 | `input` | What it accepts: `text`, `image` |
 | `context_window`, `max_output_tokens` | In tokens |
@@ -254,13 +255,13 @@ The table below describes each model's entry in `data`.
 | `logins` | The logins that may serve it ([Several logins per provider](logins.md#several-logins-per-provider)), in the order routing tries them, then the disabled ones, which it never calls: each with its `id` (`anthropic`, `anthropic-2`), `disabled`, and its own `cooldown`, `quota` and `credential` |
 
 ```json
-{ "object": "list", "data": [{ "id": "claude-sonnet-4-5", "provider": "anthropic", "reasoning": true,
+{ "object": "list", "data": [{ "id": "claude-sonnet-4-6", "provider": "anthropic", "reasoning": true,
   "reasoning_efforts": ["none", "minimal", "low", "medium", "high"], "reasoning_effort_fixed": false,
   "input": ["text", "image"], "context_window": 200000, "max_output_tokens": 64000,
   "cost": { "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75 }, "cooldown": null,
   "quota": null, "availability": "unknown",
   "credential": { "status": "unknown", "last_ok": null, "last_failure": null },
-  "routing": { "next": { "model": "anthropic/claude-sonnet-4-5", "login": "anthropic" }, "skipped": [] },
+  "routing": { "next": { "model": "anthropic/claude-sonnet-4-6", "login": "anthropic" }, "skipped": [] },
   "logins": [{ "id": "anthropic", "disabled": false, "cooldown": null, "quota": null,
     "credential": { "status": "unknown", "last_ok": null, "last_failure": null } }] }] }
 ```
@@ -285,6 +286,32 @@ An empty header (`X-Switchboard-Upstream-Api-Key:` with no value, or only spaces
 ## Counting usage by project
 
 The `X-Switchboard-Project` header names the project a chat request is for (`owner/repository`, up to 64 characters), and the proxy counts its requests, tokens and cost apart, in `GET /v1/switchboard/usage`, the console and the admin UI. It is read only with proxy auth on; without a token it is ignored. With auth on, a label that isn't one is refused with `400`. Budgets per project, and the rest: [Projects and budgets](projects.md).
+
+## Usage by job
+
+The `X-Switchboard-Job` header names the job a chat request belongs to, such as a j5 job key (`Viaanix/number-5:JOB#build#build#613#0a98b1a3`), so the proxy's side of the job (the logins it used, its tokens and cache tokens, its rate limits and retries across logins) joins the job's own traces.
+
+- **A key is 1 to 256 characters:** a letter or digit, then letters, digits and `._:/@#+=-`. Any other value is refused with `400`, naming the header.
+- **Only with proxy auth on**, as for projects: without a token the header is ignored. It is never sent to the provider.
+- **The stats cap distinct jobs at 100 a minute;** past that, a minute's other jobs are counted as `(other)`, and those minutes are missing from each such job's own usage, so its totals come out low. 100 jobs in one minute is far past j5's concurrency. Rows are kept as long as the stats keep anything (30 days).
+
+`GET /v1/switchboard/jobs/{job}/usage` (proxy token, if set) answers one job's calls. The key goes URL-encoded in the path: a `#` sent as is starts the URL's fragment, so most HTTP clients would drop the rest of the key, and a `/` would split the path. The key above is:
+
+```bash
+curl -s "http://localhost:4141/v1/switchboard/jobs/Viaanix%2Fnumber-5%3AJOB%23build%23build%23613%230a98b1a3/usage" \
+  -H "Authorization: Bearer $PI_SWITCHBOARD_AUTH_TOKEN"
+# or, for any key: jobs/$(jq -rn --arg k "$JOB" '$k|@uri')/usage
+```
+
+```json
+{ "object": "switchboard.job_usage", "job": "Viaanix/number-5:JOB#build#build#613#0a98b1a3",
+  "first_minute": "2026-12-04T15:02:00.000Z", "last_minute": "2026-12-04T15:09:00.000Z",
+  "logins": [{ "login": "anthropic", "model": "anthropic/claude-opus-5-5", "attempts": 3, "failures": 1,
+    "rate_limited": 1, "fallbacks": 1, "input_tokens": 1200, "output_tokens": 800,
+    "cache_read_tokens": 91000, "cache_write_tokens": 4000, "cost_usd": 0.42 }] }
+```
+
+One row per login and model the job's calls went to, summed over every minute kept: `attempts` (upstream calls), `failures`, `rate_limited` (of the failures, rate and usage limits), `fallbacks` (moves on to the next login or target), tokens and cost. A job with no rows is `404`; an invalid key is `400`; with stats off (`--no-stats`) the route answers as `GET /v1/switchboard/usage` does. Like the usage route, an answer can be up to 5 seconds behind. To receive each call as it happens instead, see the [usage export](configuration.md#usage-export).
 
 ## API compatibility
 

@@ -69,6 +69,7 @@ function finishedAt(time: number): FinishedRequest {
     stream: false,
     promptCacheKey: false,
     project: null,
+    job: null,
     firstEventAt: undefined,
     startedAt: time - 1000,
     endedAt: time,

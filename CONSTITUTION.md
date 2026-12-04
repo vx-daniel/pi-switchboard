@@ -1,23 +1,27 @@
 <!--
 Sync Impact Report
-Version change: 3.15.0 → 3.16.0 (MINOR)
-Rationale: #408. The proxy ran pi from the operator's own pi agent directory (`~/.pi/agent`, or
-`PI_CODING_AGENT_DIR`), so the operator's pi logins, `models.json` and `enabledModels` decided what
-the proxy served. It now runs pi from an agent directory set only by its own setting or default
-(`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and environment never
-move, and it ignores a project's `.pi/settings.json`. The Scope says so.
-MINOR: a new constraint on every implementation, and a changed default for every existing
-install; 3.15.0 required it only of the shared credential store.
+Version change: 3.17.0 → 3.17.1 (PATCH)
+Rationale: #403. Principle I's list of today's non-standard routes names
+`GET /v1/switchboard/jobs/{job}/usage`, one job's usage from the stats file, as 3.5.1 named the
+usage route. The decision to add it is recorded in PLAN.md ("Usage by job (#403)").
+PATCH: the list is descriptive; the rule for non-standard routes is unchanged.
 Modified sections:
-- Scope: pi runs, for the proxy, from the proxy's own agent directory
+- Principle I: the list of non-standard routes
 Templates requiring updates:
-- ✅ AGENTS.md: "Core constraints" (the proxy's own directory)
-- ✅ PLAN.md, docs/configuration.md, docs/install.md, docs/migration.md, docs/pi-extension.md
-Follow-up TODOs:
-- #401 implements the shared store; until it lands `auth.json` is the only store. docs/docker.md
-  signs in with a separate `pi` process on the proxy's volume and the image runs headless; with
-  the store on, a login is made on an instance that can run the console, the others read it from
-  the store, and the console beside a running instance needs another port; #401's docs say so.
+- ✅ PLAN.md, docs/api.md (in #424)
+- ✅ AGENTS.md: no change; it names the `/v1/switchboard/` prefix, not each route
+Follow-up TODOs: none.
+
+3.17.0 (2026-12-03): #422. `reasoning_effort` on a model pi sends no effort to (Amazon Ergo and
+others on Bedrock) is a listed drop in principle I: not sent, logged, reported as
+`applied: null`, and no default filled for it, since clients that send an effort on every request
+would otherwise get a `422` from every such model. MINOR: a new permitted drop.
+
+3.16.0 (2026-12-01): #408. The proxy runs pi from an agent directory set only by its own setting
+or default (`~/.pi-switchboard`, or `PI_SWITCHBOARD_AGENT_DIR`), which pi's settings and
+environment never move, and ignores a project's `.pi/settings.json`; it used to run from the
+operator's own pi agent directory, whose logins, `models.json` and `enabledModels` decided what it
+served. MINOR: a new constraint on every implementation, and a changed default for every install.
 
 3.15.0 (2026-12-01): #401, from the #400 spike. An opt-in shared credential store: the proxy may
 hand pi a store, through pi's own credential-store interface, that keeps pi's credentials in a
@@ -131,7 +135,7 @@ A route can start as experimental, opt-in and outside the stable surface, and be
 
 Honored values are not drops: a request field MAY be accepted at the one value that asks for what the proxy does anyway, where that value is also OpenAI's default or OpenAI's way of saying "don't", and is then answered as asked. Every other value of the field MUST be refused with a named `422` (`param` the field) that says which value is accepted. A field accepted this way is listed in `PLAN.md` ("Supported fields") with the value and why the proxy already honors it, and an accepted value is never blamed for another field's error. Today: `store: false` or `null` (the proxy stores no completion, #197) and `n: 1` or `null` (the proxy returns one choice, #197). Unlike the exceptions below, this needs no amendment per field; a value the proxy would have to pretend to honor is not one.
 
-Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default), and is the effort the proxy gives pi. On Claude (`anthropic-messages`) it is also the top-level effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request. On other APIs pi's adapter translates it for the provider, and may not send it at the top level: for OpenAI Responses models that take mid-conversation effort, pi fixes `reasoning.effort` at `medium` and sends the decided effort in `configuration_update` items, which the proxy leaves as pi sends them.
+Defaults are not drops either: a `reasoning_effort` the request leaves out is filled, on a model that reasons and takes an effort, from the proxy's `defaultReasoningEffort` setting (default `medium`, OpenAI's own default; #397), and reported as `x_pi.reasoning_effort: { "requested": null, "applied": … }`. A model that reasons but that pi sends no effort to (Amazon Ergo and others on Bedrock, #422) gets no default; a request's own effort on it is a listed drop (below). Every request's effort is decided by the proxy this way (an alias target's, else the request's, else the default), and is the effort the proxy gives pi. On Claude (`anthropic-messages`) it is also the top-level effort the provider receives: a fixed level of pi's own, such as the top-level `low` pi 1.5 sends Claude models that take mid-conversation effort, is kept off the request. On other APIs pi's adapter translates it for the provider, and may not send it at the top level: for OpenAI Responses models that take mid-conversation effort, pi fixes `reasoning.effort` at `medium` and sends the decided effort in `configuration_update` items, which the proxy leaves as pi sends them.
 
 Exceptions: a request field MAY be dropped instead of rejected only where it is listed here, with its reason, and documented where operators read the contract. Any other silent drop is a violation, and a new one needs an amendment.
 - `temperature` where it cannot reach the provider, both logged (the first per model at `info`, later ones at `debug`):
@@ -140,11 +144,12 @@ Exceptions: a request field MAY be dropped instead of rejected only where it is 
 - Passthrough fields a provider has no equivalent for (#81): `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`, `response_format`, `tool_choice`, `parallel_tool_calls`, `metadata` and `prediction` reach each API verbatim or translated where it has an equivalent, and are dropped where it has none. Clients commonly send one parameter set to every model, and rejecting per API would break them. The per-API tables in `PLAN.md` ("API-aware payload translation") list exactly what each API receives, and `README.md` says fields without an equivalent are skipped; a change to what an API receives updates those tables.
 - `prompt_cache_breakpoint` on content parts (#149): forwarded to OpenAI's own chat completions and Responses (`api.openai.com`), which use it, and dropped for every other API. pi rebuilds each provider's request: Codex's system prompt is a plain `instructions` string with no part to carry it, and an OpenAI-compatible server may refuse a field it does not know. It only affects caching, never the answer, and docker-agent sends it on every `gpt-*` request, so a `422` would break it. A model there that refuses it with a 400 naming the field (the ChatGPT-subscription models, #163) gets the request once more without it, and is remembered for the life of the process; the first refusal per model is logged at `info`. Each other drop is logged at `debug`, and `PLAN.md` ("Prompt cache breakpoints") and `README.md` document where it goes.
 - `name` on a message and `detail` on an `image_url` (#146): OpenAI fields pi has no equivalent for, a participant name and an image detail level. Clients send them routinely, so a `422` would break them. They are accepted and dropped, each drop logged at `debug` by count, and `README.md` and `PLAN.md` ("Unknown field policy") say so. Every other field inside a message is accepted only as declared, and any other key is refused with a named `422`.
+- `reasoning_effort` on a model that pi sends no effort to (#422): pi's Bedrock Converse adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names the level, and Amazon Ergo, Nova, Grok and others on Bedrock have none. Widely used clients send one effort on every request, so a `422` would make every such model unusable from them. The proxy drops it, logs the drop (the first per model at `info`, later ones at `debug`), and reports it as `x_pi.reasoning_effort: { "requested": …, "applied": null }`; `GET /v1/switchboard/models` lists no effort for such a model. Documented in `PLAN.md` and `docs/api.md`.
 - `reasoning_effort` on a request that names an alias whose target sets `reasoningEffort` (#230): the target's effort replaces the request's on that model. The operator chose the effort for that name, as a team chooses a model by job ("reviewer" is Opus at `high`), and most clients send one effort to every model, or none. It is reported, never silent: the response carries `x_pi.reasoning_effort: { requested, applied }` (`requested` the client's value or `null`) in the body and every stream chunk, each `x_pi.attempts` entry carries the effort its target set, and the log records both values, the first different client value per alias at `info` and later ones at `debug`. An effort the target's model does not support is a configuration error, never clamped: the target is left out, `/healthz/models` reports it and answers `503`. `README.md` and `PLAN.md` ("Aliases") document it.
 
 Three kinds of route sit outside the stable surface, and only these:
 - Operational endpoints: `GET /healthz`, `/healthz/models`, `/healthz/creds`, and the opt-in docs page `GET /docs` (Swagger UI for the OpenAPI document). Only `/healthz` and `/docs` may skip proxy authentication; none may return a credential, and `/docs` MUST name no model or provider.
-- Non-standard routes, which MUST live under `/v1/switchboard/` (today `GET /v1/switchboard/models`, usage from the stats file at `GET /v1/switchboard/usage`, ending cooldowns early at `DELETE /v1/switchboard/cooldowns`, and the API's OpenAPI document at `GET /v1/switchboard/openapi.json`). Non-OpenAI capability data goes there, never onto the standard model objects. Of these, only the document may skip proxy authentication, and it MUST name no model, provider or credential. On the API listener, only the cooldowns route writes state, and only the cooldowns fallback chains read: it calls no provider and changes no configuration.
+- Non-standard routes, which MUST live under `/v1/switchboard/` (today `GET /v1/switchboard/models`, usage from the stats file at `GET /v1/switchboard/usage` and one job's at `GET /v1/switchboard/jobs/{job}/usage`, ending cooldowns early at `DELETE /v1/switchboard/cooldowns`, and the API's OpenAPI document at `GET /v1/switchboard/openapi.json`). Non-OpenAI capability data goes there, never onto the standard model objects. Of these, only the document may skip proxy authentication, and it MUST name no model, provider or credential. On the API listener, only the cooldowns route writes state, and only the cooldowns fallback chains read: it calls no provider and changes no configuration.
 - Admin routes, which MUST live under `/admin/` on the opt-in admin listener and never on the API listener (#367): the admin UI and its JSON API. Apart from the sign-in routes, they require an operator's GitHub session, never proxy authentication; an operator session admits to no other route, and the proxy token admits to none of these. They may read what the console shows. An operator in the editor role may change what the console changes, except the proxy token: `proxy-config.json` settings, aliases, the logins' order, disabled list and labels, and cooldowns. Every change is logged with the operator's GitHub login. They MUST NOT show, accept, add, replace or remove a provider credential or the proxy token.
 
 Adding a route to any of these groups, or to the stable surface, requires an explicit decision recorded in `PLAN.md`.
@@ -251,4 +256,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.16.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-01
+**Version**: 3.17.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-04

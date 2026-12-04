@@ -58,6 +58,8 @@ export interface ActiveRequest {
   readonly promptCacheKey: boolean
   /** The project the request named (`X-Switchboard-Project`, #366), or `null`. */
   readonly project: string | null
+  /** The job the request named (`X-Switchboard-Job`, #403), or `null`. */
+  readonly job: string | null
   /** When the dispatch started, in milliseconds since the epoch. */
   readonly startedAt: number
   /** When a stream's first event arrived; `undefined` until then, and for a plain request. */
@@ -88,11 +90,14 @@ export interface RejectedRequest {
   readonly startedAt: number
 }
 
-/** What a request starts with: its project as the request context holds it, `undefined` for none. */
+/**
+ * What a request starts with: its project and job as the request context holds them, `undefined`
+ * for none.
+ */
 export type ActiveRequestStart = Pick<
   ActiveRequest,
   'requestId' | 'alias' | 'model' | 'stream' | 'promptCacheKey'
-> & { readonly project: string | undefined }
+> & { readonly project: string | undefined; readonly job: string | undefined }
 
 /** The dispatcher's handle on one request in flight. */
 export interface ActiveRequestHandle {
@@ -213,6 +218,7 @@ export function recordRejectedRequest(rejected: RejectedRequest, now: number = D
     stream: false,
     promptCacheKey: false,
     project: null,
+    job: null,
     startedAt: rejected.startedAt,
     firstEventAt: undefined,
     outcome: 'rejected',
@@ -237,6 +243,7 @@ export function beginActiveRequest(
   requests.set(key, {
     ...start,
     project: start.project ?? null,
+    job: start.job ?? null,
     attempt: 1,
     startedAt: now,
     firstEventAt: undefined

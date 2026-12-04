@@ -48,4 +48,4 @@ The diagrams' sources are in [`diagrams/`](diagrams/): an HTML page per diagram 
 - **`@earendil-works/pi-coding-agent`** — `ModelRuntime` (credentials, catalog and request auth; completions run through its `streamSimple()`, non-streaming ones read the stream's final message), `SettingsManager` (pi's `enabledModels`), and the console's theme and clipboard
 - **`@earendil-works/pi-tui`** — the console's terminal rendering
 
-Requires Pi 1.5 (`^1.5.2`). Pi 1.0 is the first release whose Anthropic client identifies as Claude Code 2.1.280, which Anthropic requires for Opus 5.5 and Fable 5.1; Pi 0.x identified as 2.1.75 and those models were refused. Pi 1.5.0 is the first that takes tool parameters without TypeBox, which the proxy relies on.
+Requires Pi 1.8 (`^1.8.0`). Pi 1.0 is the first release whose Anthropic client identifies as Claude Code 2.1.280, which Anthropic requires for Opus 5.5 and Fable 5.1; Pi 0.x identified as 2.1.75 and those models were refused. Pi 1.5.0 is the first that takes tool parameters without TypeBox, which the proxy relies on; pi 1.8.0 is the first whose catalogue has Amazon Ergo 1.0 (#410, #422).

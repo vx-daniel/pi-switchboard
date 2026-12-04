@@ -595,7 +595,7 @@ export async function openSettingsPanel(
       )
 
       return {
-        render(width: number): string[] {
+        render(width: number): readonly string[] {
           return container.render(width)
         },
         invalidate(): void {

@@ -48,7 +48,8 @@ describe('a listener that throws (#250)', () => {
           model: 'p/m',
           stream: false,
           promptCacheKey: false,
-          project: undefined
+          project: undefined,
+          job: undefined
         })
       }
     ],
@@ -56,7 +57,7 @@ describe('a listener that throws (#250)', () => {
       'route totals',
       onRouteTotalsChange,
       () => {
-        recordRouteAttempt({ alias: null, provider: 'p', model: 'p/m', project: null })
+        recordRouteAttempt({ alias: null, provider: 'p', model: 'p/m', project: null, job: null })
       }
     ],
     [

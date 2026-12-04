@@ -1,5 +1,27 @@
 # Upgrading
 
+## From 0.7 to 0.8
+
+### Upgrade every pi-switchboard that shares an agent directory
+
+The stats file is now schema version 4: it also counts each job's usage (`job_minutes`, #403). The first 0.8 proxy to start migrates a version 3 file in place and keeps its rows; a 0.7 proxy can't open a version 4 file, logs `newer than this pi-switchboard's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.6.
+
+### API changes
+
+- **`X-Switchboard-Job` counts a request's usage under a job (#403),** read only with proxy auth on, never sent upstream; `GET /v1/switchboard/jobs/{job}/usage` lists a job's calls by login and model ([Usage by job](api.md#usage-by-job)).
+- **`reasoning_effort` on a Bedrock model that takes no effort is dropped and reported as not applied (#422).** pi's Bedrock adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names it. Ergo, Nova, Grok, DeepSeek, MiniMax and others on Bedrock have no map, so they always ran at their own effort while the proxy reported the one asked. Now a requested effort on one is dropped, logged once per model at `info`, and reported as `x_pi.reasoning_effort: { "requested": "medium", "applied": null }`; one that leaves it out gets no default and no report. `GET /v1/switchboard/models` lists no efforts for them, and `x_pi.reasoning_effort.applied` may now be `null`. On GLM 5.3 and Kimi K3.1, whose maps name some levels, only those are listed, and another is clamped to one of them (`none` on GLM 5.3 runs at `low`).
+
+### Configuration
+
+- **`usageExport` (#403):** sends each upstream call's usage and each failed attempt to an OpenTelemetry collector by OTLP/HTTP. Off unless set ([Usage export](configuration.md#usage-export)).
+
+### pi 1.8.0, up from 1.5.2 (#422)
+
+- **Amazon Ergo 1.0 is in pi's catalogue (#410):** `amazon-bedrock/global.amazon.ergo-1.0` and `us.amazon.ergo-1.0` (Bedrock's inference profiles), `openrouter/amazon/ergo-1.0` and `vercel-ai-gateway/amazon/ergo-1.0`. A Bedrock login is pi's: `AWS_BEARER_TOKEN_BEDROCK`, or the AWS credential chain.
+- **Models gone from pi's catalogue** stop being listed. The proxy still starts: an alias target that names one is left out of the chain and reported as `target-not-exposed` on `/healthz/models` and by `pi-switchboard doctor`, and an alias left with no target is no longer listed, so a request naming it gets `404` `model_not_found`. Among them: `anthropic/claude-sonnet-4-5`, `openai/gpt-5-chat-latest`, `openai/o1`, `openai/o3-mini`, `openai/o4-mini`, `openai/gpt-4.1-nano`, Groq's `llama-3.1-8b-instant`, `llama-3.3-70b-versatile` and `qwen/qwen3.6-27b`, Mistral's `devstral-*` and `mistral-medium-3.5`, and Bedrock's Claude Sonnet 4 profiles. Point such aliases at another model.
+- **Fixes the proxy gets from pi:** Groq no longer refuses a tool call that leaves out an optional argument; OpenAI tools with an untyped schema node (`items: {}`) go non-strict instead of failing with `400`; OpenAI-compatible providers other than OpenAI get system messages with the `system` role (Groq's Qwen refused them); Codex honours a model's `maxTokens` and starts GPT-6 at the level asked; and pi's own sign-in for Codex, Anthropic or Radius no longer fails with `State mismatch.` the second time in one process, which the console's `n` runs.
+- **Unchanged:** Anthropic message threads stay off (#361), though pi 1.6 turns them on for any provider on `api.anthropic.com`.
+
 ## From 0.6 to 0.7
 
 ### pi-switchboard runs from its own directory (#408)
@@ -40,7 +62,7 @@ The proxy no longer reads pi's agent directory (`~/.pi/agent`, or `PI_CODING_AGE
 
 ### Upgrade every pi-switchboard that shares an agent directory
 
-The stats file is now schema version 3: it also counts each [project](projects.md)'s usage (#366). The first new proxy to start migrates a version 2 file in place and keeps its rows; a 0.5 proxy can't open a version 3 file, logs `newer than this proxy's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.5.
+The stats file is now schema version 3: it also counts each [project](projects.md)'s usage (#366). The first new proxy to start migrates a version 2 file in place and keeps its rows; a 0.5 proxy can't open a version 3 file, logs `newer than this pi-switchboard's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.5.
 
 ### API changes
 

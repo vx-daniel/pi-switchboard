@@ -22,6 +22,7 @@ import {
 import type { FieldReader } from '@proxy/config/field-reader'
 import { BudgetSchema, BudgetsSchema, ProjectLabelSchema } from '@proxy/config/projects'
 import { validEntries, validList } from '@proxy/config/repair'
+import { readUsageExport, UsageExportConfigSchema } from '@proxy/config/usage-export-schema'
 import { readZedSync, ZED_DEFAULTS, ZedSyncConfigSchema } from '@proxy/config/zed-schema'
 import { proxyLogger } from '@proxy/logging'
 import { REASONING_EFFORTS, type ReasoningEffort } from '@proxy/openai/schemas'
@@ -435,7 +436,9 @@ export const ProxyConfigSchema = z.object({
   zed: ZedSyncConfigSchema,
   adminUi: AdminUiConfigSchema,
   /** The opt-in shared credential store (#401); absent means off, `auth.json` only. */
-  credentialStore: DynamoDbStoreConfigSchema.optional()
+  credentialStore: DynamoDbStoreConfigSchema.optional(),
+  /** The opt-in export of usage records to an OTLP collector (#403); absent means off. */
+  usageExport: UsageExportConfigSchema.optional()
 })
 
 /** The proxy's config file contents, every field present and valid. */
@@ -739,7 +742,8 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
     credentialStore: readCredentialStore(
       isRecord(raw) ? raw['credentialStore'] : undefined,
       corrected
-    )
+    ),
+    usageExport: readUsageExport(isRecord(raw) ? raw['usageExport'] : undefined, corrected)
   }
   reportCorrections(corrected)
   return config

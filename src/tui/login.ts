@@ -107,7 +107,13 @@ function configuredStatus(runtime: ModelRuntime, providerId: string): Pick<Login
   const authStatus = runtime.getProviderAuthStatus(providerId)
   if (!authStatus.configured) return {}
   const type = runtime.isUsingOAuth(providerId) ? 'oauth' : 'api_key'
-  return { status: { type, source: authStatus.label ?? authStatus.source ?? 'configured' } }
+  return {
+    status: {
+      kind: 'configured',
+      type,
+      source: authStatus.label ?? authStatus.source ?? 'configured'
+    }
+  }
 }
 
 /**
@@ -188,7 +194,7 @@ export async function logoutOptions(
     id: providerId,
     name: labelled(providerName(runtime, providerId), labels[providerId]),
     authType: type,
-    status: { type, source: 'stored credential' }
+    status: { kind: 'configured', type, source: 'stored credential' }
   }))
 }
 

@@ -21,5 +21,7 @@ export interface ProxyEnv {
     chatDispatched?: true
     /** The project a chat request's usage counts under (`X-Switchboard-Project`, #366); unset for none. */
     project?: string
+    /** The job a chat request's usage counts under (`X-Switchboard-Job`, #403); unset for none. */
+    job?: string
   }
 }

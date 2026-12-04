@@ -31,7 +31,7 @@ const DEAD_KEY = 'notarealsecret-dead-login-key'
 /** The second login's key, stored in pi's auth.json as a login would. */
 const LIVE_KEY = 'notarealsecret-live-login-key'
 /** One of pi's built-in Groq models: both logins serve it. */
-const MODEL = 'llama-3.3-70b-versatile'
+const MODEL = 'qwen/qwen3.8-27b'
 /** The model as the cooldown store names it. */
 const CANONICAL_ID = `groq/${MODEL}`
 /** A key command that prints nothing: pi can't resolve a credential for it (#128). */

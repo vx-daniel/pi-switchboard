@@ -101,13 +101,18 @@ export const reasoningEffortSchema = z
       .enum(REASONING_EFFORTS)
       .nullable()
       .meta({ description: 'The `reasoning_effort` the request sent, or null when it sent none.' }),
-    applied: z.enum(REASONING_EFFORTS).meta({
-      description:
-        "The effort the proxy asked pi to run the model at: the alias target's when it sets one " +
-        "(#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, " +
-        '#397) when the model reasons; clamped to the nearest level the model supports. ' +
-        "pi's adapter may still translate it for the provider."
-    })
+    applied: z
+      .enum(REASONING_EFFORTS)
+      .nullable()
+      .meta({
+        description:
+          "The effort the proxy asked pi to run the model at: the alias target's when it sets one " +
+          "(#230), else `requested`, else the proxy's `defaultReasoningEffort` (default `medium`, " +
+          '#397) when the model reasons; clamped to the nearest level the model supports. ' +
+          "pi's adapter may still translate it for the provider. `null` when `requested` was " +
+          'dropped because the model takes no effort through pi (Amazon Ergo and others on ' +
+          'Bedrock, #422): it ran at its own.'
+      })
   })
   .optional()
   .meta({

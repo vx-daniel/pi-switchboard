@@ -67,6 +67,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Zed sync](pi-extension.md#zed-sync) (pi package) | — | — | `zed.providerName`, `zed.autoSync` | `"Pi Proxy"`, `false` | A name; `true`, `false` |
 | [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS` | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
 | [Shared credential store](shared-credentials.md) | — | — | `credentialStore.backend`, `.table`, `.region`, `.pool`, `.label` | absent, off | `dynamodb`; a table; a region; a pool name (`default`); this proxy's label |
+| [Usage export](#usage-export) | — | — | `usageExport.otlp.endpoint`, `.headers` | absent, off | an OTLP/HTTP collector's base URL; headers sent with each post |
 
 Environment variables with no flag or file key:
 
@@ -134,7 +135,7 @@ Every key is optional; one left out takes its default. JSON has no comments, so 
 ```
 
 - **`lifetime` and `zed` matter only to the pi package**, which starts the proxy from pi and syncs Zed. A standalone proxy (the binary, Docker or the npm CLI) ignores them; leave them out there. **`adminUi` matters to every `pi-switchboard` server, the pi package's included**, but not to the console (`pi-switchboard tui`).
-- **The model IDs are from pi 1.5.2's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
+- **The model IDs are from pi 1.8.0's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
 
 ## What comes from pi
 
@@ -311,3 +312,24 @@ If you keep auth off, the **host/origin guard** (`hostOriginGuard`, `--host-orig
 - an `Origin` other than the proxy's own (`http://<Host>` or `https://<Host>`, which the `/docs` page sends), `null` included, with code `invalid_origin`. A browser sends `Origin` on every cross-origin request that can change something; curl, the OpenAI SDKs and docker-agent send none.
 
 It lets through every client that names the proxy by an address or a plain name: `127.0.0.1`, `localhost`, a LAN address, a container reaching the host as `host.docker.internal`. It refuses a dotted name it can't vouch for, such as an mDNS name (`mybox.local`) or a reverse proxy's domain, so leave it off in those setups and set a token. It does not protect a proxy reachable on the network: a client there sends no `Origin` and can use an IP address. Only a token does. A change applies on restart.
+
+## Usage export
+
+Off unless `usageExport` is set. The proxy then sends each upstream call's usage and each failed attempt, as it happens, to an OpenTelemetry collector you run, as OTLP/HTTP log records (JSON, `POST {endpoint}/v1/logs`):
+
+```json
+{
+  "usageExport": {
+    "otlp": {
+      "endpoint": "http://127.0.0.1:4318",
+      "headers": { "Authorization": "Bearer <collector token>" }
+    }
+  }
+}
+```
+
+- **What a record holds:** `switchboard.event` (`usage` or `failure`), `switchboard.job` and `switchboard.project` when the request named them ([Usage by job](api.md#usage-by-job)), `switchboard.alias`, `switchboard.login`, `switchboard.model`; for usage `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `switchboard.cache_read_tokens`, `switchboard.cache_write_tokens` and `switchboard.cost_usd`; for a failure `switchboard.failure_class`. The resource names `service.name` `pi-switchboard`, its version and this proxy's instance ID. Never message content, tool arguments or a credential.
+- **It never slows a request.** Records go out in batches of 200 or every 5 seconds, one post at a time, each given 10 seconds. At most 5,000 wait; past that, new ones are dropped. A batch the collector refuses or can't be reached for is dropped, not retried. Every drop is counted, and a warning names the count and the collector's status or error code at most once a minute.
+- **The header values may be secrets:** they are read from this file only and never logged. The endpoint may not carry a user name or password. A plain `http` endpoint beyond this machine is allowed, for a collector on a network you trust, but with headers set the proxy warns at startup that they cross the network in clear text.
+- **Read at startup.** An invalid section turns the export off and is reported like any repaired field. On a stop, what is queued gets one last post, given 2 seconds, the forced stop after the shutdown timeout included.
+

@@ -57,6 +57,20 @@ export type UsageStore = Pick<
   'timeline' | 'models' | 'aliases' | 'errors' | 'projects' | 'close'
 >
 
+/** Tokens and cost, as both usage routes show them (#224, #403). */
+export const spendFields = {
+  input_tokens: z.int().meta({
+    description:
+      'Uncached input tokens. The prompt is these plus `cache_read_tokens` and `cache_write_tokens`.'
+  }),
+  output_tokens: z.int(),
+  cache_read_tokens: z.int().meta({ description: "Input tokens read from the provider's cache." }),
+  cache_write_tokens: z
+    .int()
+    .meta({ description: "Input tokens written to the provider's cache." }),
+  cost_usd: z.number()
+}
+
 /** One model's or alias's numbers, as the response shows them. */
 const usageFields = {
   requests: z.int().meta({ description: 'Finished requests, rejected ones excluded.' }),
@@ -70,16 +84,7 @@ const usageFields = {
     .meta({ description: "Average time to a stream's first event." }),
   attempts: z.int().meta({ description: 'Upstream calls, fallbacks included.' }),
   fallbacks: z.int(),
-  input_tokens: z.int().meta({
-    description:
-      'Uncached input tokens. The prompt is these plus `cache_read_tokens` and `cache_write_tokens`.'
-  }),
-  output_tokens: z.int(),
-  cache_read_tokens: z.int().meta({ description: "Input tokens read from the provider's cache." }),
-  cache_write_tokens: z
-    .int()
-    .meta({ description: "Input tokens written to the provider's cache." }),
-  cost_usd: z.number()
+  ...spendFields
 }
 
 /** The body of `GET /v1/switchboard/usage`. */

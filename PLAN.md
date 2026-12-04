@@ -161,7 +161,8 @@ What the document covers: every route the proxy serves, which a test checks agai
 route table.
 
 - the stable routes, `POST /v1/responses` (experimental), `GET /v1/switchboard/models`,
-  `GET /v1/switchboard/usage` and `DELETE /v1/switchboard/cooldowns`, with their request and
+  `GET /v1/switchboard/usage`, `GET /v1/switchboard/jobs/{job}/usage` and
+  `DELETE /v1/switchboard/cooldowns`, with their request and
   response schemas, error statuses and the bearer scheme;
 - the health endpoints, under "Operational", with their bodies (`/healthz` needs no token);
 - the document and the docs page, under "Documentation". `/docs` is registered whatever the
@@ -180,8 +181,8 @@ documents it, so no parameter or request body is described by hand:
 | Route | Validated | Schema (`src/server/openapi.ts`) |
 |---|---|---|
 | `GET /v1/models/{model}` | path `model` | `modelPathSchema` |
-| `POST /v1/chat/completions` | header `X-Switchboard-Upstream-Api-Key`, JSON body | `chatHeadersSchema`, `chatRequestBodySchema` |
-| `POST /v1/responses` | header `X-Switchboard-Upstream-Api-Key`, JSON body | `chatHeadersSchema`, `responsesRequestBodySchema` (`src/server/responses-route.ts`) |
+| `POST /v1/chat/completions` | headers `X-Switchboard-Upstream-Api-Key`, `X-Switchboard-Project`, `X-Switchboard-Job` (the last two described only; `src/server/request-tags.ts` judges them), JSON body | `chatHeadersSchema`, `chatRequestBodySchema` |
+| `POST /v1/responses` | the same headers, JSON body | `chatHeadersSchema`, `responsesRequestBodySchema` (`src/server/responses-route.ts`) |
 | `GET /v1/switchboard/usage` | query `window` | `usageQuerySchema` |
 | `DELETE /v1/switchboard/cooldowns` | query `provider`, `model` | `cooldownsQuerySchema` |
 | `GET /healthz/creds` | query `verify` | `credentialsQuerySchema` |
@@ -791,8 +792,9 @@ Accounts view, as it leaves aliases to the Models view.
 ### Usage by route (#70)
 
 The operator's view of usage, keyed by what the proxy knows: alias × provider × served model. No
-client-supplied key (#177 settled this), and never the request's `user`, with one exception
-(#366, below): the project a request names in `X-Switchboard-Project`.
+client-supplied key (#177 settled this), and never the request's `user`, with two exceptions
+(#366, #403, below): the project a request names in `X-Switchboard-Project`, and the job it
+names in `X-Switchboard-Job`.
 
 - **Log tags.** Every `pi.complete` line of an upstream call (start, result, throw) carries `alias`
   (`null` for a request that named a model) and `attempt`, the call's number in the chain from 1.
@@ -830,7 +832,7 @@ client-supplied key (#177 settled this), and never the request's `user`, with on
 
 `X-Switchboard-Project` reverses #177 for one key, within limits, by the decision taken on #366:
 
-- **Read only with proxy auth on** (`src/server/project-header.ts`, after proxy auth on both chat
+- **Read only with proxy auth on** (`src/server/request-tags.ts`, after proxy auth on both chat
   routes). Without a token any program that reaches the proxy could charge its traffic to any
   project, so the header is ignored and the log says why once per server. With a token, a label
   that isn't one (1–64 characters, a letter or digit then letters, digits and `._:/@-`,
@@ -850,6 +852,45 @@ client-supplied key (#177 settled this), and never the request's `user`, with on
   decision under principle VI, not taken.
 - **Out of scope here:** #366's tool-output compression (`X-Switchboard-Compress`), which needs a
   principle I amendment for requested transformations.
+
+### Usage by job (#403)
+
+`X-Switchboard-Job` is #177's second exception, decided on #403 for j5's observability
+(Viaanix/j5-ops#24, Viaanix/number-5#613): a job's model calls, by the login that served them,
+join the job's traces on one key.
+
+- **Read as the project is** (`src/server/request-tags.ts`, one middleware for both headers, after
+  proxy auth on both chat routes): ignored with proxy auth off, the log saying so once per server;
+  with auth on, a key that isn't one (1–256 characters, a letter or digit then letters, digits and
+  `._:/@#+=-`, `JobKeySchema` in `src/config/jobs.ts`, which holds j5's
+  `JOB#<team>#<entry point>#<item>#<version>`) is refused with a `400` naming the header. Never
+  sent upstream: pi builds every provider request, and the header is not a passthrough field.
+- **Carried beside the route**, as the project is: on the request (`ActiveRequest.job`) and on each
+  route event (`RouteKey.job`, from `RequestTags`); the in-memory totals are not split by it.
+- **Stored per minute** in `job_minutes` (schema version 4), one row per job × login × model:
+  attempts, failures, `rate_limited` (failures of the `rate_limit` class), fallbacks, tokens and
+  cost (`src/stats/job-store.ts`, `job-recorder.ts`). At most 100 distinct jobs a minute, the rest
+  as `(other)` (`bounded-names.ts`, shared with projects). Pruned with the other tables.
+- **Read on `GET /v1/switchboard/jobs/{job}/usage`** (`src/server/job-usage.ts`), a non-standard
+  route added by this decision: the key URL-encoded in the path, one row per login × model summed
+  over everything kept, with the job's first and last minute; `404` for a job with no rows, `400`
+  for an invalid key, the usage route's answer when stats are off. Behind proxy auth like every
+  `/v1` route. A filter on `GET /v1/switchboard/usage` was considered and rejected: it would answer
+  in another shape under the same route.
+- **Exported, opt-in** (`usageExport.otlp`, `src/stats/otlp-export.ts`): each `usage` and
+  `failure` route event as one OTLP/HTTP JSON log record to a collector the operator configures,
+  with the job, project, alias, login, model, tokens, cache tokens, cost or failure class; never
+  content or a credential. Off by default (principle III: it sends data off the machine). It never
+  blocks a request: batches of 200 or every 5 s, one post at a time with a 10 s timeout, a buffer of
+  5,000 that drops new records when full, a refused or failed batch dropped rather than retried,
+  every drop counted and warned about at most once a minute (the status or error code, never the
+  URL or headers). Header values may be secrets: read from the config file only, never logged; an
+  endpoint with credentials in it is refused. Started per listening server (`openServer`), so the
+  console's servers export too. Every exit ends it (`stopUsageExports`, from #405's
+  `exitAfterCredentialWrites`, after the credential writes settle), so the forced exit, where the
+  server's `close` never comes, still gives the queue one last post bounded to 2 s. A plain `http`
+  endpoint beyond loopback with headers set is allowed and warned about at startup. No
+  OpenTelemetry SDK: global `fetch` and the OTLP JSON encoding.
 
 ### Route handling
 
@@ -1026,6 +1067,7 @@ Reason:
 - `tool` role messages
 - `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`): an effort the model does not support is clamped with pi's `clampThinkingLevel` (nearest supported level above, else below), not rejected (#43). `max` is pi's `max` level (#132); on a model without it, it is the model's highest level. A client that sends one effort to every model must keep working when the model changes; `GET /v1/switchboard/models` lists each model's supported efforts. The response reports the clamp as `x_pi.reasoning_effort: { requested, applied }`, in the body and every chunk, whenever the request set `reasoning_effort`; `applied` is computed for the model that answered (after an alias's fallback, the later one) and is the level asked of pi, which a pi adapter may still translate. The first clamp per model (`provider/id`) is logged at info, later ones at debug, as dropped temperatures are (#175)
   - Left out, it is filled on a model that reasons, on every API, from `defaultReasoningEffort` (default `medium`, OpenAI's own default; #397) and reported with `requested: null`; a model without reasoning gets none. Order: an alias target's effort, else the request's, else the default (`src/server/alias-effort.ts`). On Anthropic's Messages API whatever is decided is the top-level effort: the proxy gives pi an Anthropic model with `compat.supportsMidConvoEffort` off (`withoutConversationState` in `src/pi/complete.ts`), since pi 1.5 otherwise fixes the top level at `low` and sends the asked effort only as a trailing marker, which Claude follows as `low` (measured: Viaanix/number-5#572). Such a model also gets `forceAdaptiveThinking` (pi sends a top-level effort only with adaptive thinking, a 1024-token budget otherwise; pi's catalog pairs the two flags, a `models.json` entry may not) and `supportsTemperature: false`. pi's OpenAI Responses adapter fixes `reasoning.effort` at `medium` for models with mid-conversation effort and sends the level in `configuration_update` items; that is left as pi sends it, unmeasured. Costs: the default turns thinking on where a request used to run without it (and so drops `temperature` on Claude), Claude's effort is part of the cached prompt, and an organization capping effort below the default refuses it (`docs/migration.md`)
+  - Dropped where no effort reaches the model (#422; constitution principle I lists it): pi's Bedrock Converse adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names the level, and nothing otherwise. `effortView` (`src/openai/effort-levels.ts`) mirrors that rule: it hands pi's level functions a copy whose map leaves out every unmapped level, so `reasoning_efforts`, clamping and alias checks see only levels that reach the provider. A model with no mapped level (Amazon Ergo, Nova, Grok and others on Bedrock) lists none; a request's effort on one is taken off (`withCandidateEffort` in `src/server/alias-effort.ts`), logged at info the first time per model, and reported as `applied: null`; no default is filled for it. A `422` was considered and rejected: j5's agents send an effort on every request, so it would make every such model unusable from them, and inside an alias chain it would end the chain. `test/integration/bedrock-effort.test.ts` checks the body pi's own adapter sends (`additionalModelRequestFields`), so a change in pi's rule fails there.
 - `response_format` (`text`, `json_object`, `json_schema`)
 - `top_p`
 - `frequency_penalty`
@@ -2280,6 +2322,8 @@ src/
 │   ├── route-totals.ts   -- running usage totals per alias × provider × served model (#70)
 │   ├── alias-effort.ts   -- an alias target's reasoning effort, per candidate (#230)
 │   ├── usage.ts          -- GET /v1/switchboard/usage: the stats file's usage over a window
+│   ├── job-usage.ts      -- GET /v1/switchboard/jobs/{job}/usage: one job's calls by login and model (#403)
+│   ├── request-tags.ts   -- X-Switchboard-Project and X-Switchboard-Job, read only with proxy auth on (#366, #403)
 │   ├── cooldowns.ts      -- DELETE /v1/switchboard/cooldowns, and the cooldown shape /healthz/models lists
 │   ├── health.ts         -- GET /healthz, /healthz/models, /healthz/creds
 │   ├── openapi.ts        -- the OpenAPI document, request schemas, the not-supported endpoints (#129)
@@ -2614,15 +2658,16 @@ default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
   in WAL mode, so a console can read while proxies in other processes write. The busy timeout is
   250 ms: `node:sqlite` waits synchronously, on the thread that serves requests, so a write that
   can't get the lock in time is dropped rather than stalling every request in flight. `PRAGMA
-  user_version` holds the schema version, now 3; a file from a newer proxy is refused with a
+  user_version` holds the schema version, now 4; a file from a newer proxy is refused with a
   message saying to upgrade, and an older one is migrated in place, keeping its rows
   (`MIGRATIONS` in `store.ts`, each step adds a column `… DEFAULT 0` or a table, all in one
   transaction with the new `user_version`). Version 2 (#299) added
-  `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`.
+  `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`; version 4
+  (#403) added `job_minutes`.
 - **Mixed versions.** An older proxy refuses a newer file, and then runs without stats (a
   warning, never a failed start). A pi package and a standalone binary (or an image) sharing one
   agent dir must therefore both be upgraded: once the newer one has migrated the file to
-  version 3, the older one records nothing.
+  version 4, the older one records nothing.
 - **Tables** (`store.ts`), each keyed by the minute: `request_minutes` (finished requests by
   alias, model, outcome and, for a rejected one, status, with total and longest duration, the
   total time to a stream's first event, and how many sent a `prompt_cache_key`: a count, never
