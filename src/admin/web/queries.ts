@@ -161,6 +161,8 @@ export function useOverview(statsWindow: StatsWindow): UseQueryResult<Overview> 
   })
 }
 
+/** How often the record of changes is read again, in milliseconds: a change in the console shows. */
+const ACTIVITY_MS = 30_000
 /** How many entries a page of the record of changes reads. */
 const ACTIVITY_PAGE = 50
 /** The first page's start: the newest entry. */
@@ -181,7 +183,8 @@ export function useActivity(): UseInfiniteQueryResult<InfiniteData<ActivitySlice
         ActivityPageSchema
       ),
     initialPageParam: NEWEST,
-    getNextPageParam: (last) => last.next
+    getNextPageParam: (last) => last.next,
+    refetchInterval: ACTIVITY_MS
   })
 }
 

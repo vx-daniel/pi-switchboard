@@ -13,8 +13,8 @@ import { Failure, Loading } from '@proxy/admin/web/loaded'
 import { useActivity } from '@proxy/admin/web/queries'
 import type { ReactElement } from 'react'
 
-/** Where a change was made, as the page names it. */
-const SURFACES: Readonly<Record<ActivityEntry['surface'], string>> = {
+/** Where a change was made, as the page names it; another is shown as recorded. */
+const SURFACES: Readonly<Record<string, string>> = {
   web: 'web',
   console: 'console',
   extension: 'pi'
@@ -56,7 +56,9 @@ function ActivityTable(list: { readonly entries: readonly ActivityEntry[] }): Re
           <td className="whitespace-nowrap font-mono text-sm">{dayTime(activityEntry.at)}</td>
           <td>{activityEntry.actor}</td>
           <td>
-            <span className="badge badge-ghost badge-sm">{SURFACES[activityEntry.surface]}</span>
+            <span className="badge badge-ghost badge-sm">
+              {SURFACES[activityEntry.surface] ?? activityEntry.surface}
+            </span>
           </td>
           <td>{activityEntry.action}</td>
           <td className="font-mono text-sm">{activityEntry.target}</td>

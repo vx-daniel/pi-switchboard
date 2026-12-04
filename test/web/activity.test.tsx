@@ -53,7 +53,9 @@ describe('the Activity page (#444)', () => {
             target: 'host',
             before: null,
             after: 'changed'
-          })
+          }),
+          // A surface a newer proxy recorded, shown as it was recorded.
+          entry(0, { actor: 'bot', surface: 'mcp' })
         ],
         next: null
       }
@@ -72,6 +74,7 @@ describe('the Activity page (#444)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Older changes' }))
 
     expect(await screen.findByText('changed')).toBeTruthy()
+    expect(screen.getByText('mcp')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Older changes' })).toBeNull()
     expect(calls.map((call) => call.path)).toContain('/admin/api/activity?limit=50&before=2')
   })

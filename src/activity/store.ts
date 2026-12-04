@@ -76,7 +76,11 @@ export interface ActivityEntry {
   /** When, in milliseconds since the epoch. */
   readonly at: number
   readonly actor: string
-  readonly surface: ActivitySurface
+  /**
+   * Where it was made, as recorded: one of {@link ActivitySurface}, or another a newer proxy
+   * sharing the file wrote, kept as it is rather than read as one of these.
+   */
+  readonly surface: string
   readonly action: string
   readonly target: string
   readonly before: string | null
@@ -120,9 +124,6 @@ export interface ActivityStore {
   close(): void
 }
 
-/** The places a change can be made: a row's `surface` is one of them. */
-const SURFACES: readonly ActivitySurface[] = ['web', 'console', 'extension']
-
 /**
  * Reads a column that may be empty.
  *
@@ -141,12 +142,11 @@ function maybeText(row: Readonly<Record<string, SQLOutputValue>>, column: string
  * @returns the entry
  */
 function entryOf(row: Readonly<Record<string, SQLOutputValue>>): ActivityEntry {
-  const surface = textOf(row, 'surface')
   return {
     id: numberOf(row, 'id'),
     at: numberOf(row, 'at'),
     actor: textOf(row, 'actor'),
-    surface: SURFACES.find((known) => known === surface) ?? 'web',
+    surface: textOf(row, 'surface'),
     action: textOf(row, 'action'),
     target: textOf(row, 'target'),
     before: maybeText(row, 'before'),
