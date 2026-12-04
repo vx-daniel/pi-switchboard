@@ -12,6 +12,9 @@ const STATS = {
   saved: 'on',
   applies: 'restart',
   value: true,
+  source: 'default',
+  defaultValue: true,
+  atDefault: true,
   input: { kind: 'switch' }
 }
 
@@ -23,6 +26,9 @@ const HOST = {
   saved: '127.0.0.1',
   applies: 'restart',
   value: '127.0.0.1',
+  source: 'default',
+  defaultValue: '127.0.0.1',
+  atDefault: true,
   input: { kind: 'text' }
 }
 
@@ -34,14 +40,49 @@ const AUTH = {
   saved: 'off',
   applies: 'live',
   value: null,
+  source: 'file',
+  defaultValue: null,
+  atDefault: true,
   input: { kind: 'console' }
+}
+
+/** A setting the file changed from its default. */
+const TIMEOUT = {
+  key: 'upstreamTimeoutSec',
+  label: 'Upstream timeout',
+  section: 'server',
+  help: 'How long a provider may take.',
+  saved: '300 s',
+  applies: 'restart',
+  value: 300,
+  source: 'file',
+  defaultValue: 120,
+  atDefault: false,
+  input: { kind: 'int', min: 1, max: 3600 }
+}
+
+/** A setting a flag holds. */
+const PORT = {
+  key: 'port',
+  label: 'Port',
+  section: 'server',
+  help: 'The port the proxy listens on.',
+  saved: '4141',
+  override: '--port',
+  applies: 'restart',
+  value: 4141,
+  source: 'flag',
+  defaultValue: 4141,
+  atDefault: true,
+  input: { kind: 'int', min: 1, max: 65_535 }
 }
 
 const SETTINGS = {
   path: '/home/op/.pi/agent/proxy-config.json',
   fileProblem: null,
   settings: [HOST, STATS, AUTH],
-  pendingRestart: 1
+  pendingRestart: 1,
+  configFile: null
 }
 
 afterEach(() => {
@@ -107,5 +148,70 @@ describe('the Settings page', () => {
       { value: '0.0.0.0', confirm: false },
       { value: '0.0.0.0', confirm: true }
     ])
+  })
+})
+
+describe('where a setting comes from (#436)', () => {
+  // Catches a setting a flag holds offered a control whose save would change nothing, or the
+  // flag not named.
+  test('a setting a flag sets is locked and names the flag', async () => {
+    stubApi({ '/session': EDITOR, '/settings': { ...SETTINGS, settings: [PORT] } })
+    renderApp('#/settings')
+
+    expect(
+      await screen.findByText('Locked: --port sets it. Change it there, then restart.')
+    ).toBeTruthy()
+    expect(screen.getByText('set by --port')).toBeTruthy()
+    expect(screen.queryByRole('spinbutton', { name: 'Port' })).toBeNull()
+  })
+
+  // Catches an edited setting with no way back, or a reset that sends something other than the
+  // default the proxy gave.
+  test('an edited setting is marked, and its reset saves the default', async () => {
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/settings': { ...SETTINGS, settings: [TIMEOUT] },
+      '/settings/upstreamTimeoutSec': {
+        ...SETTINGS,
+        settings: [{ ...TIMEOUT, saved: '120 s', value: 120, atDefault: true }]
+      }
+    })
+    renderApp('#/settings')
+
+    expect(await screen.findByText('edited')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+
+    await waitFor(() => {
+      expect(writesTo(calls, 'PUT', '/settings/upstreamTimeoutSec')).toEqual([
+        { value: 120, confirm: false }
+      ])
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Reset to default' })).toBeNull()
+    })
+    // The number box shows the default too, not the draft it held before the reset.
+    expect(
+      screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Upstream timeout' }).value
+    ).toBe('120')
+  })
+
+  // Catches the file view missing, or a page that says the proxy runs on a file it has not got.
+  test('shows the config file the proxy sent, or says there is none', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/settings': {
+        ...SETTINGS,
+        configFile: { port: 4141, authToken: '•••• (set in the console)' }
+      }
+    })
+    const { unmount } = renderApp('#/settings')
+
+    const file = await screen.findByRole('region', { name: /CONFIG FILE/u })
+    expect(file.textContent).toContain('"authToken": "•••• (set in the console)"')
+    unmount()
+
+    stubApi({ '/session': VIEWER, '/settings': SETTINGS })
+    renderApp('#/settings')
+    expect(await screen.findByText(/There is no usable config file/u)).toBeTruthy()
   })
 })

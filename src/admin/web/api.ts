@@ -320,6 +320,9 @@ const SettingSchema = z.looseObject({
   override: z.string().trim().optional(),
   applies: z.enum(['live', 'restart']),
   value: z.unknown(),
+  source: z.enum(['flag', 'env', 'file', 'default']),
+  defaultValue: z.unknown(),
+  atDefault: z.boolean(),
   input: SettingInputSchema
 })
 
@@ -328,7 +331,8 @@ export const SettingsSchema = z.looseObject({
   path: z.string().trim(),
   fileProblem: z.string().trim().nullable(),
   settings: z.array(SettingSchema),
-  pendingRestart: z.int()
+  pendingRestart: z.int(),
+  configFile: z.record(z.string(), z.unknown()).nullable()
 })
 /** The Settings page's data. */
 export type Settings = z.infer<typeof SettingsSchema>

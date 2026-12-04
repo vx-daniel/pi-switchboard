@@ -1,7 +1,9 @@
 /**
  * The Settings page (#367, phase 2): `proxy-config.json`'s settings, grouped as the console's
  * Settings view groups them. An editor changes them here; a viewer only reads them. Proxy auth
- * shows whether a token is set and is changed in the console only.
+ * shows whether a token is set and is changed in the console only. Each setting says where its
+ * value comes from (#436): a flag or env var locks it, and one changed from its default can be put
+ * back; the file itself shows at the foot, the token masked.
  *
  * @packageDocumentation
  */
@@ -82,7 +84,91 @@ function Control(edit: {
 }
 
 /**
- * One setting: its name, value, what holds it, its help and, for an editor, its control.
+ * Says where a setting's value comes from: the flag or env var that holds it, the running value a
+ * restart would change, and whether the file changed it from its default.
+ *
+ * @param tags - the setting
+ * @param tags.setting - the setting
+ * @returns the tags
+ */
+function Provenance(tags: { readonly setting: Setting }): ReactElement {
+  const { setting } = tags
+  const edited = !setting.atDefault && setting.input.kind !== 'console'
+  return (
+    <>
+      {setting.running === undefined ? null : (
+        <span className="badge badge-warning badge-sm">running {setting.running}</span>
+      )}
+      {setting.override === undefined ? null : (
+        <span
+          className="badge badge-warning badge-soft badge-sm"
+          title="It wins over the config file, so an edit here would change nothing."
+        >
+          set by {setting.override}
+        </span>
+      )}
+      {edited ? (
+        <span
+          className="badge badge-ghost badge-sm"
+          title={`The default is ${JSON.stringify(setting.defaultValue)}.`}
+        >
+          edited
+        </span>
+      ) : null}
+      {setting.source === 'default' ? (
+        <span className="text-xs text-base-content/50">default</span>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * What an editor may do to a setting: its control and, when it was changed, a way back to the
+ * default; or, when a flag or env var holds it, where to change it instead.
+ *
+ * @param edit - the setting, and how to save it
+ * @param edit.setting - the setting
+ * @param edit.save - saves a new value
+ * @param edit.busy - whether a save is under way
+ * @returns the editor's part of the row
+ */
+function RowEdit(edit: {
+  readonly setting: Setting
+  readonly save: (value: unknown) => void
+  readonly busy: boolean
+}): ReactElement {
+  const { setting, save, busy } = edit
+  if (setting.override !== undefined) {
+    return (
+      <span className="text-sm text-base-content/60">
+        Locked: {setting.override} sets it. Change it there, then restart.
+      </span>
+    )
+  }
+  const resettable = !setting.atDefault && setting.input.kind !== 'console'
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {/* Keyed by the saved value: the text, number and list controls keep a draft, which a reset
+          from outside them would otherwise leave showing the old value. */}
+      <Control key={JSON.stringify(setting.value)} setting={setting} save={save} busy={busy} />
+      {resettable ? (
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs"
+          disabled={busy}
+          onClick={() => {
+            save(setting.defaultValue)
+          }}
+        >
+          Reset to default
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * One setting: its name, value, where it comes from, its help and, for an editor, its control.
  *
  * @param row - the setting and the edit
  * @param row.setting - the setting
@@ -112,21 +198,48 @@ function SettingRow(row: {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{setting.label}</span>
         <span className="font-mono text-sm">{setting.saved}</span>
-        {setting.running === undefined ? null : (
-          <span className="badge badge-warning badge-sm">running {setting.running}</span>
-        )}
-        {setting.override === undefined ? null : (
-          <span className="badge badge-ghost badge-sm">held by {setting.override}</span>
-        )}
+        <Provenance setting={setting} />
       </div>
       <p className="text-sm text-base-content/60">{setting.help}</p>
-      {row.editor ? <Control setting={setting} save={row.save} busy={row.busy} /> : null}
+      {row.editor ? <RowEdit setting={setting} save={row.save} busy={row.busy} /> : null}
       {row.error === undefined ? null : (
         <div role="alert" className="alert alert-error alert-soft text-sm">
           {row.error}
         </div>
       )}
     </div>
+  )
+}
+
+/** The config file view's indent: two spaces, narrower on the page than the file's tabs. */
+const FILE_INDENT = 2
+
+/**
+ * Shows the config file as the proxy reads it, the token masked.
+ *
+ * @param view - the file
+ * @param view.file - its fields; `null` without a usable file
+ * @returns the section
+ */
+function ConfigFile(view: { readonly file: Record<string, unknown> | null }): ReactElement {
+  return (
+    <section aria-labelledby="config-file" className="rounded-box bg-base-100 px-4 py-2">
+      <h2
+        id="config-file"
+        className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
+      >
+        CONFIG FILE · AS THE PROXY READS IT, THE TOKEN MASKED
+      </h2>
+      {view.file === null ? (
+        <p className="py-2 text-sm text-base-content/60">
+          There is no usable config file: pi-switchboard runs on its defaults.
+        </p>
+      ) : (
+        <pre className="overflow-x-auto py-2 font-mono text-xs">
+          {JSON.stringify(view.file, null, FILE_INDENT)}
+        </pre>
+      )}
+    </section>
   )
 }
 
@@ -198,6 +311,7 @@ function SettingsView(view: {
           </section>
         )
       })}
+      {settings.fileProblem === null ? <ConfigFile file={settings.configFile} /> : null}
     </div>
   )
 }

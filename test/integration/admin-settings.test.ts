@@ -4,7 +4,7 @@
  * unreadable file are refused.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
@@ -47,8 +47,8 @@ beforeAll(async () => {
   agentDir = await loadFixtureAgentDir({
     modelsJson: { providers: { local: offlineProvider('alpha') } }
   })
-  // A running proxy without proxy auth, with `--port` given.
-  app = adminApp({ overrides: { port: '--port' } })
+  // A running proxy without proxy auth, with `--port` given and the docs page set by env var.
+  app = adminApp({ overrides: { port: '--port', docsUi: 'PI_SWITCHBOARD_DOCS_UI' } })
 })
 
 afterAll(() => {
@@ -148,12 +148,28 @@ describe('admin settings', () => {
       code: 'console_only'
     },
     {
-      refused: 'a port out of range',
+      refused: 'a timeout out of range',
       role: 'editor',
-      key: 'port',
-      body: { value: 70_000 },
+      key: 'upstreamTimeoutSec',
+      body: { value: 10_000_000 },
       status: 400,
       code: 'invalid_value'
+    },
+    {
+      refused: 'a setting a flag sets',
+      role: 'editor',
+      key: 'port',
+      body: { value: 4000 },
+      status: 409,
+      code: 'set_by_override'
+    },
+    {
+      refused: 'a setting an env var sets',
+      role: 'editor',
+      key: 'docsUi',
+      body: { value: true },
+      status: 409,
+      code: 'set_by_override'
     },
     {
       refused: 'an unknown setting',
@@ -206,5 +222,82 @@ describe('admin settings', () => {
 
     expect(response.status).toBe(403)
     expect(savedConfig(agentDir.path)).not.toHaveProperty('stats')
+  })
+
+  describe('where each setting comes from (#436)', () => {
+    // Catches a source misnamed: the flag or env var that wins, the file naming a setting (in
+    // `routing` too), or the default for one it leaves out, each with the default to put back.
+    test('names each setting’s source and default', async () => {
+      writeProxyConfig(agentDir.path, {
+        authToken: TOKEN,
+        port: 4141,
+        upstreamTimeoutSec: 300,
+        routing: { reserve: { local: 10 } }
+      })
+
+      const response = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
+      const body: unknown = await response.json()
+
+      expect(body).toMatchObject({
+        settings: expect.arrayContaining([
+          expect.objectContaining({ key: 'port', source: 'flag', override: '--port' }),
+          expect.objectContaining({
+            key: 'docsUi',
+            source: 'env',
+            override: 'PI_SWITCHBOARD_DOCS_UI'
+          }),
+          expect.objectContaining({
+            key: 'upstreamTimeoutSec',
+            source: 'file',
+            value: 300,
+            defaultValue: 120,
+            atDefault: false
+          }),
+          expect.objectContaining({ key: 'reserve', source: 'file', defaultValue: {} }),
+          expect.objectContaining({
+            key: 'stats',
+            source: 'default',
+            value: true,
+            atDefault: true
+          })
+        ])
+      })
+    })
+
+    // Catches a reset that writes something other than the default, or that leaves no record.
+    test('a reset writes the default and is logged', async () => {
+      writeProxyConfig(agentDir.path, { authToken: TOKEN, upstreamTimeoutSec: 300 })
+
+      const response = await put('editor', 'upstreamTimeoutSec', { value: 120 })
+      const body: unknown = await response.json()
+
+      expect(savedConfig(agentDir.path)).toMatchObject({ upstreamTimeoutSec: 120 })
+      expect(body).toMatchObject({
+        settings: expect.arrayContaining([
+          expect.objectContaining({ key: 'upstreamTimeoutSec', atDefault: true })
+        ])
+      })
+      expect(auditRecords(lines)).toMatchObject([
+        { properties: { setting: 'upstreamTimeoutSec', before: '300 s', after: '120 s' } }
+      ])
+    })
+
+    // Catches the file view giving the token away, or showing a file when there is none.
+    test('shows the file with the token masked, or none without a file', async () => {
+      const withFile = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
+      const text = await withFile.text()
+      rmSync(join(agentDir.path, 'proxy-config.json'))
+      const withoutFile = await adminRequest(app, {
+        method: 'GET',
+        path: '/settings',
+        role: 'viewer'
+      })
+
+      expect(text).not.toContain(TOKEN)
+      expect(JSON.parse(text)).toMatchObject({
+        configFile: { port: 4141, authToken: '•••• (set in the console)' }
+      })
+      expect(await withoutFile.json()).toMatchObject({ configFile: null })
+    })
   })
 })
