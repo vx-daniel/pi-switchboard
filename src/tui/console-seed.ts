@@ -279,6 +279,35 @@ export async function runSeed(
   return { moved, removed: await confirmRemoval(screens, target, file, left) }
 }
 
+/** The seeding results that changed something; the rest left the login where it was. */
+const SEED_DONE: ReadonlySet<string> = new Set(['moved', 'moved-kept-file', 'removed'])
+
+/**
+ * Records one login's seeding step (#434): its move into the store (`login.seed`) or the removal
+ * of its copy from `auth.json` (`login.seed.remove`). A step that changed nothing records its
+ * result as why it was not done.
+ *
+ * @param action - which step
+ * @param outcome - how it ended
+ */
+function recordSeedStep(action: string, outcome: SeedOutcome | RemovalOutcome): void {
+  recordConsoleChange(
+    SEED_DONE.has(outcome.result)
+      ? { action, target: outcome.login, after: outcome.result }
+      : { action, target: outcome.login, refused: outcome.result }
+  )
+}
+
+/**
+ * Records a seeding's steps: each login's move, then each removal from `auth.json`.
+ *
+ * @param report - what the seeding did
+ */
+function recordSeed(report: SeedReport): void {
+  for (const outcome of report.moved) recordSeedStep('login.seed', outcome)
+  for (const outcome of report.removed) recordSeedStep('login.seed.remove', outcome)
+}
+
 /**
  * The console's `m`: seeding, on the console's own selector, then a redraw.
  *
@@ -286,10 +315,9 @@ export async function runSeed(
  */
 export async function openSeed(context: ConsoleContext): Promise<void> {
   const screens: SeedScreens = { select: (title, labels) => pickLabel(context.tui, title, labels) }
-  const { moved, removed } = await runSeed(screens, getSharedStore(), await openFileLogins())
-  for (const outcome of [...moved, ...removed]) {
-    credentialChanged(context.state, outcome.login)
-    recordConsoleChange({ action: 'login.seed', target: outcome.login, after: outcome.result })
-  }
-  if (moved.length + removed.length > 0) await context.refresh()
+  const report = await runSeed(screens, getSharedStore(), await openFileLogins())
+  recordSeed(report)
+  const changed = [...report.moved, ...report.removed]
+  for (const outcome of changed) credentialChanged(context.state, outcome.login)
+  if (changed.length > 0) await context.refresh()
 }

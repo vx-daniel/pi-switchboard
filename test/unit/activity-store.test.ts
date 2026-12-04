@@ -2,8 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { ACTIVITY_DAYS, type ActivityChange, openActivityStore } from '@proxy/activity/store'
-import { MS_PER_DAY } from '@proxy/utils/time'
+import {
+  ACTIVITY_DAYS,
+  type ActivityChange,
+  MAX_REFUSALS_PER_MINUTE,
+  openActivityStore
+} from '@proxy/activity/store'
+import { MS_PER_DAY, MS_PER_MINUTE } from '@proxy/utils/time'
 import { afterEach, describe, expect, test } from 'vite-plus/test'
 
 const directories: string[] = []
@@ -55,6 +60,24 @@ describe('the activity store', () => {
       ['2', '1']
     ])
     expect(last.next).toBeNull()
+    store.close()
+  })
+
+  // Catches a client retrying a refused write filling the file: past the cap a minute, one actor's
+  // refusals are dropped, while their changes and another actor's refusals are still recorded.
+  test('keeps one actor’s refusals to the cap a minute', () => {
+    const store = openActivityStore(':memory:')
+    const refusal = { ...change('PUT /x'), action: 'refused', refused: 'editor_only' }
+    for (let attempt = 0; attempt < MAX_REFUSALS_PER_MINUTE; attempt += 1) store.record(refusal, 1)
+
+    const recorded = {
+      overCap: store.record(refusal, 2),
+      change: store.record(change('y'), 2),
+      otherActor: store.record({ ...refusal, actor: 'bob' }, 2),
+      nextMinute: store.record(refusal, 2 + MS_PER_MINUTE)
+    }
+
+    expect(recorded).toEqual({ overCap: false, change: true, otherActor: true, nextMinute: true })
     store.close()
   })
 

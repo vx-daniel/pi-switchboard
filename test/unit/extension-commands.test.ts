@@ -39,6 +39,7 @@ import {
 } from '../fixtures/agent-dir'
 import { fakeCommandContext, type Notification } from '../fixtures/extension-context'
 
+vi.mock('@vx-daniel/pi-switchboard/activity', () => import('@proxy/activity/trail'))
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
 vi.mock(
   '@vx-daniel/pi-switchboard/credential-store',

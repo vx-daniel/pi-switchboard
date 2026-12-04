@@ -1,21 +1,25 @@
 /**
  * The activity store (#434): one SQLite file in the proxy's directory recording the changes people
- * make to the proxy, from the admin UI and from the console, refused ones included, kept
- * {@link ACTIVITY_DAYS} days.
+ * make to the proxy, from the admin UI, the console and the pi extension, refused ones included,
+ * kept {@link ACTIVITY_DAYS} days.
  *
  * @remarks
- * Each entry says when, who (a GitHub login, or `console`), from where, what and on what, and the
- * value before and after as the Settings view shows values, so it never holds a credential: a
+ * Each entry says when, who (a GitHub login, `console` or `pi`), from where, what and on what, and
+ * the value before and after as the Settings view shows values, so it never holds a credential: a
  * token change records that it changed, never the token. The console and a proxy beside it may
  * share the file: it is in WAL mode, and a write waits up to {@link BUSY_TIMEOUT_MS} for the
- * other's lock. Writes are made by people, so they are few; each one prunes what is past keeping.
+ * other's lock. `node:sqlite` waits synchronously, on the thread that serves requests, so the wait
+ * is short; a write that can't get the lock in time throws, and the caller logs it. Writes are made
+ * by people, so they are few; each one prunes what is past keeping, and one actor's refused writes
+ * are kept to {@link MAX_REFUSALS_PER_MINUTE} a minute, so a client retrying a refused write can't
+ * fill the file.
  *
  * @packageDocumentation
  */
 
 import { DatabaseSync } from 'node:sqlite'
 
-import { MS_PER_DAY } from '@proxy/utils/time'
+import { MS_PER_DAY, MS_PER_MINUTE } from '@proxy/utils/time'
 import * as z from 'zod'
 
 /** How many days an entry is kept. */
@@ -23,7 +27,9 @@ export const ACTIVITY_DAYS = 90
 /** An entry's lifetime, in milliseconds. */
 const KEEP_MS = ACTIVITY_DAYS * MS_PER_DAY
 /** How long a write waits for another process's lock, in milliseconds. */
-const BUSY_TIMEOUT_MS = 1000
+const BUSY_TIMEOUT_MS = 100
+/** How many refused writes of one actor a minute are recorded; the rest are dropped. */
+export const MAX_REFUSALS_PER_MINUTE = 20
 /** The schema version, in SQLite's `user_version`. */
 const SCHEMA_VERSION = 1
 
@@ -44,11 +50,11 @@ CREATE INDEX IF NOT EXISTS activity_at ON activity (at);
 `
 
 /** Where a change was made. */
-export type ActivitySurface = 'web' | 'console'
+export type ActivitySurface = 'web' | 'console' | 'extension'
 
 /** One change a person made, or tried to. */
 export interface ActivityChange {
-  /** Who: a GitHub login, or `console` for the terminal console. */
+  /** Who: a GitHub login, `console` for the terminal console, or `pi` for the pi extension. */
   readonly actor: string
   readonly surface: ActivitySurface
   /** What, such as `setting`, `alias.save` or `login.first`. */
@@ -94,12 +100,14 @@ export interface ActivityPageQuery {
 /** The store. */
 export interface ActivityStore {
   /**
-   * Records a change, and prunes what is past keeping.
+   * Records a change, and prunes what is past keeping. A refused write past the actor's
+   * {@link MAX_REFUSALS_PER_MINUTE} is not recorded.
    *
    * @param change - the change
    * @param now - the time, in milliseconds since the epoch
+   * @returns whether it was recorded
    */
-  record(change: ActivityChange, now: number): void
+  record(change: ActivityChange, now: number): boolean
   /**
    * Reads a page of entries, newest first.
    *
@@ -116,13 +124,16 @@ const RowSchema = z.object({
   id: z.number(),
   at: z.number(),
   actor: z.string().trim(),
-  surface: z.enum(['web', 'console']),
+  surface: z.enum(['web', 'console', 'extension']),
   action: z.string().trim(),
   target: z.string().trim(),
   before: z.string().trim().nullable(),
   after: z.string().trim().nullable(),
   refused: z.string().trim().nullable()
 })
+
+/** A count, as SQLite gives it. */
+const CountSchema = z.object({ count: z.number() })
 
 /**
  * Opens the activity file, creating it and its table the first time.
@@ -156,8 +167,15 @@ export function openActivityStore(path: string): ActivityStore {
   const prune = db.prepare('DELETE FROM activity WHERE at < ?')
   const newest = db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT ?')
   const older = db.prepare('SELECT * FROM activity WHERE id < ? ORDER BY id DESC LIMIT ?')
+  const refusals = db.prepare(
+    'SELECT count(*) AS count FROM activity WHERE actor = ? AND refused IS NOT NULL AND at > ?'
+  )
   return {
     record: (change, now) => {
+      if (change.refused !== undefined) {
+        const { count } = CountSchema.parse(refusals.get(change.actor, now - MS_PER_MINUTE))
+        if (count >= MAX_REFUSALS_PER_MINUTE) return false
+      }
       insert.run(
         now,
         change.actor,
@@ -169,6 +187,7 @@ export function openActivityStore(path: string): ActivityStore {
         change.refused ?? null
       )
       prune.run(now - KEEP_MS)
+      return true
     },
     page: (query) => {
       // One more than asked says whether there is a next page.

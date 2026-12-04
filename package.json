@@ -52,6 +52,10 @@
     "./credential-store": {
       "import": "./dist/credential-store.mjs",
       "types": "./dist/credential-store.d.mts"
+    },
+    "./activity": {
+      "import": "./dist/activity.mjs",
+      "types": "./dist/activity.d.mts"
     }
   },
   "publishConfig": {

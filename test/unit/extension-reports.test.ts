@@ -23,6 +23,7 @@ import {
 import { type ProxyState, tokenPreview } from '../../extensions/proxy/state'
 import { type FixtureAgentDir, loadFixtureAgentDir, offlineProvider } from '../fixtures/agent-dir'
 
+vi.mock('@vx-daniel/pi-switchboard/activity', () => import('@proxy/activity/trail'))
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
 vi.mock(
   '@vx-daniel/pi-switchboard/credential-store',

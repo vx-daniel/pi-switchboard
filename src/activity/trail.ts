@@ -1,7 +1,8 @@
 /**
- * The activity trail (#434): where the admin UI and the console record the changes people make,
- * and where the admin UI reads them back. The store is `pi-switchboard-activity.sqlite` in the
- * proxy's directory (`src/activity/store.ts`).
+ * The activity trail (#434): where the admin UI, the console and the pi extension record the
+ * changes people make, and where the admin UI reads them back. The store is
+ * `pi-switchboard-activity.sqlite` in the proxy's directory (`src/activity/store.ts`). The pi
+ * extension imports it as `@vx-daniel/pi-switchboard/activity`.
  *
  * @remarks
  * Recording never stops a change: a file that can't be opened or written is a warning in the log,
@@ -87,6 +88,15 @@ export function recordChange(change: ActivityChange, now = Date.now()): void {
  */
 export function recordConsoleChange(change: Omit<ActivityChange, 'actor' | 'surface'>): void {
   recordChange({ ...change, actor: 'console', surface: 'console' })
+}
+
+/**
+ * Records a change made from the pi extension (`/proxy`): its actor is `pi`, as pi names no person.
+ *
+ * @param change - what, on what, and the values before and after
+ */
+export function recordExtensionChange(change: Omit<ActivityChange, 'actor' | 'surface'>): void {
+  recordChange({ ...change, actor: 'pi', surface: 'extension' })
 }
 
 /**

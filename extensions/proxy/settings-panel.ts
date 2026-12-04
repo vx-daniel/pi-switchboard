@@ -7,6 +7,7 @@
 import { type ExtensionCommandContext, getSettingsListTheme } from '@earendil-works/pi-coding-agent'
 import { Container, type SettingItem, SettingsList, Text } from '@earendil-works/pi-tui'
 import { getLogLevels, isLogLevel } from '@logtape/logtape'
+import { recordExtensionChange } from '@vx-daniel/pi-switchboard/activity'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
@@ -469,6 +470,20 @@ function isConfigUpdaterId(id: string): id is keyof typeof CONFIG_UPDATERS {
 }
 
 /**
+ * Records a setting changed from the panel (#434), as the panel shows values: proxy auth as
+ * `enabled` or `disabled`, or `changed` for a new token, never the token. The models list records
+ * its own ticks.
+ *
+ * @param id - the setting ID
+ * @param before - its value before, as shown
+ * @param after - its value now, as shown
+ */
+function recordSetting(id: string, before: string, after: string): void {
+  if (id === 'customModels' || before === after) return
+  recordExtensionChange({ action: 'setting', target: id, before, after })
+}
+
+/**
  * Applies a setting change, saves it, and reloads the config.
  *
  * @remarks
@@ -481,6 +496,7 @@ function isConfigUpdaterId(id: string): id is keyof typeof CONFIG_UPDATERS {
  * @returns the newly generated auth token when enabling auth created one, otherwise undefined
  */
 export function applySetting(state: ProxyState, id: string, value: string): string | undefined {
+  const before = getDisplayValue(state.config, id)
   let generatedToken: string | undefined
   if (id === 'authToken') {
     if (value === 'disabled') {
@@ -498,10 +514,11 @@ export function applySetting(state: ProxyState, id: string, value: string): stri
   }
   // Only a choice made on the auth row may replace an invalid authToken in the file (#82); any
   // other setting saves the file's value back, so it cannot quietly turn auth off.
-  saveConfigToFile(state.config, { replaceInvalidAuthToken: id === 'authToken' })
+  const saved = saveConfigToFile(state.config, { replaceInvalidAuthToken: id === 'authToken' })
   state.config = loadConfigFromFile()
   settingsLogger.debug('Saved config to {configPath}', { configPath: getConfigPath() })
   const applied = getDisplayValue(state.config, id)
+  if (saved) recordSetting(id, before, generatedToken === undefined ? applied : 'changed')
   if (id === 'authToken') {
     // The token itself is never logged: only whether auth is on, and whether a token was generated.
     settingsLogger.info('Setting authToken changed: proxy auth {applied}', {

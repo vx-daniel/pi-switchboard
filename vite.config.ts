@@ -534,7 +534,8 @@ export default defineConfig({
       'exposure': 'src/openai/model-exposure.ts',
       'logging': 'src/logging/index.ts',
       'sync-zed': 'src/sync/zed.ts',
-      'credential-store': 'src/pi/credential-store/open.ts'
+      'credential-store': 'src/pi/credential-store/open.ts',
+      'activity': 'src/activity/trail.ts'
     },
     format: ['esm'],
     dts: true,
