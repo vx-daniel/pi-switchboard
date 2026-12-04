@@ -105,9 +105,11 @@ describe('the no-path-failures check', () => {
     expect(finding?.message).toContain('3 requests')
   })
 
-  // Catches a clean hour reported as a failure, or a stats file not read reported as one.
-  test('says nothing with no failed request, or with no stats', () => {
+  // Catches a clean hour reported as a failure, a stats file not read reported as one, or a single
+  // failed request missed.
+  test('fires from one failed request, and says nothing with none or no stats', () => {
     expect(noPathFindings(0)).toEqual([])
+    expect(noPathFindings(1)).toHaveLength(1)
     expect(noPathFindings(undefined)).toEqual([])
   })
 
@@ -133,9 +135,17 @@ describe('the no-path-failures check', () => {
 })
 
 describe('the login-untested check', () => {
-  const tests = (lastTested: Record<string, number>, now = NOW) => ({
-    now,
-    lastTested: new Map(Object.entries(lastTested))
+  const tests = (lastTested: Record<string, number>, disabled: string[] = []) => ({
+    now: NOW,
+    lastTested: new Map(Object.entries(lastTested)),
+    disabled
+  })
+
+  // Catches a disabled login advised: no request reaches it, so testing it tells nothing.
+  test('does not advise on a disabled login', () => {
+    expect(untestedLoginFindings(['alpha', 'beta'], tests({}, ['alpha']))).toMatchObject([
+      { subject: 'beta' }
+    ])
   })
 
   // Catches a login tested two days ago reported as untested: the window is a week.
@@ -146,6 +156,14 @@ describe('the login-untested check', () => {
   // Catches a login tested exactly the window ago reported as untested: it is not past the window.
   test('does not advise on a login tested exactly 7 days ago', () => {
     expect(untestedLoginFindings(['alpha'], tests({ alpha: NOW - 7 * MS_PER_DAY }))).toEqual([])
+  })
+
+  // Catches the window counted in whole days: 7 days and an hour is past it.
+  test('advises on a login tested 7 days and an hour ago', () => {
+    const hourMs = 60 * MS_PER_MINUTE
+    expect(
+      untestedLoginFindings(['alpha'], tests({ alpha: NOW - 7 * MS_PER_DAY - hourMs }))
+    ).toMatchObject([{ check: 'login-untested', message: 'alpha was last tested 7 days ago.' }])
   })
 
   // Catches a login last tested 8 days ago not advised: past the window, it says how long.

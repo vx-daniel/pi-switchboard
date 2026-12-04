@@ -280,7 +280,11 @@ export function judgeDoctorInputs(inputs: DoctorInputs): DoctorReport {
     loginTests:
       inputs.loginTests === undefined
         ? undefined
-        : { now: inputs.now, lastTested: inputs.loginTests },
+        : {
+            now: inputs.now,
+            lastTested: inputs.loginTests,
+            disabled: inputs.requestConfig.loginRouting?.disabled ?? []
+          },
     failedLastHour: inputs.stats.failedLastHour
   }
   const cache: CacheInputs = {
