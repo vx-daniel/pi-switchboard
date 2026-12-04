@@ -136,16 +136,18 @@ Behind a reverse proxy every request comes from the reverse proxy's address, so 
 
 ## The pages
 
-`/admin/` is laid out as the console (`pi-switchboard tui`), in its Tokyo Night Storm colors:
+`/admin/` is laid out as the redesign (#438) has it, in the console's Tokyo Night Storm colors, with its type (IBM Plex Sans and JetBrains Mono) served by the admin listener:
 
-- **The status strip**, on top: the version, where the proxy listens and whether proxy auth is on, the models exposed of those available, cooldowns, uptime, and on the right the last half hour of chat requests with the current rate and what today cost. Under it, the alerts the console gives a row of their own: proxy auth off beyond this machine, an exposure config that can't be applied, a `models.json` that didn't load.
-- **The tabs**, numbered; Doctor's carries the count of its errors and warnings, in the color of the worst.
+- **The rail**, on the left (a drawer behind the menu button on a narrow screen): the pages grouped by what you do there (Operate, Route, Understand, Setup), each with its number key. Doctor carries the count of its errors and warnings, in the color of the worst; Accounts the count of logins off healthy (cooling down, below their reserve, or disabled); Settings a dot while saved settings wait for a restart. At its foot, **Jump to…** and the keys.
+- **The title bar**: the page's name and what it shows, and who is signed in, with their role and **Sign out**.
+- **The status strip**, under it: the version, where the proxy listens and whether proxy auth is on, the models exposed of those available, cooldowns, uptime, and on the right the last half hour of chat requests with the current rate and what today cost. Under it, the alerts the console gives a row of their own: proxy auth off beyond this machine, an exposure config that can't be applied, a `models.json` that didn't load.
 - **The page**, beside **the sidebar**: QUOTA (each login's windows), IN FLIGHT (the chat requests running), RECENT (the last minute and the latest finished) and SESSION (the traffic since the proxy started).
-- **The footer**, with the keys, which work as the console's: `1` to `7` pick a tab (the console's six in its order, then Logins), `s` hides or shows the sidebar, and `t`, `w` and `a` pick the window (today, the week, 30 days) that Stats and Doctor share.
 
-The address's `#/accounts` names the tab, so a tab can be bookmarked. The tabs:
+The keys work as the console's: `1` to `7` pick a page (the console's six tabs in its order, then Logins), `s` hides or shows the sidebar, and `t`, `w` and `a` pick the window (today, the week, 30 days) that Stats and Doctor share. **Ctrl K** (**⌘K** on a Mac) opens the jump palette: type part of a page's or a setting's name, pick with the arrows, and Enter goes there; a setting opens on the Settings page, brought into view and marked.
 
-| Tab | Shows |
+The address's `#/accounts` names the page, so a page can be bookmarked; `#/settings/port` opens the Settings page at one setting. The pages:
+
+| Page | Shows |
 |---|---|
 | Requests | Each request, newest first, as it happens: its path, status and time, and for a chat the alias, the model, the attempt and how it ended; the proxy's own events (where it listens, logins added) among them |
 | Accounts | Each login, grouped by provider in routing order: its label, whether it is a subscription or an API key, its place in the order, its quota windows and when they reset, a reserve it is below, and its cooldowns; an editor puts a login first, disables or enables it, labels it, and ends cooldowns ([Changing aliases and logins](#changing-aliases-and-logins)) |

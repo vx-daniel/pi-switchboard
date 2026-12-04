@@ -6,16 +6,10 @@
  * @packageDocumentation
  */
 
-import {
-  ApiError,
-  putSetting,
-  readApi,
-  type Setting,
-  type Settings,
-  SettingsSchema
-} from '@proxy/admin/web/api'
+import { ApiError, putSetting, type Setting, type Settings } from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
-import type { PageView } from '@proxy/admin/web/router'
+import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
+import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/router'
 import {
   ChoiceControl,
   IntControl,
@@ -25,11 +19,8 @@ import {
   SwitchControl,
   TextControl
 } from '@proxy/admin/web/setting-controls'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ReactElement } from 'react'
-
-/** The query's key. */
-const SETTINGS_KEY = ['settings'] as const
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type ReactElement, useEffect } from 'react'
 
 /** The sections, in the console's order, with their headings. */
 const SECTIONS = [
@@ -99,6 +90,7 @@ function Control(edit: {
  * @param row.save - saves a new value
  * @param row.busy - whether a save is under way
  * @param row.error - why the last save of this setting was refused, if it was
+ * @param row.named - whether the address names it (`#/settings/{key}`), which marks the row
  * @returns the row
  */
 function SettingRow(row: {
@@ -107,10 +99,16 @@ function SettingRow(row: {
   readonly save: (value: unknown) => void
   readonly busy: boolean
   readonly error: string | undefined
+  readonly named: boolean
 }): ReactElement {
   const { setting } = row
   return (
-    <div className="flex flex-col gap-1 border-b border-base-300 py-3 last:border-b-0">
+    <div
+      id={settingRowId(setting.key)}
+      tabIndex={-1}
+      aria-current={row.named ? 'location' : undefined}
+      className="flex flex-col gap-1 rounded-field border-b border-base-300 py-3 outline-none last:border-b-0 aria-[current]:bg-primary/10 aria-[current]:px-2"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{setting.label}</span>
         <span className="font-mono text-sm">{setting.saved}</span>
@@ -151,6 +149,12 @@ function SettingsView(view: {
   readonly failed: { readonly key: string; readonly message: string } | undefined
 }): ReactElement {
   const { settings } = view
+  const named = useHashDetail()
+  // A jump to a setting (#438) brings its row into view once it is on the page; focus scrolls to
+  // it and leaves the keyboard there.
+  useEffect(() => {
+    if (named !== undefined) document.getElementById(settingRowId(named))?.focus()
+  }, [named])
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-base-content/60">
@@ -185,6 +189,7 @@ function SettingsView(view: {
                 editor={view.editor}
                 busy={view.saving === setting.key}
                 error={view.failed?.key === setting.key ? view.failed.message : undefined}
+                named={named === setting.key}
                 save={(value) => {
                   view.save({ key: setting.key, value, confirm: false })
                 }}
@@ -216,10 +221,7 @@ function asksToConfirm(error: Error, change: Change): boolean {
  */
 export function SettingsPage(page: PageView): ReactElement {
   const queryClient = useQueryClient()
-  const query = useQuery({
-    queryKey: SETTINGS_KEY,
-    queryFn: () => readApi('/settings', SettingsSchema)
-  })
+  const query = useSettings()
   const mutation = useMutation({
     mutationFn: (change: Change) => putSetting(change.key, change.value, change.confirm),
     onSuccess: (settings) => {

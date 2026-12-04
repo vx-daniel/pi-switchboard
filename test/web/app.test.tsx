@@ -14,8 +14,9 @@ describe('the admin UI shell', () => {
     expect(link.getAttribute('href')).toBe('/admin/auth/sign-in')
   })
 
-  // Catches the operator not shown who they are signed in as, or a tab missing.
-  test('names the operator and their role, with a tab per page', async () => {
+  // Catches the operator not shown who they are signed in as, a page missing from the rail, or
+  // one in the wrong group: each link carries its number key, in the console's order.
+  test('names the operator and their role, with every page in its group on the rail', async () => {
     stubEventSource()
     stubApi({
       '/session': VIEWER,
@@ -24,20 +25,24 @@ describe('the admin UI shell', () => {
 
     renderApp()
 
-    expect(await screen.findByText('alice')).toBeTruthy()
+    expect(await screen.findByText('Signed in as alice')).toBeTruthy()
     expect(screen.getByText('viewer')).toBeTruthy()
-    const tabs = within(screen.getByRole('tablist')).getAllByRole('tab')
-    // Each tab carries its number key, in the console's order, as the console's do.
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      '1Requests',
-      '2Accounts',
-      '3Stats',
-      '4Models',
-      '5Settings',
-      '6Doctor',
-      '7Logins'
+    const rail = within(screen.getByRole('navigation', { name: 'Pages' }))
+    expect(rail.getAllByRole('listitem').map((railRow) => railRow.textContent)).toEqual([
+      'Operate',
+      'Requests1',
+      'Route',
+      'Accounts2',
+      'Models4',
+      'Understand',
+      'Stats3',
+      'Doctor6',
+      'Setup',
+      'Settings5',
+      'Logins7'
     ])
-    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()
   })
 
   // Catches a page whose session ended mid-use left blank or showing a raw error.

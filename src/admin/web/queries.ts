@@ -15,6 +15,8 @@ import {
   readApi,
   type Requests,
   RequestsSchema,
+  type Settings,
+  SettingsSchema,
   type StatsWindow,
   type Status,
   StatusSchema
@@ -24,11 +26,13 @@ import { useEffect, useState } from 'react'
 
 /** The requests query's key: the stream writes its snapshots here. */
 const REQUESTS_KEY = ['requests'] as const
+/** The settings query's key: a save writes the settings it answers with here. */
+export const SETTINGS_KEY = ['settings'] as const
 /** How often the status is read, in milliseconds, as the console reads its status. */
 const STATUS_MS = 5000
 /** How often the logins are read, in milliseconds: quotas change with each request. */
 const ACCOUNTS_MS = 10_000
-/** How often the doctor's report is read, in milliseconds. */
+/** How often the Doctor page reads the doctor's report, in milliseconds. */
 const DOCTOR_MS = 30_000
 /** How often the clock moves on, in milliseconds, for elapsed times and times left. */
 const CLOCK_MS = 1000
@@ -92,17 +96,29 @@ export function useAccounts(): UseQueryResult<Account[]> {
 }
 
 /**
- * Reads the doctor's report over a window, again every half minute.
+ * Reads the doctor's report over a window, again every so often: every half minute on the Doctor
+ * page; the rail's mark asks less often (#450 review), and the shortest asker sets the pace.
  *
  * @param statsWindow - the window
+ * @param everyMs - how often to read it again, in milliseconds
  * @returns the doctor query
  */
-export function useDoctor(statsWindow: StatsWindow): UseQueryResult<Doctor> {
+export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQueryResult<Doctor> {
   return useQuery({
     queryKey: ['doctor', statsWindow],
     queryFn: () => readApi(`/doctor?window=${statsWindow}`, DoctorSchema),
-    refetchInterval: DOCTOR_MS
+    refetchInterval: everyMs
   })
+}
+
+/**
+ * Reads the settings: the Settings page's rows, the rail's mark for settings waiting for a
+ * restart, and the jump palette's settings (#438).
+ *
+ * @returns the settings query
+ */
+export function useSettings(): UseQueryResult<Settings> {
+  return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readApi('/settings', SettingsSchema) })
 }
 
 /**
