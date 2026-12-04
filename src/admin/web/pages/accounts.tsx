@@ -1,7 +1,8 @@
 /**
  * The Accounts page (#367): each login pi has a credential for, with its quota, reserve,
  * cooldowns and place in its provider's routing order. It never shows a credential, and logging
- * in stays in a terminal (the Logins page).
+ * in stays in a terminal (the Logins page). An editor tests a login with one 1-token completion
+ * (#431), and each quota bar shows when its report was read.
  *
  * @packageDocumentation
  */
@@ -13,8 +14,9 @@ import {
   useLoginWrites
 } from '@proxy/admin/web/account-actions'
 import type { Account } from '@proxy/admin/web/api'
-import { percent, until } from '@proxy/admin/web/format'
+import { dayTime, duration, percent, until } from '@proxy/admin/web/format'
 import { Loaded } from '@proxy/admin/web/loaded'
+import { testRefusalFor, useLoginTest } from '@proxy/admin/web/login-test'
 import { useAccounts } from '@proxy/admin/web/queries'
 import type { PageView } from '@proxy/admin/web/router'
 import type { ReactElement } from 'react'
@@ -40,16 +42,18 @@ function placeText(account: Account): string | undefined {
 }
 
 /**
- * Shows a login's quota windows.
+ * Shows a login's quota windows, each with when its report was read (#431).
  *
  * @param quota - the login
  * @param quota.account - its latest quota report
  * @returns one bar per window, or nothing when it reported none
  */
 function QuotaBars(quota: { readonly account: Account }): ReactElement | null {
-  const windows = quota.account.quota?.windows ?? []
-  if (windows.length === 0) return null
+  const report = quota.account.quota
+  const windows = report?.windows ?? []
+  if (report === null || windows.length === 0) return null
   const now = Date.now()
+  const readAt = dayTime(report.observedAt)
   return (
     <div className="flex flex-col gap-2">
       {windows.map((window) => (
@@ -59,6 +63,7 @@ function QuotaBars(quota: { readonly account: Account }): ReactElement | null {
             <span className="text-base-content/60">
               {percent(window.used)} used
               {window.resetsAt === undefined ? '' : ` · resets ${until(window.resetsAt, now)}`}
+              {` · updated ${readAt}`}
             </span>
           </div>
           <progress
@@ -68,6 +73,63 @@ function QuotaBars(quota: { readonly account: Account }): ReactElement | null {
           />
         </div>
       ))}
+    </div>
+  )
+}
+
+/** What a login's test row is given. */
+interface TestRowView {
+  readonly account: Account
+  /** Tests the login; absent for a viewer. */
+  readonly onTest: ((login: string) => void) | undefined
+  /** Whether this login's test is running. */
+  readonly testing: boolean
+  /** Why the last test of it was refused, if it was. */
+  readonly refusal: string | undefined
+}
+
+/**
+ * Shows when a login was last tested and how it went, and for an editor the Test button (#431).
+ *
+ * @param row - the login, and how to test it
+ * @returns the row
+ */
+function TestRow(row: TestRowView): ReactElement {
+  const { account, onTest, testing, refusal } = row
+  const last = account.lastTest
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {last === null || last === undefined ? (
+          <span className="text-base-content/60">not tested since the proxy started</span>
+        ) : (
+          <>
+            <span className={`badge badge-sm ${last.ok ? 'badge-success' : 'badge-error'}`}>
+              {last.ok ? 'pass' : `fail: ${last.failure ?? last.code ?? 'unknown'}`}
+            </span>
+            <span className="text-base-content/60">
+              {duration(last.durationMs)} · tested {dayTime(last.testedAt)}
+            </span>
+          </>
+        )}
+        {onTest === undefined ? null : (
+          <button
+            type="button"
+            className="btn btn-xs"
+            disabled={testing}
+            onClick={() => {
+              onTest(account.provider)
+            }}
+          >
+            Test
+          </button>
+        )}
+      </div>
+      {refusal === undefined ? null : (
+        <div role="alert" className="alert alert-soft text-sm">
+          {refusal}
+        </div>
+      )}
     </div>
   )
 }
@@ -82,6 +144,12 @@ interface AccountCardView {
   readonly busy: boolean
   /** Why the last change to it was refused, if it was. */
   readonly refusal: string | undefined
+  /** Tests the login; absent for a viewer (#431). */
+  readonly onTest: ((login: string) => void) | undefined
+  /** Whether this login's test is running. */
+  readonly testing: boolean
+  /** Why the last test of it was refused, if it was. */
+  readonly testRefusal: string | undefined
 }
 
 /**
@@ -112,6 +180,12 @@ function AccountCard(card: AccountCardView): ReactElement {
           {account.source === undefined ? '' : ` · ${account.source}`}
         </p>
         <QuotaBars account={account} />
+        <TestRow
+          account={account}
+          onTest={card.onTest}
+          testing={card.testing}
+          refusal={card.testRefusal}
+        />
         {account.belowReserve === null ? null : (
           <div role="alert" className="alert alert-warning alert-soft text-sm">
             {percent(account.belowReserve.left)} of {account.belowReserve.window} left, below its
@@ -177,9 +251,15 @@ function providerGroups(
 export function AccountsPage(page: PageView): ReactElement {
   const query = useAccounts()
   const writes = useLoginWrites()
+  const tests = useLoginTest()
   const write = page.editor
     ? (change: LoginWrite): void => {
         writes.mutate(change)
+      }
+    : undefined
+  const onTest = page.editor
+    ? (login: string): void => {
+        tests.mutate(login)
       }
     : undefined
   return (
@@ -220,6 +300,9 @@ export function AccountsPage(page: PageView): ReactElement {
                       write={write}
                       busy={writes.isPending}
                       refusal={refusalFor(writes, account.provider)}
+                      onTest={onTest}
+                      testing={tests.isPending && tests.variables === account.provider}
+                      testRefusal={testRefusalFor(tests, account.provider)}
                     />
                   ))}
                 </div>

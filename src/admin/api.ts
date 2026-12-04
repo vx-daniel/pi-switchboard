@@ -16,6 +16,7 @@ import { addActivity, recordIfRefused, recordRefusal } from '@proxy/admin/activi
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
 import type { Refusal } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
+import { testLogin } from '@proxy/admin/login-test'
 import {
   endCooldowns,
   type LoginChange,
@@ -382,6 +383,22 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     const body = await bodyOf(context, LabelBodySchema)
     if (body === undefined) return invalidBody(context, 'Send { "label": "…" }; empty removes it.')
     return written(context, await setLoginLabel(changeOf(context), body.label), accounts)
+  })
+
+  api.post('/logins/:login/test', async (context) => {
+    const outcome = await testLogin({
+      operator: context.get('session').login,
+      login: context.req.param('login'),
+      now: deps.now(),
+      upstreamTimeoutMs: deps.server.running.upstreamTimeoutMs
+    })
+    if (outcome.kind === 'refused') {
+      if (outcome.retryAfterSeconds !== undefined) {
+        context.header('retry-after', String(outcome.retryAfterSeconds))
+      }
+      return context.json(outcome.refusal.body, outcome.refusal.status)
+    }
+    return context.json(outcome.result)
   })
 
   api.delete('/cooldowns', async (context) => {
