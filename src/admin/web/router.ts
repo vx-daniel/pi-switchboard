@@ -57,7 +57,7 @@ export const PAGES = [
   {
     id: 'activity',
     title: 'Activity',
-    group: 'Understand',
+    group: 'Setup',
     subtitle: 'Who changed what, from the web, the console or pi · 90 days'
   }
 ] as const satisfies readonly {
