@@ -142,7 +142,9 @@ describe('the console layout', () => {
             model: 'a/two',
             attempt: 2,
             stream: true,
-            startedAt: NOW - 5000
+            project: null,
+            startedAt: NOW - 5000,
+            attempts: []
           }
         ],
         finished: [],
