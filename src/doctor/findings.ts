@@ -14,7 +14,14 @@
  * @packageDocumentation
  */
 
-import type { FailureClass } from '@proxy/config/schema'
+import { type FallbackSettings, fallbackFindings } from '@proxy/doctor/fallback-findings'
+import {
+  type AliasProviders,
+  aliasLoginFindings,
+  type LoginTestsInput,
+  noPathFindings,
+  untestedLoginFindings
+} from '@proxy/doctor/login-findings'
 import { bySeverity, type Severity } from '@proxy/doctor/severity'
 import { MISCONFIGURED_ALIAS } from '@proxy/openai/model-aliases'
 import type { CredentialsHealth, ModelsHealth } from '@proxy/server/health'
@@ -36,9 +43,12 @@ export const DOCTOR_CHECKS = [
   'enabled-models',
   'alias',
   'login-routing',
+  'alias-no-login',
   'credentials',
   'logins',
+  'login-untested',
   'fallback-on',
+  'no-path-failures',
   'budget',
   'window',
   'hit-rate',
@@ -84,12 +94,6 @@ const WRITE_COST_SHARE = 0.4
 const FALLBACK_SHARE = 0.05
 /** Requests without a `prompt_cache_key` over this share, on an API that caches by key. */
 const KEYLESS_SHARE = 0.1
-
-/**
- * The failure classes broad enough that a `fallbackOn` naming them moves conversations often, each
- * move starting the next model's (or login's) cache cold.
- */
-const BROAD_FAILURE_CLASSES: ReadonlySet<FailureClass> = new Set(['upstream_error', 'timeout'])
 
 /** The APIs whose `PI_CACHE_RETENTION=long` costs more per write (1-hour cache points). */
 const RETENTION_APIS: ReadonlySet<string> = new Set([
@@ -168,17 +172,6 @@ export interface ServerSettings {
   readonly stats: boolean
 }
 
-/** The failures that move a request on, as the config names them. */
-export interface FallbackSettings {
-  /** Each alias with its chain's `fallbackOn`, empty for a single target. */
-  readonly aliases: readonly {
-    readonly alias: string
-    readonly fallbackOn: readonly FailureClass[]
-  }[]
-  /** `routing.logins.fallbackOn`. */
-  readonly logins: readonly FailureClass[]
-}
-
 /** What the general section judges. */
 export interface GeneralInputs {
   readonly models: ModelsInput
@@ -193,6 +186,12 @@ export interface GeneralInputs {
   readonly fallback: FallbackSettings
   /** Fallbacks in the window per alias (`''` for none), from the stats; `undefined` without them. */
   readonly fallbacksByAlias: ReadonlyMap<string, number> | undefined
+  /** Each alias with the providers its targets name, for the `alias-no-login` check (#437). */
+  readonly aliasProviders: readonly AliasProviders[]
+  /** The login tests and the time to judge them from; `undefined` when the activity file is unreadable. */
+  readonly loginTests: LoginTestsInput | undefined
+  /** Finished requests that failed in the last hour; `undefined` without the stats (#437). */
+  readonly failedLastHour: number | undefined
 }
 
 /** A model's catalog entry, as the cache section reads it. */
@@ -472,51 +471,6 @@ function serverFindings(
 }
 
 /**
- * Finds `fallbackOn` lists that name broad failure classes: each fallback starts the next model's
- * or login's cache cold.
- *
- * @param fallback - the `fallbackOn` lists
- * @param fallbacksByAlias - the window's fallbacks per alias, when the stats were read
- * @returns the findings
- */
-function fallbackFindings(
-  fallback: FallbackSettings,
-  fallbacksByAlias: ReadonlyMap<string, number> | undefined
-): Finding[] {
-  const counted = (count: number | undefined): string =>
-    fallbacksByAlias === undefined
-      ? 'The stats are off or unreadable, so its fallbacks are not counted.'
-      : `${String(count ?? 0)} fallbacks in the window.`
-  const broad = (classes: readonly FailureClass[]): FailureClass[] =>
-    classes.filter((failure) => BROAD_FAILURE_CLASSES.has(failure))
-  const findings: Finding[] = []
-  for (const { alias, fallbackOn } of fallback.aliases) {
-    const named = broad(fallbackOn)
-    if (named.length === 0) continue
-    findings.push(
-      finding('fallback-on', 'advice', alias, {
-        message: `The alias falls back on ${named.join(', ')}. ${counted(fallbacksByAlias?.get(alias))}`,
-        recommendation:
-          "List in fallbackOn only the failures worth a cold cache on the next model (see docs/caching.md 'Routing and the cache')."
-      })
-    )
-  }
-  const loginBroad = broad(fallback.logins)
-  if (loginBroad.length > 0) {
-    // No count: the stats record fallbacks by alias and model, and can't tell a move between a
-    // provider's logins from a move to another model.
-    findings.push(
-      finding('fallback-on', 'advice', 'routing.logins', {
-        message: `Requests move between a provider's logins on ${loginBroad.join(', ')}.`,
-        recommendation:
-          'Keep routing.logins.fallbackOn to ["rate_limit"] (the default) unless moving is worth a cold cache.'
-      })
-    )
-  }
-  return findings
-}
-
-/**
  * Judges the general section: the health reports and the config.
  *
  * @param inputs - what the doctor read
@@ -543,7 +497,13 @@ export function generalFindings(
     ...aliasFindings(inputs.models),
     ...loginFindings(inputs.models),
     ...credentialFindings(inputs.credentials),
-    ...fallbackFindings(inputs.fallback, inputs.fallbacksByAlias)
+    ...fallbackFindings(inputs.fallback, inputs.fallbacksByAlias),
+    ...aliasLoginFindings(inputs.aliasProviders, inputs.models.loginDiagnostics),
+    ...untestedLoginFindings(
+      inputs.credentials.providers.map((provider) => provider.provider),
+      inputs.loginTests
+    ),
+    ...noPathFindings(inputs.failedLastHour)
   ])
 }
 

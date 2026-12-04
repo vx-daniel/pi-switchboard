@@ -16,6 +16,7 @@
 
 import { existsSync } from 'node:fs'
 
+import { readLoginTestTimes } from '@proxy/activity/trail'
 import {
   type CliOverrides,
   loadConfig,
@@ -27,7 +28,10 @@ import {
   configFileProblem,
   describeConfigFileProblem,
   isLoopbackHost,
-  loadConfigFromFile
+  loadConfigFromFile,
+  type AliasModel,
+  type AliasTarget,
+  aliasModels
 } from '@proxy/config/schema'
 import { budgetFindings } from '@proxy/doctor/budget-findings'
 import {
@@ -40,6 +44,7 @@ import {
   type ServerSettings,
   type StatsState
 } from '@proxy/doctor/findings'
+import type { AliasProviders } from '@proxy/doctor/login-findings'
 import { bySeverity } from '@proxy/doctor/severity'
 import { loginBase } from '@proxy/openai/model-logins'
 import { canonicalModelId } from '@proxy/pi/model-id'
@@ -49,7 +54,7 @@ import { fileConfigReader, type RequestConfig } from '@proxy/server/routes'
 import type { ProjectStats } from '@proxy/stats/project-store'
 import { statsFilePath } from '@proxy/stats/recorder'
 import { openStatsStore, type StatsStore } from '@proxy/stats/store'
-import { type StatsWindow, windowMinutes } from '@proxy/stats/windows'
+import { type StatsWindow, lastHourMinutes, windowMinutes } from '@proxy/stats/windows'
 import { errorMessage } from '@proxy/utils/guards'
 
 /** What the doctor is asked to check. */
@@ -70,6 +75,8 @@ export interface DoctorStats {
   readonly fallbacksByAlias: ReadonlyMap<string, number> | undefined
   /** Each project's numbers in the window (#366), for the budget check; absent without stats. */
   readonly projects?: readonly ProjectStats[]
+  /** Finished requests that failed in the last hour (#437); absent without stats. */
+  readonly failedLastHour?: number
 }
 
 /** Everything the doctor judges besides pi's catalog and the environment, however it was read. */
@@ -84,6 +91,13 @@ export interface DoctorInputs {
   readonly stats: DoctorStats
   /** The window the stats were read over. */
   readonly window: StatsWindow
+  /** The time the inputs are judged at, in milliseconds since the epoch. */
+  readonly now: number
+  /**
+   * Each login's latest test (`login.test`) in the activity file, from {@link readLoginTestTimes};
+   * `undefined` when the file can't be read.
+   */
+  readonly loginTests: ReadonlyMap<string, number> | undefined
   /** The too-few-calls advice's recommendation, when not the CLI's {@link WINDOW_FLAG_ADVICE}. */
   readonly howToWiden?: string
 }
@@ -93,7 +107,7 @@ const WINDOW_FLAG_ADVICE = 'Try a longer window (--window all), or come back aft
 
 /**
  * Reads the doctor's stats over the window from an open stats store: each served model's numbers,
- * and each alias's fallbacks.
+ * each alias's fallbacks, each project's spend, and the requests that failed in the last hour.
  *
  * @param store - the open store
  * @param window - the window
@@ -102,7 +116,7 @@ const WINDOW_FLAG_ADVICE = 'Try a longer window (--window all), or come back aft
  * @throws whatever reading the store throws
  */
 export function readDoctorStats(
-  store: Pick<StatsStore, 'models' | 'aliases' | 'projects'>,
+  store: Pick<StatsStore, 'models' | 'aliases' | 'projects' | 'outcomes'>,
   window: StatsWindow,
   now: number
 ): DoctorStats {
@@ -110,10 +124,12 @@ export function readDoctorStats(
   const fallbacksByAlias = new Map(
     store.aliases(range).map((alias) => [alias.alias, alias.fallbacks])
   )
+  const failed = store.outcomes(lastHourMinutes(now)).find((bucket) => bucket.outcome === 'failed')
   return {
     state: { kind: 'read', models: store.models(range) },
     fallbacksByAlias,
-    projects: store.projects(range)
+    projects: store.projects(range),
+    failedLastHour: failed?.requests ?? 0
   }
 }
 
@@ -180,6 +196,34 @@ function fallbackSettings(config: RequestConfig): GeneralInputs['fallback'] {
 }
 
 /**
+ * Names the provider of an alias target: the part of its model ID before the first `/`.
+ *
+ * @param target - one of an alias's targets
+ * @returns the provider, or `undefined` for a family keyword with no provider in it
+ */
+function providerOfTarget(target: AliasModel): string | undefined {
+  const name = 'family' in target ? target.family : target.model
+  const slash = name.indexOf('/')
+  return slash === -1 ? undefined : name.slice(0, slash)
+}
+
+/**
+ * Lists each alias with the providers its targets name (#437), for the `alias-no-login` check.
+ *
+ * @param aliases - the configured aliases
+ * @returns one entry per alias
+ */
+export function aliasProvidersOf(aliases: Readonly<Record<string, AliasTarget>>): AliasProviders[] {
+  return Object.entries(aliases).map(([alias, target]) => ({
+    alias,
+    providers: aliasModels(target).flatMap((model) => {
+      const provider = providerOfTarget(model)
+      return provider === undefined ? [] : [provider]
+    })
+  }))
+}
+
+/**
  * Takes the settings the config checks read from a server config.
  *
  * @param config - the server config
@@ -231,7 +275,17 @@ export function judgeDoctorInputs(inputs: DoctorInputs): DoctorReport {
     server: inputs.server,
     configFileProblem: inputs.configFileProblem,
     fallback: fallbackSettings(inputs.requestConfig),
-    fallbacksByAlias: inputs.stats.fallbacksByAlias
+    fallbacksByAlias: inputs.stats.fallbacksByAlias,
+    aliasProviders: aliasProvidersOf(inputs.requestConfig.aliases),
+    loginTests:
+      inputs.loginTests === undefined
+        ? undefined
+        : {
+            now: inputs.now,
+            lastTested: inputs.loginTests,
+            disabled: inputs.requestConfig.loginRouting?.disabled ?? []
+          },
+    failedLastHour: inputs.stats.failedLastHour
   }
   const cache: CacheInputs = {
     stats: inputs.stats.state,
@@ -268,6 +322,8 @@ export async function collectReport(options: DoctorOptions): Promise<DoctorRepor
     configFileProblem:
       fileProblem === undefined ? undefined : describeConfigFileProblem(fileProblem),
     stats: readStats(statsEnabled, options.window, options.now),
-    window: options.window
+    window: options.window,
+    now: options.now,
+    loginTests: readLoginTestTimes()
   })
 }

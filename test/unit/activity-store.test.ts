@@ -118,3 +118,49 @@ describe('the activity store', () => {
     store.close()
   })
 })
+
+describe('the activity store’s last recorded changes (#437)', () => {
+  // Catches a login's latest test read from an earlier one, a refused test counted as a test that
+  // ran, or another action's entries counted for the login.
+  test('lists each target’s latest completed change of one action', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-activity-'))
+    directories.push(directory)
+    const store = openActivityStore(join(directory, 'activity.sqlite'))
+    const login = (target: string, refused?: string): ActivityChange => ({
+      actor: 'alice',
+      surface: 'web',
+      action: 'login.test',
+      target,
+      ...(refused === undefined ? {} : { refused })
+    })
+    store.record(login('anthropic'), 100)
+    store.record(login('anthropic'), 300)
+    store.record(login('openai'), 200)
+    store.record(login('openai', 'rate_limited'), 400)
+    store.record(change('anthropic-2'), 500)
+
+    expect(store.lastRecorded('login.test')).toEqual(
+      new Map([
+        ['anthropic', 300],
+        ['openai', 200]
+      ])
+    )
+    store.close()
+  })
+
+  // Catches the doctor's read writing to the file, or a read-only file opened as if it were a
+  // proxy's, so the doctor would change what it judges.
+  test('opens read-only: reads what was recorded and writes nothing', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-activity-'))
+    directories.push(directory)
+    const path = join(directory, 'activity.sqlite')
+    const writer = openActivityStore(path)
+    writer.record({ ...change('anthropic'), action: 'login.test' }, 100)
+    writer.close()
+
+    const reader = openActivityStore(path, { readOnly: true })
+    expect(reader.lastRecorded('login.test').get('anthropic')).toBe(100)
+    expect(() => reader.record(change('late'), 200)).toThrow()
+    reader.close()
+  })
+})

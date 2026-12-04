@@ -13,6 +13,7 @@
  * @packageDocumentation
  */
 
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
@@ -108,4 +109,30 @@ export function recordExtensionChange(change: Omit<ActivityChange, 'actor' | 'su
  */
 export function readActivity(query: ActivityPageQuery): ActivityPage {
   return activityStore().page(query)
+}
+
+/**
+ * Reads when each login's latest test was made (`login.test`), for the doctor's "not tested
+ * lately" check (#437). Read-only: the doctor writes nothing, and the file need not exist yet.
+ *
+ * @returns each login's latest test, in milliseconds since the epoch; empty when none is recorded
+ *   or there is no file; `undefined` when the file can't be read
+ */
+export function readLoginTestTimes(): ReadonlyMap<string, number> | undefined {
+  const path = activityFilePath()
+  if (!existsSync(path)) return new Map()
+  try {
+    const store = openActivityStore(path, { readOnly: true })
+    try {
+      return store.lastRecorded('login.test')
+    } finally {
+      store.close()
+    }
+  } catch (error) {
+    auditLogger.warn('Could not read the login tests in {path}: {reason}', {
+      path,
+      reason: errorMessage(error)
+    })
+    return undefined
+  }
 }
