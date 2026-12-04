@@ -441,7 +441,8 @@ async function runChat(
     // Whether a key was sent (`null` is none), for the stats' count (#299); never the key itself.
     promptCacheKey: typeof request.prompt_cache_key === 'string',
     project: tags.project,
-    job: tags.job
+    job: tags.job,
+    attempts: start.steps
   })
   context.set('chatDispatched', true)
   // The client's disconnect only. The dispatch reads it to tell a client that left from an

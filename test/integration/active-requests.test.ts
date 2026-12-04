@@ -19,6 +19,7 @@ import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir
 import {
   chunk,
   cutOff,
+  finishChunk,
   httpError,
   type MockProvider,
   silent,
@@ -31,6 +32,8 @@ import { testConfig } from '../helpers'
 const MOCK_KEY = 'notarealsecret-mock-provider-key'
 /** Between the slow stream's chunks: long enough to look at the request while it streams. */
 const CHUNK_INTERVAL_MS = 150
+/** The tokens `counted-mock` reports. */
+const COUNTED = { prompt_tokens: 12, completion_tokens: 3 }
 
 let mock: MockProvider
 let agentDir: FixtureAgentDir
@@ -38,6 +41,7 @@ let agentDir: FixtureAgentDir
 beforeAll(async () => {
   mock = await startMockProvider({
     'answer-mock': sse([...textChunks('ok'), chunk({}, 'stop')]),
+    'counted-mock': sse([...textChunks('ok'), finishChunk('stop', COUNTED)]),
     'slow-mock': sse([...textChunks('a', 'b', 'c'), chunk({}, 'stop')], {
       intervalMs: CHUNK_INTERVAL_MS
     }),
@@ -59,12 +63,21 @@ beforeAll(async () => {
           apiKey: MOCK_KEY,
           models: [
             'answer-mock',
+            'counted-mock',
             'slow-mock',
             'limited-mock',
             'invalid-mock',
             'cut-mock',
             'silent-mock'
           ].map((modelId) => ({ id: modelId }))
+        },
+        // A second login, so an answer on it leaves alpha's cooldown standing: a success clears
+        // only its own login's.
+        beta: {
+          baseUrl: `${mock.origin}/v1`,
+          api: 'openai-completions',
+          apiKey: MOCK_KEY,
+          models: [{ id: 'answer-mock' }]
         },
         // A key command that prints nothing (the command does not exist): pi resolves no
         // credential, so the proxy refuses the model before calling it.
@@ -81,7 +94,17 @@ beforeAll(async () => {
     join(agentDir.path, 'proxy-config.json'),
     JSON.stringify({
       aliases: {
-        coding: { targets: ['alpha/limited-mock', 'alpha/answer-mock'], fallbackOn: ['rate_limit'] }
+        coding: {
+          targets: ['alpha/limited-mock', 'alpha/answer-mock'],
+          fallbackOn: ['rate_limit']
+        },
+        // A 429 cools alpha down; the answer comes from beta, which leaves that standing.
+        cooling: {
+          targets: ['alpha/limited-mock', 'beta/answer-mock'],
+          fallbackOn: ['rate_limit']
+        },
+        // keyless's credential doesn't resolve, so the preflight refuses it before any call.
+        locked: { targets: ['keyless/locked-mock', 'alpha/answer-mock'], fallbackOn: ['auth'] }
       }
     })
   )
@@ -225,6 +248,118 @@ describe('requests in flight', () => {
     const served = model === 'coding' ? 'alpha/answer-mock' : model
     expect(finishedRequests()[0]).toEqual(
       expect.objectContaining({ model: served, attempt, stream, outcome })
+    )
+  })
+
+  // Catches the route of a finished request left out (#435): the admin UI's request detail and
+  // the Accounts columns read each step's model, login, class and time from it, so a fallback
+  // must keep the failed attempt, with its login even though the model has only one, beside the
+  // one that answered.
+  test.each([
+    ['non-streamed', false],
+    ['streamed', true]
+  ])('keeps a %s fallback route, each step with its login and class', async (_mode, stream) => {
+    const response = await send('coding', { stream })
+    await response.text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.attempts).toEqual([
+      {
+        model: 'alpha/limited-mock',
+        login: 'alpha',
+        outcome: 'failed',
+        failure: 'rate_limit',
+        at: expect.any(Number),
+        durationMs: expect.any(Number)
+      },
+      {
+        model: 'alpha/answer-mock',
+        login: 'alpha',
+        outcome: 'served',
+        at: expect.any(Number),
+        durationMs: expect.any(Number)
+      }
+    ])
+  })
+
+  // Catches a skip missing from the route: the first request's 429 cools alpha down, so the next
+  // one passes over it without a call, which the route must say, with the class.
+  test('keeps a step passed over while its login cools down', async () => {
+    await (await send('cooling')).text()
+    await (await send('cooling')).text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.attempts).toEqual([
+      {
+        model: 'alpha/limited-mock',
+        login: 'alpha',
+        outcome: 'skipped',
+        failure: 'rate_limit',
+        at: expect.any(Number)
+      },
+      expect.objectContaining({ model: 'beta/answer-mock', login: 'beta', outcome: 'served' })
+    ])
+  })
+
+  // Catches a credential check recorded as a call that failed (#449 review): pi can't resolve
+  // keyless's credential, so nothing is sent; the step is refused, untimed, with its class.
+  test('keeps a credential the preflight refused as refused, not failed', async () => {
+    await (await send('locked')).text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.attempts).toEqual([
+      {
+        model: 'keyless/locked-mock',
+        login: 'keyless',
+        outcome: 'refused',
+        failure: 'auth',
+        at: expect.any(Number)
+      },
+      expect.objectContaining({ model: 'alpha/answer-mock', outcome: 'served' })
+    ])
+  })
+
+  // Catches a refusal recorded with a class it doesn't have: a 400 is the request's own fault,
+  // with no class, and the route says it failed without one.
+  test('keeps a refused call as failed, with no class', async () => {
+    await (await send('alpha/invalid-mock')).text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.attempts).toEqual([
+      {
+        model: 'alpha/invalid-mock',
+        login: 'alpha',
+        outcome: 'failed',
+        at: expect.any(Number),
+        durationMs: expect.any(Number)
+      }
+    ])
+  })
+
+  // Catches a request's tokens dropped when it ends (#435): the request detail shows what the
+  // provider reported for it, whether streamed or not.
+  test.each([
+    ['non-streamed', false],
+    ['streamed', true]
+  ])('keeps the tokens a %s request used', async (_mode, stream) => {
+    await (await send('alpha/counted-mock', { stream })).text()
+
+    await vi.waitFor(() => {
+      expect(activeRequests()).toEqual([])
+    })
+    expect(finishedRequests()[0]?.usage).toEqual(
+      expect.objectContaining({
+        inputTokens: COUNTED.prompt_tokens,
+        outputTokens: COUNTED.completion_tokens
+      })
     )
   })
 

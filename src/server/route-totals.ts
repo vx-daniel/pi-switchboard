@@ -197,20 +197,30 @@ export function recordRouteFallback(key: RouteKey): void {
 }
 
 /**
- * Adds one finished upstream call's tokens and cost to a route.
+ * Reads one finished upstream call's tokens and cost from pi's usage.
  *
- * @param key - the route
  * @param usage - the usage on pi's final assistant message
+ * @returns the call's tokens and cost
  */
-export function recordRouteUsage(key: RouteKey, usage: Usage): void {
-  const row = rowFor(key)
-  const call: RouteUsage = {
+export function routeUsageOf(usage: Usage): RouteUsage {
+  return {
     inputTokens: usage.input,
     outputTokens: usage.output,
     cacheReadTokens: usage.cacheRead,
     cacheWriteTokens: usage.cacheWrite,
     costUsd: usage.cost.total
   }
+}
+
+/**
+ * Adds one finished upstream call's tokens and cost to a route.
+ *
+ * @param key - the route
+ * @param usage - the usage on pi's final assistant message
+ */
+export function recordRouteUsage(key: RouteKey, usage: Usage): void {
+  const call = routeUsageOf(usage)
+  const row = rowFor(key)
   row.inputTokens += call.inputTokens
   row.outputTokens += call.outputTokens
   row.cacheReadTokens += call.cacheReadTokens

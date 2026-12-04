@@ -55,6 +55,8 @@ function request(fields: Partial<ActiveRequest>, ageMs = 12_000): ActiveRequest 
     project: null,
     job: null,
     firstEventAt: undefined,
+    attempts: [],
+    usage: undefined,
     startedAt: NOW - ageMs,
     ...fields
   }
