@@ -263,6 +263,29 @@ export type Doctor = z.infer<typeof DoctorSchema>
 /** One doctor finding. */
 export type Finding = z.infer<typeof FindingSchema>
 
+/** One entry of the record of changes (#434). */
+const ActivityEntrySchema = z.looseObject({
+  id: z.int(),
+  at: z.number(),
+  actor: z.string().trim(),
+  surface: z.enum(['web', 'console', 'extension']),
+  action: z.string().trim(),
+  target: z.string().trim(),
+  before: z.string().trim().nullable(),
+  after: z.string().trim().nullable(),
+  refused: z.string().trim().nullable()
+})
+
+/** `GET /admin/api/activity`: a page of the record, newest first. */
+export const ActivityPageSchema = z.looseObject({
+  entries: z.array(ActivityEntrySchema),
+  next: z.int().nullable()
+})
+/** A page of the record of changes. */
+export type ActivitySlice = z.infer<typeof ActivityPageSchema>
+/** One entry of the record of changes. */
+export type ActivityEntry = z.infer<typeof ActivityEntrySchema>
+
 /** One route's traffic since the proxy started. */
 const RouteTotalsSchema = z.looseObject({
   alias: z.string().trim().nullable(),

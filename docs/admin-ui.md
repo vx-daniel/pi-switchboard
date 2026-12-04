@@ -143,19 +143,20 @@ Behind a reverse proxy every request comes from the reverse proxy's address, so 
 - **The status strip**, under it: the version, where the proxy listens and whether proxy auth is on, the models exposed of those available, cooldowns, uptime, and on the right the last half hour of chat requests with the current rate and what today cost. Under it, the alerts the console gives a row of their own: proxy auth off beyond this machine, an exposure config that can't be applied, a `models.json` that didn't load.
 - **The page**, beside **the sidebar**: QUOTA (each login's windows), IN FLIGHT (the chat requests running), RECENT (the last minute and the latest finished) and SESSION (the traffic since the proxy started).
 
-The keys work as the console's: `1` to `7` pick a page (the console's six tabs in its order, then Logins), `s` hides or shows the sidebar, and `t`, `w` and `a` pick the window (today, the week, 30 days) that Stats and Doctor share. **Ctrl K** (**⌘K** on a Mac) opens the jump palette: type part of a page's or a setting's name, pick with the arrows, and Enter goes there; a setting opens on the Settings page, brought into view and marked.
+The keys work as the console's: `1` to `7` pick a page (the console's six tabs in its order, then Logins), `8` opens Activity, `s` hides or shows the sidebar, and `t`, `w` and `a` pick the window (today, the week, 30 days) that Stats and Doctor share. **Ctrl K** (**⌘K** on a Mac) opens the jump palette: type part of a page's or a setting's name, pick with the arrows, and Enter goes there; a setting opens on the Settings page, brought into view and marked.
 
 The address's `#/accounts` names the page, so a page can be bookmarked; `#/settings/port` opens the Settings page at one setting. The pages:
 
 | Page | Shows |
 |---|---|
 | Requests | Each request, newest first, as it happens: its path, status and time, and for a chat the alias, the model, the attempt and how it ended; the proxy's own events (where it listens, logins added) among them |
-| Accounts | Each login, grouped by provider in routing order: its label, whether it is a subscription or an API key, its place in the order, its quota windows and when they reset, a reserve it is below, and its cooldowns; an editor puts a login first, disables or enables it, labels it, and ends cooldowns ([Changing aliases and logins](#changing-aliases-and-logins)) |
+| Accounts | Each login, grouped by provider in routing order: its label, whether it is a subscription or an API key, its place in the order, its quota windows and when they reset, a reserve it is below, and its cooldowns; an editor moves a login earlier or later in its provider's order, disables or enables it, labels it, and ends cooldowns ([Changing aliases and logins](#changing-aliases-and-logins)) |
 | Stats | A day, a week or 30 days: totals, requests and failures over time, each model's numbers, each [project](projects.md)'s spend against its budget for the window, and what failed; an editor sets each project's budget ([Changing budgets](#changing-budgets)) |
 | Models | The models a client can name, with their context and reasoning efforts; each alias and what it points at, the built-in `-latest` ones, and why any is left out; an editor adds, edits, renames and deletes the configured aliases |
 | Settings | `proxy-config.json`'s settings, grouped as the console's Settings view groups them: each one's saved value, the value running when it differs, a flag or environment variable that holds it, and what it does; an editor changes them here ([Changing settings](#changing-settings)) |
-| Doctor | `pi-switchboard doctor`'s findings over the same windows, most serious first |
+| Doctor | `pi-switchboard doctor`'s findings over the same windows: how many are blocking, warnings and advice, then each finding, most serious first, with **Open** to the page that acts on it |
 | Logins | The commands that add a login, in a terminal; this page can't |
+| Activity | The record of changes people made from the admin UI, the console and the pi extension, newest first, refused writes shown as refused with the reason; **Older changes** reads further back, up to 90 days ([Changing settings](#changing-settings)) |
 
 The npm package, the Docker image and the standalone binary all carry the pages; the binary has them built in. They load nothing from another site: every script and style comes from the admin listener itself. The console's count of open client connections is the one part of its strip the admin UI leaves out: it needs the API listener's server, which the admin listener doesn't hold.
 

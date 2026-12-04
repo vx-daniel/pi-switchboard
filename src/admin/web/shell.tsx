@@ -11,6 +11,7 @@
 import { type Account, type Session, signOut, type StatsWindow } from '@proxy/admin/web/api'
 import { Icon } from '@proxy/admin/web/icons'
 import { AccountsPage } from '@proxy/admin/web/pages/accounts'
+import { ActivityPage } from '@proxy/admin/web/pages/activity'
 import { DoctorPage } from '@proxy/admin/web/pages/doctor'
 import { LoginsPage } from '@proxy/admin/web/pages/logins'
 import { ModelsPage } from '@proxy/admin/web/pages/models'
@@ -46,6 +47,7 @@ const PAGE_VIEWS: Readonly<Record<PageId, (view: PageView) => ReactElement>> = {
   models: ModelsPage,
   settings: SettingsPage,
   doctor: DoctorPage,
+  activity: ActivityPage,
   logins: LoginsPage
 }
 

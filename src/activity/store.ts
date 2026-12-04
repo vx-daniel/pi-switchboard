@@ -17,8 +17,9 @@
  * @packageDocumentation
  */
 
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 
+import { numberOf, textOf } from '@proxy/stats/columns'
 import { MS_PER_DAY, MS_PER_MINUTE } from '@proxy/utils/time'
 import * as z from 'zod'
 
@@ -119,18 +120,40 @@ export interface ActivityStore {
   close(): void
 }
 
-/** A row, as SQLite gives it. */
-const RowSchema = z.object({
-  id: z.number(),
-  at: z.number(),
-  actor: z.string().trim(),
-  surface: z.enum(['web', 'console', 'extension']),
-  action: z.string().trim(),
-  target: z.string().trim(),
-  before: z.string().trim().nullable(),
-  after: z.string().trim().nullable(),
-  refused: z.string().trim().nullable()
-})
+/** The places a change can be made: a row's `surface` is one of them. */
+const SURFACES: readonly ActivitySurface[] = ['web', 'console', 'extension']
+
+/**
+ * Reads a column that may be empty.
+ *
+ * @param row - the row
+ * @param column - the column
+ * @returns its text, or `null` when it has none
+ */
+function maybeText(row: Readonly<Record<string, SQLOutputValue>>, column: string): string | null {
+  return row[column] === null ? null : textOf(row, column)
+}
+
+/**
+ * Reads a row as an entry. The store wrote every row itself, so a column is what it wrote.
+ *
+ * @param row - the row, as SQLite gives it
+ * @returns the entry
+ */
+function entryOf(row: Readonly<Record<string, SQLOutputValue>>): ActivityEntry {
+  const surface = textOf(row, 'surface')
+  return {
+    id: numberOf(row, 'id'),
+    at: numberOf(row, 'at'),
+    actor: textOf(row, 'actor'),
+    surface: SURFACES.find((known) => known === surface) ?? 'web',
+    action: textOf(row, 'action'),
+    target: textOf(row, 'target'),
+    before: maybeText(row, 'before'),
+    after: maybeText(row, 'after'),
+    refused: maybeText(row, 'refused')
+  }
+}
 
 /** A count, as SQLite gives it. */
 const CountSchema = z.object({ count: z.number() })
@@ -195,7 +218,7 @@ export function openActivityStore(path: string): ActivityStore {
         query.before === undefined
           ? newest.all(query.limit + 1)
           : older.all(query.before, query.limit + 1)
-      const entries = rows.slice(0, query.limit).map((row) => RowSchema.parse(row))
+      const entries = rows.slice(0, query.limit).map((row) => entryOf(row))
       const last = entries.at(-1)
       return { entries, next: rows.length > query.limit && last !== undefined ? last.id : null }
     },

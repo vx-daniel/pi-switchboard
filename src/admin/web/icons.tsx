@@ -46,6 +46,7 @@ const SHAPES = {
     </>
   ),
   doctor: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
+  activity: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

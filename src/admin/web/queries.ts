@@ -9,6 +9,8 @@
 import {
   type Account,
   AccountsSchema,
+  ActivityPageSchema,
+  type ActivitySlice,
   checked,
   type Doctor,
   DoctorSchema,
@@ -21,7 +23,14 @@ import {
   type Status,
   StatusSchema
 } from '@proxy/admin/web/api'
-import { type UseQueryResult, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 /** The requests query's key: the stream writes its snapshots here. */
@@ -119,6 +128,30 @@ export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQue
  */
 export function useSettings(): UseQueryResult<Settings> {
   return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readApi('/settings', SettingsSchema) })
+}
+
+/** How many entries a page of the record of changes reads. */
+const ACTIVITY_PAGE = 50
+/** The first page's start: the newest entry. */
+const NEWEST: number | null = null
+
+/**
+ * Reads the record of changes a page at a time, newest first; the next page starts where the
+ * last ended.
+ *
+ * @returns the activity query
+ */
+export function useActivity(): UseInfiniteQueryResult<InfiniteData<ActivitySlice>> {
+  return useInfiniteQuery({
+    queryKey: ['activity'],
+    queryFn: ({ pageParam }) =>
+      readApi(
+        `/activity?limit=${String(ACTIVITY_PAGE)}${pageParam === null ? '' : `&before=${String(pageParam)}`}`,
+        ActivityPageSchema
+      ),
+    initialPageParam: NEWEST,
+    getNextPageParam: (last) => last.next
+  })
 }
 
 /**

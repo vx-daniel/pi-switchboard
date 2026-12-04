@@ -37,6 +37,7 @@ describe('the admin UI shell', () => {
       'Understand',
       'Stats3',
       'Doctor6',
+      'Activity8',
       'Setup',
       'Settings5',
       'Logins7'

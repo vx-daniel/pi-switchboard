@@ -1,0 +1,56 @@
+/**
+ * Where each doctor finding is acted on in the admin UI (#444): the page, and the setting when
+ * one is named, as the console's Doctor view points each check at a view or key (#325).
+ *
+ * @packageDocumentation
+ */
+
+import type { Finding } from '@proxy/admin/web/api'
+import { pageHash } from '@proxy/admin/web/router'
+
+/** A check's page, or a choice of one by the finding. */
+type FindingLink = string | ((finding: Finding) => string)
+
+/** The Models page: exposure, aliases and login routing. */
+const MODELS = pageHash('models')
+/** The Accounts page: the logins. */
+const ACCOUNTS = pageHash('accounts')
+/** The Stats page: traffic, cache and budgets. */
+const STATS = pageHash('stats')
+
+/** Each check's page; a check not named here has no link. */
+const LINKS: Readonly<Record<string, FindingLink>> = {
+  'config-file': pageHash('settings'),
+  'proxy-auth': pageHash('settings', 'authToken'),
+  'docs-ui': pageHash('settings', 'docsUi'),
+  'stats': pageHash('settings', 'stats'),
+  'exposure': MODELS,
+  'models-json': MODELS,
+  'enabled-models': MODELS,
+  'alias': MODELS,
+  'login-routing': MODELS,
+  'credentials': ACCOUNTS,
+  'logins': ACCOUNTS,
+  // An alias's `fallbackOn` is edited with the alias; the logins' in Settings.
+  'fallback-on': (finding) =>
+    finding.subject === 'routing.logins' ? pageHash('settings', 'loginFallbackOn') : MODELS,
+  'budget': STATS,
+  'window': STATS,
+  'hit-rate': STATS,
+  'cache-write-cost': STATS,
+  'retention': STATS,
+  'fallbacks': STATS,
+  'prompt-cache-key': STATS
+}
+
+/**
+ * Finds where a finding is acted on.
+ *
+ * @param finding - the finding
+ * @returns the page's hash, or `undefined` for a check with no page
+ */
+export function findingLink(finding: Finding): string | undefined {
+  const link = LINKS[finding.check]
+  if (link === undefined) return undefined
+  return typeof link === 'string' ? link : link(finding)
+}

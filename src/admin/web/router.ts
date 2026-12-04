@@ -13,8 +13,8 @@ import { useSyncExternalStore } from 'react'
 export const GROUPS = ['Operate', 'Route', 'Understand', 'Setup'] as const
 
 /**
- * The pages, in the console's order (its `1`–`6`), then Logins, which the console has no tab for;
- * each with the rail group it sits in and the line under its title.
+ * The pages, in the console's order (its `1`–`6`), then Logins and Activity (#444), which the
+ * console has no tab for; each with the rail group it sits in and the line under its title.
  */
 export const PAGES = [
   {
@@ -53,6 +53,12 @@ export const PAGES = [
     title: 'Logins',
     group: 'Setup',
     subtitle: 'How a login reaches this proxy · never over the web'
+  },
+  {
+    id: 'activity',
+    title: 'Activity',
+    group: 'Understand',
+    subtitle: 'Who changed what, from the web, the console or pi · 90 days'
   }
 ] as const satisfies readonly {
   readonly id: string
