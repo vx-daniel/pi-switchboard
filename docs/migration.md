@@ -4,7 +4,7 @@
 
 ### Upgrade every pi-switchboard that shares an agent directory
 
-The stats file is now schema version 4: it also counts each job's usage (`job_minutes`, #403). The first 0.8 proxy to start migrates a version 3 file in place and keeps its rows; a 0.7 proxy can't open a version 4 file, logs `newer than this proxy's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.6.
+The stats file is now schema version 4: it also counts each job's usage (`job_minutes`, #403). The first 0.8 proxy to start migrates a version 3 file in place and keeps its rows; a 0.7 proxy can't open a version 4 file, logs `newer than this pi-switchboard's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.6.
 
 ### API changes
 
@@ -62,7 +62,7 @@ The proxy no longer reads pi's agent directory (`~/.pi/agent`, or `PI_CODING_AGE
 
 ### Upgrade every pi-switchboard that shares an agent directory
 
-The stats file is now schema version 3: it also counts each [project](projects.md)'s usage (#366). The first new proxy to start migrates a version 2 file in place and keeps its rows; a 0.5 proxy can't open a version 3 file, logs `newer than this proxy's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.5.
+The stats file is now schema version 3: it also counts each [project](projects.md)'s usage (#366). The first new proxy to start migrates a version 2 file in place and keeps its rows; a 0.5 proxy can't open a version 3 file, logs `newer than this pi-switchboard's`, and runs without stats. When two installs share one agent directory, upgrade both, as for 0.5.
 
 ### API changes
 
