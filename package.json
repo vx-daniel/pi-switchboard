@@ -59,7 +59,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "scripts": {
-    "dev": "vp pack --watch --on-success \"node dist/index.mjs --port ${PI_SWITCHBOARD_DEV_PORT:-4142}\"",
+    "dev": "vp pack --watch --on-success \"vp build --config vite.admin.config.ts --logLevel warn && node --env-file-if-exists=.env.dev dist/index.mjs --port ${PI_SWITCHBOARD_DEV_PORT:-4143}\"",
     "start": "node dist/index.mjs",
     "check:all": "node scripts/gate.ts",
     "format:check": "vp fmt --check",
