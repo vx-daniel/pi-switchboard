@@ -6,8 +6,9 @@ Use this file for architecture, API compatibility policy, security boundaries, p
 
 ## Goals
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API
-to its clients (constitution, "Scope").
+pi-switchboard is an HTTP API over pi's models, logins and providers that speaks OpenAI's API
+to its clients, on a workstation or on a remote machine operated through its admin UI
+(constitution, "Scope").
 
 Primary goals:
 

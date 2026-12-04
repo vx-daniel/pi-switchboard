@@ -1,16 +1,30 @@
 <!--
 Sync Impact Report
-Version change: 3.17.0 → 3.17.1 (PATCH)
-Rationale: #403. Principle I's list of today's non-standard routes names
-`GET /v1/switchboard/jobs/{job}/usage`, one job's usage from the stats file, as 3.5.1 named the
-usage route. The decision to add it is recorded in PLAN.md ("Usage by job (#403)").
-PATCH: the list is descriptive; the rule for non-standard routes is unchanged.
+Version change: 3.17.1 → 3.18.0 (MINOR)
+Rationale: #367 scope change. A proxy may run on a remote machine its operator rarely reaches by
+terminal, and the admin UI becomes its primary control surface, the console second. Editors may
+now reload the proxy, test a login with one 1-token completion, start a cooldown, change the
+admin listener's own settings except its GitHub address and whether it starts, and generate the
+proxy token (shown once) or turn proxy auth on. An owner list read only from the environment
+keeps a way in. Provider logins and credentials stay off every network surface; a remote
+instance gets its logins through the shared credential store (#401). The decisions behind each
+rule were taken in a review of the redesigned admin UI against #367 and #378.
+MINOR: materially expanded guidance; no principle removed.
 Modified sections:
-- Principle I: the list of non-standard routes
+- Scope: an HTTP API that may run remotely; the admin UI as the primary control surface there
+- Principle I: what an editor may do on the admin routes; the audit store; the proxy token
+- Principle III: the login rule names provider logins and credentials; owners, and the admin
+  listener settings no admin route changes; the rationale
 Templates requiring updates:
-- ✅ PLAN.md, docs/api.md (in #424)
-- ✅ AGENTS.md: no change; it names the `/v1/switchboard/` prefix, not each route
-Follow-up TODOs: none.
+- ✅ AGENTS.md: the project line and the admin UI core constraint
+- ✅ PLAN.md, docs/README.md: the project line
+- ⏳ PLAN.md "Admin UI (#367)", docs/admin-ui.md, docs/docker.md: updated by each slice that
+  builds a rule, since none of the new admin actions exists yet
+Follow-up TODOs: the slices that build the new admin actions.
+
+3.17.1 (2026-12-04): #403. Principle I's list of today's non-standard routes names
+`GET /v1/switchboard/jobs/{job}/usage`, one job's usage from the stats file. PATCH: the list is
+descriptive.
 
 3.17.0 (2026-12-03): #422. `reasoning_effort` on a model pi sends no effort to (Amazon Ergo and
 others on Bedrock) is a listed drop in principle I: not sent, logged, reported as
@@ -120,7 +134,7 @@ rule, logging limits, the lint-directive ban, verbatim exposure, and commit type
 
 ## Scope
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or refresh tokens, or hold provider credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every provider credential. The proxy runs pi from an agent directory set only by its own setting or default (#408), which neither pi's settings nor its environment move: by default it is the proxy's own, so the operator's pi logins, models and settings don't change what the proxy serves unless the operator points the proxy's setting at pi's directory. That store is the `auth.json` there unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every provider credential stays in pi's credential store, never exposed through the proxy's own network surfaces. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
+pi-switchboard is an HTTP API over pi's models, logins and providers that speaks OpenAI's API to its clients. It grows in two directions: more of OpenAI's API where pi can back it (chat completions today, the Responses API next), and routing requests across pi's logins (aliases, fallback, cooldowns, quota awareness). It does not implement logins or refresh tokens, or hold provider credentials of its own: pi runs every login flow and every token refresh, and pi's credential store holds every provider credential. The proxy runs pi from an agent directory set only by its own setting or default (#408), which neither pi's settings nor its environment move: by default it is the proxy's own, so the operator's pi logins, models and settings don't change what the proxy serves unless the operator points the proxy's setting at pi's directory. That store is the `auth.json` there unless the operator opts in to a shared credential store (#401), so that several proxies on different machines serve the same logins; the proxy then gives pi a store, through pi's own credential-store interface, that keeps pi's credentials in a backend the operator configures, under principle III's rules. The proxy may present pi's own login flow, pi's screens driving pi's login, in a local terminal (the opt-in console, #61), never over HTTP or any other network surface. Its operators, not its clients, may sign in with GitHub to an opt-in admin UI (#367) that shows and changes the proxy's settings, reloads it and tests its logins. That sign-in is not a provider login: the proxy keeps no GitHub token, reads its own sign-in secrets from the environment, and every provider login stays in pi and every provider credential stays in pi's credential store, never exposed through the proxy's own network surfaces. A proxy may run on a remote machine its operator rarely reaches by terminal; there the admin UI is the primary way to operate it, and the console is second. Such an instance gets its logins through a shared credential store, signed in on another instance, since logins never cross the network. It does not keep conversation state, and does not speak other vendors' client protocols. It started as a fork of `pi-openai-proxy` and is maintained independently.
 
 ## Core Principles
 
@@ -150,7 +164,14 @@ Exceptions: a request field MAY be dropped instead of rejected only where it is 
 Three kinds of route sit outside the stable surface, and only these:
 - Operational endpoints: `GET /healthz`, `/healthz/models`, `/healthz/creds`, and the opt-in docs page `GET /docs` (Swagger UI for the OpenAPI document). Only `/healthz` and `/docs` may skip proxy authentication; none may return a credential, and `/docs` MUST name no model or provider.
 - Non-standard routes, which MUST live under `/v1/switchboard/` (today `GET /v1/switchboard/models`, usage from the stats file at `GET /v1/switchboard/usage` and one job's at `GET /v1/switchboard/jobs/{job}/usage`, ending cooldowns early at `DELETE /v1/switchboard/cooldowns`, and the API's OpenAPI document at `GET /v1/switchboard/openapi.json`). Non-OpenAI capability data goes there, never onto the standard model objects. Of these, only the document may skip proxy authentication, and it MUST name no model, provider or credential. On the API listener, only the cooldowns route writes state, and only the cooldowns fallback chains read: it calls no provider and changes no configuration.
-- Admin routes, which MUST live under `/admin/` on the opt-in admin listener and never on the API listener (#367): the admin UI and its JSON API. Apart from the sign-in routes, they require an operator's GitHub session, never proxy authentication; an operator session admits to no other route, and the proxy token admits to none of these. They may read what the console shows. An operator in the editor role may change what the console changes, except the proxy token: `proxy-config.json` settings, aliases, the logins' order, disabled list and labels, and cooldowns. Every change is logged with the operator's GitHub login. They MUST NOT show, accept, add, replace or remove a provider credential or the proxy token.
+- Admin routes, which MUST live under `/admin/` on the opt-in admin listener and never on the API listener (#367): the admin UI and its JSON API. Apart from the sign-in routes, they require an operator's GitHub session, never proxy authentication; an operator session admits to no other route, and the proxy token admits to none of these. They may read what the console shows. An operator in the editor role may:
+  - change `proxy-config.json` settings, aliases, budgets, the logins' order, disabled list and labels, and the admin listener's own settings except its GitHub address and whether it starts (principle III);
+  - end a cooldown, or start one on a login for one of a fixed set of durations;
+  - reload the proxy within its process; a config that fails its checks is not applied, and the proxy keeps running on the one it has;
+  - test a login: one completion of one token, on its cheapest model, at most once a minute per login. It is the only provider call an admin route makes, and it shows whether the call succeeded and how long it took, never the reply;
+  - generate a proxy token, which replaces the old one at once and is shown once, when it is made, and never again; or turn proxy auth on. Turning proxy auth off is refused while the API listener binds beyond localhost.
+
+  Every change, and every refused one, is recorded with the operator's GitHub login in an audit store the admin UI reads; a change made in the console is recorded there too. A secret is recorded as changed, never by value. Admin routes MUST NOT show or accept a provider credential, MUST NOT add, replace or remove one, and MUST NOT accept a proxy token an operator types or show one after it is made.
 
 Adding a route to any of these groups, or to the stable surface, requires an explicit decision recorded in `PLAN.md`.
 
@@ -172,9 +193,9 @@ Type safety is part of the contract: no `any`, no `@ts-ignore`, no unsafe `as` c
 Rationale: the proxy translates between multiple schemas and provider APIs, so boundary validation is the primary defense against accidental incompatibility and latent runtime bugs. Operator configuration is trusted but typo-prone; repairing it loudly keeps the service up without hiding the mistake.
 
 ### III. Local-First Safety
-The default runtime posture MUST remain local and conservative. The server MUST bind to localhost by default, and upstream work MUST be canceled when the client disconnects. Any feature that increases exposure or expands attack surface, including remote image fetching or experimental agentic behavior, MUST remain off by default and require explicit opt-in. A login, or any action that adds, replaces or removes a credential, MUST NOT be reachable over HTTP or any other network surface; it is offered only in a local terminal the operator runs.
+The default runtime posture MUST remain local and conservative. The server MUST bind to localhost by default, and upstream work MUST be canceled when the client disconnects. Any feature that increases exposure or expands attack surface, including remote image fetching or experimental agentic behavior, MUST remain off by default and require explicit opt-in. A provider login, or any action that adds, replaces or removes a provider credential, MUST NOT be reachable over HTTP or any other network surface; it is offered only in a local terminal the operator runs. The proxy token is governed by principle I's rules for admin routes.
 
-The admin listener (#367) is such a feature: off by default, and bound to localhost by default. A proxy MUST refuse to start with it bound beyond localhost unless operator sign-in is configured (a GitHub App's client and a session key, read from the environment). Operator sign-in is not a login under the rule above, as it changes no credential. An operator's GitHub token is used once, to learn who they are and which team gives their role, then dropped: never stored, logged or put in a cookie.
+The admin listener (#367) is such a feature: off by default, and bound to localhost by default. A proxy MUST refuse to start with it bound beyond localhost unless operator sign-in is configured (a GitHub App's client and a session key, read from the environment). Operator sign-in is not a login under the rule above, as it changes no credential. An operator's GitHub token is used once, to learn who they are and which team gives their role, then dropped: never stored, logged or put in a cookie. Operators on an owner list read only from the environment are always editors: no admin route can change or remove them, and the admin UI refuses to remove the last editor. The listener's GitHub address and whether it starts come from the config file or the environment, never from an admin route: a changed GitHub address would let whoever runs it sign in as anyone, and turning the listener off from itself would leave a remote proxy with no way in. A change to the listener's host, port or public address that would fail the start checks above is refused.
 
 A shared credential store (#401) is also such a feature, and the one way a provider credential may leave the machine. It MUST be off by default; with it off, pi's `auth.json` is the only store and nothing about credentials changes. With it on:
 - The proxy gives pi a store through pi's credential-store interface and does nothing else with provider credentials, apart from seeding (below): pi decides when to refresh and runs the refresh. A refresh token MUST be spent at most once across every instance and every other process. The store's write holds an exclusive lease, reads the credential's latest version inside it, and writes only if the stored version is still the one it read; a write that finds a newer version is dropped. A refresh MUST NOT start under a lease with less time left than pi's bound on a refresh (15 s in pi 1.5) plus a margin, so a lease can lapse mid-refresh only through a stall or clock skew, and then the conditional write still decides; a lapsed holder's write is conditional like any other, never discarded unread, since pi has already spent the old token. Reads MUST return the latest version, or a copy checked against it.
@@ -190,7 +211,7 @@ Secrets MUST never be echoed in errors or logs. Logs MUST NOT contain message co
 
 Tests MUST never read the developer's pi login or provider credentials. Offline tests run against fixture agent dirs and the local mock provider, and a shared credential store's offline tests against a test double of its backend. A check against a real backend uses a login made for it, never a pool's. Nothing is tested or recorded against a copy of a live login, because refreshing an expired OAuth credential rotates the refresh token under every other copy.
 
-Rationale: the project is designed for personal or workstation-local use. Safety defaults reduce the chance that a convenience feature becomes a security problem. The shared credential store is the exception the redundancy of several proxies needs, and its rules keep pi the only one that uses a credential and the store the only place it goes.
+Rationale: the project is designed for personal use, on a workstation or on a remote machine one operator runs through the admin UI. Safety defaults reduce the chance that a convenience feature becomes a security problem. The shared credential store is the exception the redundancy of several proxies needs, and its rules keep pi the only one that uses a credential and the store the only place it goes.
 
 ### IV. Model and Header Discipline
 Canonical model identifiers MUST remain `provider/model-id` internally. Public model IDs, exposure rules, and provider prefix labels MUST be explicit, configurable, and validated. Exposure MUST follow the configuration exactly as written: model IDs and prefix labels are never normalized, so a mistyped entry matches no model rather than exposing one. Hidden models MUST NOT become reachable through fallback resolution. A provider's extra login (`{provider}-N`, #227) is not a model: its models are the base provider's, exposed once under the base's name, and the login is a routing detail reported under principle VI.
@@ -256,4 +277,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.17.1 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-04
+**Version**: 3.18.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-04
