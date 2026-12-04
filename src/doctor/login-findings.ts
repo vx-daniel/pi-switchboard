@@ -35,6 +35,8 @@ export interface LoginTestsInput {
   readonly now: number
   /** Each login's latest test, in milliseconds since the epoch; a login absent was never tested. */
   readonly lastTested: ReadonlyMap<string, number>
+  /** The logins `routing.logins.disabled` names: no request reaches them, so none is advised. */
+  readonly disabled: readonly string[]
 }
 
 /**
@@ -118,6 +120,7 @@ export function untestedLoginFindings(
 ): Finding[] {
   if (tests === undefined) return []
   return providers.flatMap((login): Finding[] => {
+    if (tests.disabled.includes(login)) return []
     const testedAt = tests.lastTested.get(login)
     if (testedAt === undefined) {
       return [
@@ -130,8 +133,9 @@ export function untestedLoginFindings(
         }
       ]
     }
-    const days = Math.floor((tests.now - testedAt) / MS_PER_DAY)
-    if (days <= LOGIN_TEST_DAYS) return []
+    const since = tests.now - testedAt
+    if (since <= LOGIN_TEST_DAYS * MS_PER_DAY) return []
+    const days = Math.floor(since / MS_PER_DAY)
     return [
       {
         check: 'login-untested',
