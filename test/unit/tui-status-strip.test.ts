@@ -71,6 +71,8 @@ function finishedAt(time: number): FinishedRequest {
     project: null,
     job: null,
     firstEventAt: undefined,
+    attempts: [],
+    usage: undefined,
     startedAt: time - 1000,
     endedAt: time,
     outcome: 'ok',

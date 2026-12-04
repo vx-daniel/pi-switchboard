@@ -21,7 +21,8 @@ export default defineConfig({
     sortImports: true,
     // Prose and generated files stay as written. `openapi.json` is the snapshot
     // `test/integration/openapi-document.test.ts` writes; formatting it would fail the snapshot.
-    ignorePatterns: ['**/*.md', 'pnpm-lock.yaml', 'openapi.json']
+    // `docs/design/` holds design references kept as the designer exported them.
+    ignorePatterns: ['**/*.md', 'pnpm-lock.yaml', 'openapi.json', 'docs/design/']
   },
 
   lint: {
