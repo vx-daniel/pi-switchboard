@@ -45,7 +45,7 @@ export interface LoginChange {
  * @param login - the login the change names
  * @returns every login, or the refusal
  */
-async function knownLogins(login: string): Promise<readonly string[] | Refusal> {
+export async function knownLogins(login: string): Promise<readonly string[] | Refusal> {
   const logins = (await getCredentialStatuses(false)).map((account) => account.provider)
   return logins.includes(login) ? logins : notFound('unknown_login', `There is no login ${login}.`)
 }

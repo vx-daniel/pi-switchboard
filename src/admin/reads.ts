@@ -31,6 +31,7 @@ import { computeModelExposure, type ModelExposureOutcome } from '@proxy/openai/m
 import { type LoginDiagnostic, loginBase } from '@proxy/openai/model-logins'
 import { buildPiModelList, type PiModelList } from '@proxy/openai/models'
 import { activeCooldowns, type Cooldown } from '@proxy/pi/cooldowns'
+import { lastLoginTest, type LoginTestResult } from '@proxy/pi/login-tests'
 import { providerQuota, type ProviderQuota } from '@proxy/pi/quota'
 import {
   getAvailableModels,
@@ -95,6 +96,11 @@ export interface AccountSnapshot extends ProviderCredentialStatus {
    * latest failure; `null` when none called it since the proxy started or they left memory.
    */
   readonly traffic: LoginTraffic | null
+  /**
+   * Its latest test from the admin UI (#431), with when it ran; `null` when it has not been tested
+   * since the proxy started (a restart forgets it).
+   */
+  readonly lastTest: LoginTestResult | null
 }
 
 /** The Models page: the exposed models and aliases, and what the config says about them. */
@@ -169,7 +175,8 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     belowReserve: providerBelowReserve(account.provider, file.routing.reserve, now) ?? null,
     cooldowns: cooldowns.filter((cooldown) => cooldown.provider === account.provider),
     place: places.get(account.provider) ?? null,
-    traffic: traffic.get(account.provider) ?? null
+    traffic: traffic.get(account.provider) ?? null,
+    lastTest: lastLoginTest(account.provider) ?? null
   }))
 }
 

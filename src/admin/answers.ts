@@ -7,7 +7,12 @@
  */
 
 import { configFileProblem, describeConfigFileProblem } from '@proxy/config/schema'
-import type { HTTP_FORBIDDEN, HTTP_OK } from '@proxy/server/http-status'
+import type {
+  HTTP_FORBIDDEN,
+  HTTP_OK,
+  HTTP_SERVICE_UNAVAILABLE,
+  HTTP_TOO_MANY_REQUESTS
+} from '@proxy/server/http-status'
 import {
   HTTP_BAD_REQUEST,
   HTTP_CONFLICT,
@@ -21,7 +26,9 @@ export type RefusalStatus =
   | typeof HTTP_FORBIDDEN
   | typeof HTTP_NOT_FOUND
   | typeof HTTP_CONFLICT
+  | typeof HTTP_TOO_MANY_REQUESTS
   | typeof HTTP_INTERNAL_SERVER_ERROR
+  | typeof HTTP_SERVICE_UNAVAILABLE
 
 /** A refused write: its status, and why. */
 export interface Refusal {
