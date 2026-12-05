@@ -1,137 +1,141 @@
-import { screen, within } from '@testing-library/react'
+import { hourMinute } from '@proxy/admin/web/format'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { login, MINUTE_MS } from './accounts-drawer'
 import { renderApp, stubApi, VIEWER } from './harness'
 
-const HOUR_MS = 3_600_000
-const MINUTE_MS = 60_000
+/**
+ * The login names the table shows, in the order its rows are.
+ *
+ * @returns each row's login name
+ */
+function rowNames(): string[] {
+  return screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => row.querySelector('button')?.textContent ?? '')
+}
 
-describe('the Accounts page', () => {
-  // Catches a login shown without what routing knows of it: its label, kind, place, quota, reserve
-  // and cooldown.
-  test('shows each login with its label, place, quota, reserve and cooldowns', async () => {
-    const now = Date.now()
-    stubApi({
-      '/session': VIEWER,
-      '/accounts': [
-        {
-          provider: 'anthropic',
-          base: 'anthropic',
-          type: 'oauth',
-          source: 'stored',
-          availableModelCount: 12,
-          label: 'work',
-          // 30 s past 2h 10m, so the few milliseconds before the page renders don't round it down.
-          quota: {
-            observedAt: now,
-            windows: [{ name: '5h', used: 0.42, resetsAt: now + 2 * HOUR_MS + 630_000 }]
-          },
-          belowReserve: { window: '7d', left: 0.1, reserve: 0.2 },
-          cooldowns: [{ reason: 'rate_limit', until: now + 5 * 60_000 }],
-          place: { position: 1, count: 2, first: true, disabled: false }
-        },
-        {
-          provider: 'openai-codex',
-          base: 'openai-codex',
-          type: 'oauth',
-          availableModelCount: 8,
-          label: null,
-          quota: null,
-          belowReserve: null,
-          cooldowns: [],
-          place: null
-        },
-        {
-          provider: 'anthropic-2',
-          base: 'anthropic',
-          type: 'oauth',
-          availableModelCount: 12,
-          label: null,
-          quota: null,
-          belowReserve: null,
-          cooldowns: [],
-          place: { position: 2, count: 2, first: false, disabled: true }
-        }
-      ]
-    })
-
-    renderApp('#/accounts')
-
-    const page = within(await screen.findByRole('main'))
-    expect(await page.findByText('work')).toBeTruthy()
-    expect(page.getByText('first of 2')).toBeTruthy()
-    expect(page.getByText('disabled · 2 of 2')).toBeTruthy()
-    expect(page.getByText('42% used · resets in 2h 10m', { exact: false })).toBeTruthy()
-    expect(page.getByText('below its reserve of', { exact: false })).toBeTruthy()
-    expect(page.getByText('Cooling every model after rate_limit', { exact: false })).toBeTruthy()
-    expect(page.getAllByText('subscription')).toHaveLength(3)
-  })
-
-  // Catches a pause shown as a rate limit, or without who paused the login and the time it ends:
-  // the operator reads the pause to know who did it and until when.
-  test('shows a pause by who paused the login, and when it ends', async () => {
+describe('the Accounts table', () => {
+  // Catches a login's status shown as something other than its real cooldown: a paused login says
+  // until when, a cooling one until when and why, a disabled one is disabled, the rest are ok.
+  test('shows the status routing sees: paused, cooling, disabled or ok', async () => {
     const until = Date.now() + 15 * MINUTE_MS
+    const cooling = Date.now() + 5 * MINUTE_MS
     stubApi({
       '/session': VIEWER,
       '/accounts': [
-        {
-          provider: 'groq',
-          base: 'groq',
-          type: 'api_key',
-          availableModelCount: 3,
-          label: null,
-          quota: null,
-          belowReserve: null,
-          cooldowns: [{ reason: 'paused', until, by: 'vx-daniel' }],
-          place: null
-        }
+        login('groq', { cooldowns: [{ reason: 'paused', until, by: 'vx-daniel' }] }),
+        login('groq-2', { cooldowns: [{ reason: 'rate_limit', until: cooling }] }),
+        login('groq-3', { place: { position: 3, count: 3, first: false, disabled: true } }),
+        login('openai', { base: 'openai' })
       ]
     })
 
     renderApp('#/accounts')
 
     const page = within(await screen.findByRole('main'))
-    const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
-    expect(
-      await page.findByText(`Paused by vx-daniel until ${clock.format(until)}`, { exact: true })
-    ).toBeTruthy()
-    expect(page.queryByText('Cooling', { exact: false })).toBeNull()
+    expect(await page.findByText(`paused until ${hourMinute(until)}`)).toBeTruthy()
+    expect(page.getByText(`cooling until ${hourMinute(cooling)}, rate_limit`)).toBeTruthy()
+    expect(page.getByText('disabled', { selector: 'span.badge' })).toBeTruthy()
+    expect(page.getByText('ok', { selector: 'span.badge' })).toBeTruthy()
   })
 
-  // Catches a provider's logins split up by another provider's, as pi lists them: each provider's
-  // logins are shown together, in routing order.
-  test("groups each provider's logins together", async () => {
-    const login = (provider: string, base: string, position: number): Record<string, unknown> => ({
-      provider,
-      base,
-      type: 'oauth',
-      availableModelCount: 1,
-      label: null,
-      quota: null,
-      belowReserve: null,
-      cooldowns: [],
-      place: { position, count: 2, first: position === 1, disabled: false }
-    })
+  // Catches a quota window without when its report was read, or a window of another login shown.
+  test('each quota window says when its report was read', async () => {
     stubApi({
       '/session': VIEWER,
       '/accounts': [
-        login('anthropic-2', 'anthropic', 2),
-        login('openai-codex', 'openai-codex', 1),
-        login('anthropic', 'anthropic', 1)
+        login('groq', {
+          quota: {
+            observedAt: Date.now() - 90_000,
+            windows: [{ name: '5h', used: 0.42 }]
+          }
+        })
       ]
     })
 
     renderApp('#/accounts')
 
-    const page = within(await screen.findByRole('main'))
-    await page.findByRole('heading', { level: 2, name: /openai-codex/u })
-    const cards = page
-      .getAllByRole('heading', { level: 3 })
-      .map((heading) => heading.querySelector('.font-mono')?.textContent)
-    expect(cards).toEqual(['anthropic', 'anthropic-2', 'openai-codex'])
-    expect(
-      page.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    ).toEqual(['anthropic 2 logins', 'openai-codex 1 login'])
+    expect(await screen.findByText('read 1m ago', { exact: false })).toBeTruthy()
+    expect(screen.getAllByText('5h', { exact: false }).length).toBeGreaterThan(0)
+  })
+
+  // Catches a pay-as-you-go login (an API key) shown as a quota that is missing, rather than as
+  // paying as it goes with no usage window to show.
+  test('shows a pay-as-you-go login with no usage window', async () => {
+    stubApi({ '/session': VIEWER, '/accounts': [login('groq')] })
+
+    renderApp('#/accounts')
+
+    expect(await screen.findByText('pay as you go, no usage window')).toBeTruthy()
+  })
+
+  // Catches a column that sorts by another column, a header that sorts nothing, or a second click
+  // that does not flip the order.
+  test('sorts by a column, and flips it on a second click', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [
+        login('groq-2', { place: { position: 2, count: 3, first: false, disabled: false } }),
+        login('groq', { place: { position: 1, count: 3, first: true, disabled: false } }),
+        login('groq-3', { place: { position: 3, count: 3, first: false, disabled: false } })
+      ]
+    })
+
+    renderApp('#/accounts')
+    await screen.findByRole('button', { name: 'groq' })
+    expect(rowNames()).toEqual(['groq-2', 'groq', 'groq-3'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }))
+    expect(rowNames()).toEqual(['groq', 'groq-2', 'groq-3'])
+    fireEvent.click(screen.getByRole('button', { name: /^Account/u }))
+    expect(rowNames()).toEqual(['groq-3', 'groq-2', 'groq'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Order' }))
+    expect(rowNames()).toEqual(['groq', 'groq-2', 'groq-3'])
+    expect(screen.getByRole('columnheader', { name: /^Order/u }).getAttribute('aria-sort')).toBe(
+      'ascending'
+    )
+  })
+
+  // Catches a text filter that matches nothing it should, or a login the text does not name shown.
+  test('filters by a text the name, label or status contains', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [login('groq'), login('groq-2', { label: 'work' }), login('openai')]
+    })
+
+    renderApp('#/accounts')
+    await screen.findByRole('button', { name: 'groq' })
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logins' }), {
+      target: { value: 'WORK' }
+    })
+    expect(rowNames()).toEqual(['groq-2'])
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logins' }), {
+      target: { value: 'openai' }
+    })
+    expect(rowNames()).toEqual(['openai'])
+  })
+
+  // Catches a disabled login kept in the table when hidden, or the others hidden with it.
+  test('hides the disabled logins when asked', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [
+        login('groq', { place: { position: 1, count: 2, first: true, disabled: false } }),
+        login('groq-2', { place: { position: 2, count: 2, first: false, disabled: true } })
+      ]
+    })
+
+    renderApp('#/accounts')
+    await screen.findByRole('button', { name: 'groq' })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide disabled' }))
+
+    expect(rowNames()).toEqual(['groq'])
   })
 
   // Catches an empty proxy shown as a blank page rather than where logins come from.

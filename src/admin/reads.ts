@@ -87,6 +87,8 @@ export interface AccountSnapshot extends ProviderCredentialStatus {
   readonly label: string | null
   /** Its latest quota report, or `null` when it reported none. */
   readonly quota: ProviderQuota | null
+  /** The share of each window it keeps free (`routing.reserve`), or `null` when it keeps none. */
+  readonly reserve: number | null
   /** Why it is below its `routing.reserve`, or `null` when it is not. */
   readonly belowReserve: ReserveSkip | null
   /** Its active cooldowns, the provider's and its models'. */
@@ -175,6 +177,7 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     label: file.labels[account.provider] ?? null,
     quota: providerQuota(account.provider, now) ?? null,
     belowReserve: providerBelowReserve(account.provider, file.routing.reserve, now) ?? null,
+    reserve: file.routing.reserve[account.provider] ?? null,
     cooldowns: cooldowns.filter((cooldown) => cooldown.provider === account.provider),
     place: places.get(account.provider) ?? null,
     traffic: traffic.get(account.provider) ?? null,

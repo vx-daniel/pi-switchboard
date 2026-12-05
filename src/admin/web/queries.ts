@@ -14,6 +14,8 @@ import {
   checked,
   type Doctor,
   DoctorSchema,
+  type Models,
+  ModelsSchema,
   type Overview,
   OverviewSchema,
   readApi,
@@ -108,6 +110,16 @@ export function useAccounts(): UseQueryResult<Account[]> {
     queryFn: () => readApi('/accounts', AccountsSchema),
     refetchInterval: ACCOUNTS_MS
   })
+}
+
+/**
+ * Reads the models every so often: the Accounts drawer lists the models a login serves and the
+ * aliases it is in.
+ *
+ * @returns the models query
+ */
+export function useModels(): UseQueryResult<Models> {
+  return useQuery({ queryKey: ['models'], queryFn: () => readApi('/models', ModelsSchema) })
 }
 
 /**

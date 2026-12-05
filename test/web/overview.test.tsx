@@ -76,7 +76,7 @@ const LOGIN = {
   belowReserve: null,
   cooldowns: [],
   place: null,
-  traffic: { served: 7, tried: 8 }
+  traffic: { served: 7, tried: 8, lastUsedAt: null, lastFailure: null }
 }
 
 describe('the Overview (#439)', () => {

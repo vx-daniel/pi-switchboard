@@ -162,6 +162,8 @@ const AccountSchema = z.looseObject({
   belowReserve: z
     .looseObject({ window: z.string().trim(), left: z.number(), reserve: z.number() })
     .nullable(),
+  /** The share of each window it keeps free (`routing.reserve`), or `null` when it keeps none. */
+  reserve: z.number().nullable().optional(),
   cooldowns: z.array(
     z.looseObject({
       model: z.string().trim().optional(),
@@ -175,7 +177,17 @@ const AccountSchema = z.looseObject({
     .looseObject({ position: z.int(), count: z.int(), first: z.boolean(), disabled: z.boolean() })
     .nullable(),
   /** Its calls among the requests held in memory (#435); `null` before its first. */
-  traffic: z.looseObject({ served: z.int(), tried: z.int() }).nullable().optional(),
+  traffic: z
+    .looseObject({
+      served: z.int(),
+      tried: z.int(),
+      lastUsedAt: z.number().nullable(),
+      lastFailure: z
+        .looseObject({ at: z.number(), failure: z.string().trim().nullable() })
+        .nullable()
+    })
+    .nullable()
+    .optional(),
   /** Its latest test from the admin UI (#431); absent or `null` before one since the start. */
   lastTest: LoginTestSchema.nullable().optional()
 })
