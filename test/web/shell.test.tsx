@@ -202,6 +202,8 @@ describe('the page rail (#438)', () => {
         fileProblem: null,
         settings: [LOG_LEVEL],
         pendingRestart: 1,
+        owners: [],
+        adminAddress: 'http://127.0.0.1:4142',
         configFile: null
       }
     })
@@ -227,6 +229,8 @@ describe('the jump palette (#438)', () => {
         fileProblem: null,
         settings: [LOG_LEVEL],
         pendingRestart: 0,
+        owners: [],
+        adminAddress: 'http://127.0.0.1:4142',
         configFile: null
       }
     })
@@ -276,6 +280,8 @@ describe('the jump palette (#438)', () => {
       fileProblem: null,
       settings: [LOG_LEVEL],
       pendingRestart: 0,
+      owners: [],
+      adminAddress: 'http://127.0.0.1:4142',
       configFile: null
     }
     stubApi({ '/session': VIEWER, '/settings': settings })

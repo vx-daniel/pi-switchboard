@@ -65,6 +65,40 @@ export function TextControl(control: ControlProps<'text'>): ReactElement {
 }
 
 /**
+ * A list of GitHub logins or org/team names, typed separated by commas; saved with its button.
+ *
+ * @param control - the setting and how to save it
+ * @returns the control
+ */
+export function LoginsControl(control: ControlProps<'logins'>): ReactElement {
+  const saved = NamesSchema.safeParse(control.setting.value)
+  const [text, setText] = useState(saved.success ? saved.data.join(', ') : '')
+  return (
+    <div className="flex w-full gap-2">
+      <input
+        className="input input-sm grow"
+        aria-label={control.setting.label}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value)
+        }}
+      />
+      <SaveButton
+        busy={control.busy}
+        onSave={() =>
+          control.save(
+            text
+              .split(',')
+              .map((login) => login.trim())
+              .filter((login) => login !== '')
+          )
+        }
+      />
+    </div>
+  )
+}
+
+/**
  * A whole number within the setting's bounds.
  *
  * @param control - the setting and how to save it

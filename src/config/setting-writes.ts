@@ -18,7 +18,6 @@ import * as z from 'zod'
 
 /** The settings a value can change: all but proxy auth, which is the console's alone. */
 export type WritableSetting = Exclude<SettingKey, 'authToken'>
-
 /** The file's fields, whose schemas the values are checked with. */
 const FIELDS = ProxyConfigSchema.shape
 /** The routing section's fields. */

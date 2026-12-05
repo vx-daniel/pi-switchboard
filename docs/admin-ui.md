@@ -43,6 +43,10 @@ The callback URL must match the admin UI's address exactly: its scheme, host and
 
 The role is checked again on every request, against the lists the proxy runs with: change a list and restart, and someone taken off it has no session from their next request, while someone moved to the viewers is a viewer. A role a team gave lasts as long as that team is listed; a change in the team's members on GitHub shows at the member's next sign-in, since the proxy asks GitHub about teams only then. A session lasts 8 hours at most. To end every session at once, change the session key and restart. The lists are checked in order: editors by login, editor teams, viewers by login, viewer teams; GitHub is asked about a team only when no login before it decided, and only an active membership counts (a pending invitation doesn't).
 
+### Owners (recovery)
+
+Owners are the way back in when the lists are wrong. List GitHub logins in `PI_SWITCHBOARD_ADMIN_OWNERS`, separated by commas or spaces, or in the file `PI_SWITCHBOARD_ADMIN_OWNERS_FILE` names (a Docker secret), then restart. An owner is an editor whatever `adminUi.editors` and `viewers` say, so with owners set `adminUi.editors` may be empty. No admin route can add, change or remove an owner; the Settings page shows them as fixed text. Without owners, the last editor can't be removed, and an empty editors list is refused.
+
 ### 3. Give it its secrets
 
 Three secrets, each from an environment variable or from a file its `_FILE` variable names (such as a Docker secret; a trailing newline is dropped). Never from `proxy-config.json`.
@@ -171,6 +175,7 @@ On the Settings tab, an editor changes what the console's Settings view changes,
 - **Listening beyond this machine** with proxy auth off asks first, as the console does: the page asks you to confirm, and only then saves the address.
 - **Proxy auth is not changed here.** The page shows whether a token is set, never the token; set or clear it in the console (`p`) or the config file.
 - **A config file that can't be read** (bad JSON, a value out of range) is never written over: the page says what is wrong; fix or remove the file first.
+- **The admin UI's own settings** (the Admin UI section): the editors and viewers are lists of logins or teams. The last editor can't be removed unless an owner is set (an empty list is refused with no owner), and changing your own entry asks to confirm. The listener's bind address, port and address are checked as the listener's start checks them: a value they reject is refused with their text, and a valid one asks to confirm and names the address to open after the restart. `adminUi.githubUrl` and `adminUi.enabled` are never changed from here: a changed GitHub address lets whoever runs it sign in as anyone, and turning the listener off leaves no way in. They are edited in `proxy-config.json`.
 
 Every change is logged at `info` under the category `pi-switchboard.admin.audit`: who made it (the GitHub login), the setting, and its value before and after, as the Settings view shows them (proxy auth as `on` or `off`).
 

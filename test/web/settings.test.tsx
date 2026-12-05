@@ -82,6 +82,8 @@ const SETTINGS = {
   fileProblem: null,
   settings: [HOST, STATS, AUTH],
   pendingRestart: 1,
+  owners: [],
+  adminAddress: 'http://127.0.0.1:4142',
   configFile: null
 }
 
@@ -220,5 +222,127 @@ describe('where a setting comes from (#436)', () => {
     stubApi({ '/session': VIEWER, '/settings': SETTINGS })
     renderApp('#/settings')
     expect(await screen.findByText(/There is no usable config file/u)).toBeTruthy()
+  })
+})
+
+/** The admin UI's editors, as a list the editor types. */
+const ADMIN_EDITORS = {
+  key: 'adminEditors',
+  label: 'Editors',
+  section: 'admin',
+  help: 'GitHub logins that may change settings on the admin UI.',
+  saved: 'alice',
+  applies: 'restart',
+  value: ['alice'],
+  source: 'file',
+  defaultValue: [],
+  atDefault: false,
+  input: { kind: 'logins' }
+}
+
+/** The admin address, which an editor changes with a confirmation. */
+const ADMIN_PUBLIC_URL = {
+  key: 'adminPublicUrl',
+  label: 'Admin address',
+  section: 'admin',
+  help: "The address operators open. Empty: the listener's own.",
+  saved: 'http://127.0.0.1:4142',
+  applies: 'restart',
+  value: '',
+  source: 'default',
+  defaultValue: '',
+  atDefault: true,
+  input: { kind: 'text' }
+}
+
+describe('the Admin UI section (#428)', () => {
+  // Catches the editor's own entry removed without the confirmation the proxy asks for: the
+  // question is shown once, and the change is sent again only when the editor confirms it.
+  test("asks to confirm removing one's own entry before it is saved", async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/settings': { ...SETTINGS, settings: [ADMIN_EDITORS] },
+      '/settings/adminEditors': {
+        status: 400,
+        body: {
+          error: {
+            code: 'confirm_required',
+            message: 'This changes your own entry (alice). Confirm to save it.'
+          }
+        }
+      }
+    })
+    renderApp('#/settings')
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Editors' }), {
+      target: { value: 'bob' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(confirm).toHaveBeenCalledWith(
+        'This changes your own entry (alice). Confirm to save it.'
+      )
+    })
+    expect(writesTo(calls, 'PUT', '/settings/adminEditors')).toEqual([
+      { value: ['bob'], confirm: false },
+      { value: ['bob'], confirm: true }
+    ])
+  })
+
+  // Catches a declined confirmation still sending the change, or the listener's address saved
+  // without the operator being asked to confirm the address it moves to.
+  test('a declined confirmation of the address sends nothing more', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/settings': { ...SETTINGS, settings: [ADMIN_PUBLIC_URL] },
+      '/settings/adminPublicUrl': {
+        status: 400,
+        body: {
+          error: {
+            code: 'confirm_required',
+            message:
+              'Confirm to save it: after the restart the admin UI is at https://admin.example.com.'
+          }
+        }
+      }
+    })
+    renderApp('#/settings')
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Admin address' }), {
+      target: { value: 'https://admin.example.com' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(confirm).toHaveBeenCalledTimes(1)
+    })
+    expect(writesTo(calls, 'PUT', '/settings/adminPublicUrl')).toEqual([
+      { value: 'https://admin.example.com', confirm: false }
+    ])
+  })
+
+  // Catches the owners shown as an editable control, or left off the page: they are fixed text
+  // that says only the environment sets them, with the address the listener is at after a restart.
+  test('shows the owners as fixed text and the address after a restart', async () => {
+    stubApi({
+      '/session': EDITOR,
+      '/settings': {
+        ...SETTINGS,
+        settings: [ADMIN_EDITORS],
+        owners: ['carol'],
+        adminAddress: 'https://admin.example.com'
+      }
+    })
+    renderApp('#/settings')
+
+    expect(await screen.findByText('carol')).toBeTruthy()
+    expect(screen.getByText(/only the environment changes them/u)).toBeTruthy()
+    expect(screen.getByText('https://admin.example.com')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Owners' })).toBeNull()
   })
 })

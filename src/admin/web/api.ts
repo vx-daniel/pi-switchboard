@@ -407,6 +407,7 @@ const SettingInputSchema = z.discriminatedUnion('kind', [
   z.looseObject({ kind: z.literal('many'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('prefixes'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('shares'), options: z.array(z.string().trim()) }),
+  z.looseObject({ kind: z.literal('logins') }),
   z.looseObject({ kind: z.literal('console') })
 ])
 
@@ -414,7 +415,7 @@ const SettingInputSchema = z.discriminatedUnion('kind', [
 const SettingSchema = z.looseObject({
   key: z.string().trim(),
   label: z.string().trim(),
-  section: z.enum(['server', 'features', 'auth', 'models', 'routing']),
+  section: z.enum(['server', 'features', 'auth', 'models', 'routing', 'admin']),
   help: z.string().trim(),
   saved: z.string().trim(),
   running: z.string().trim().optional(),
@@ -433,6 +434,8 @@ export const SettingsSchema = z.looseObject({
   fileProblem: z.string().trim().nullable(),
   settings: z.array(SettingSchema),
   pendingRestart: z.int(),
+  owners: z.array(z.string().trim()),
+  adminAddress: z.string().trim(),
   configFile: z.record(z.string(), z.unknown()).nullable()
 })
 /** The Settings page's data. */

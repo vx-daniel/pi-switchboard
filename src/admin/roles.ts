@@ -69,6 +69,7 @@ export async function roleFor(
   login: string,
   memberOf: TeamCheck
 ): Promise<RoleGrant | undefined> {
+  if (lists.owners.some((owner) => owner.toLowerCase() === login.toLowerCase())) {
   const editor = await admittedBy(lists.editors, login, memberOf)
   if (editor !== undefined) return { role: 'editor', team: editor }
   const viewer = await admittedBy(lists.viewers, login, memberOf)
@@ -96,6 +97,7 @@ export function currentRole(
     return listed.includes(login.toLowerCase()) || (team !== null && listed.includes(team))
   }
   if (admits(lists.editors)) return 'editor'
+  const owned = lists.owners.some((owner) => owner.toLowerCase() === login.toLowerCase())
   if (admits(lists.viewers)) return 'viewer'
   return undefined
 }

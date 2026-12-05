@@ -1991,6 +1991,8 @@ no setting loosens them.
 
 ### Admin UI (#367)
 
+**Owners (#428).** `PI_SWITCHBOARD_ADMIN_OWNERS` (or `_FILE`) lists GitHub logins that are editors whatever `adminUi.editors` and `viewers` say. They come from the environment only: no admin route adds, changes or removes one, and the Settings page shows them as fixed text. They are the recovery path, so with owners set the editors list may be empty; without them the last editor can't be removed. The admin UI's own settings (editors, viewers, bind address, port and address) are written through the Settings API under the console's confirm rules: a change to one's own entry and a change of listener address each need `confirm`, and an address the start checks reject is refused with their text. `adminUi.githubUrl` and `adminUi.enabled` are never written from an admin route.
+
 Status: phase 1 is built: the listener, sign-in, the read API and the read-only pages (constitution 3.13.0
 admits them). The first slice moved the settings model the console's Settings view renders into
 `src/config/settings.ts`, so the console and the admin UI share one list of settings, their

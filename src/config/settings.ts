@@ -11,9 +11,15 @@
  * are edited beside what they name; `lifetime` and `zed` matter only to the pi package and are
  * left out.
  *
+ * The admin UI's own settings (#428, section `admin`) are listed by the admin UI alone
+ * ({@link CONSOLE_SETTING_KEYS} leaves them out): the console runs no admin listener, so its
+ * restart would apply none of them. `adminUi.enabled` and `adminUi.githubUrl` are not listed: no
+ * admin route may change them, and the console has no use for them.
+ *
  * @packageDocumentation
  */
 
+import { listenerOrigin } from '@proxy/config/admin'
 import type { CliOverrides, ServerConfig } from '@proxy/config/env'
 import { BYTES_PER_MB, type ProxyConfig } from '@proxy/config/schema'
 import { MS_PER_SECOND } from '@proxy/utils/time'
@@ -38,14 +44,39 @@ export const SETTING_KEYS = [
   'customModels',
   'providerPrefixes',
   'reserve',
-  'loginFallbackOn'
+  'loginFallbackOn',
+  'adminEditors',
+  'adminViewers',
+  'adminHost',
+  'adminPort',
+  'adminPublicUrl'
 ] as const
 
 /** One of the settings the view lists. */
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
+/** The admin UI's own settings (#428), which the console leaves out. */
+type AdminSettingKey = Extract<SettingKey, `admin${string}`>
+
+/** One of the settings the console lists: all but the admin UI's. */
+export type ConsoleSettingKey = Exclude<SettingKey, AdminSettingKey>
+
+/**
+ * Says whether a setting is one the console lists.
+ *
+ * @param key - the setting
+ * @returns whether it is not one of the admin UI's own
+ */
+function isConsoleSetting(key: SettingKey): key is ConsoleSettingKey {
+  return !key.startsWith('admin')
+}
+
+/** The settings the console lists, in its order: all but the admin UI's own (#428). */
+export const CONSOLE_SETTING_KEYS: readonly ConsoleSettingKey[] =
+  SETTING_KEYS.filter(isConsoleSetting)
+
 /** The groups of settings an editor lists them in. */
-export type Section = 'server' | 'features' | 'auth' | 'models' | 'routing'
+export type Section = 'server' | 'features' | 'auth' | 'models' | 'routing' | 'admin'
 
 /** When a change to a setting applies. */
 export type Applies = 'live' | 'restart'
@@ -56,7 +87,8 @@ const SECTIONS: Readonly<Record<Section, { readonly title: string; readonly appl
   features: { title: 'FEATURES', applies: 'restart' },
   auth: { title: 'PROXY AUTH', applies: 'live' },
   models: { title: 'MODELS', applies: 'live' },
-  routing: { title: 'ROUTING', applies: 'live' }
+  routing: { title: 'ROUTING', applies: 'live' },
+  admin: { title: 'ADMIN UI', applies: 'restart' }
 }
 
 /** What the heading says about when its settings apply. */
@@ -273,6 +305,49 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
     label: 'Login fallback',
     help: "The failures that move a request to the next login of the model's provider.",
     saved: (file) => listed(file.routing.logins.fallbackOn)
+  },
+  adminEditors: {
+    section: 'admin',
+    label: 'Editors',
+    help: 'GitHub logins and org/team names that may change settings on the admin UI. The owners are editors besides them, so with owners set the list may be empty.',
+    saved: (file) => listed(file.adminUi.editors),
+    running: (config) => listed(config.adminUi.editors),
+    env: 'PI_SWITCHBOARD_ADMIN_EDITORS'
+  },
+  adminViewers: {
+    section: 'admin',
+    label: 'Viewers',
+    help: 'GitHub logins and org/team names that may only read the admin UI.',
+    saved: (file) => listed(file.adminUi.viewers),
+    running: (config) => listed(config.adminUi.viewers),
+    env: 'PI_SWITCHBOARD_ADMIN_VIEWERS'
+  },
+  adminHost: {
+    section: 'admin',
+    label: 'Admin bind address',
+    help: 'Where the admin listener listens. Beyond this machine its address must be https.',
+    saved: (file) => file.adminUi.host,
+    running: (config) => config.adminUi.host,
+    env: 'PI_SWITCHBOARD_ADMIN_HOST'
+  },
+  adminPort: {
+    section: 'admin',
+    label: 'Admin port',
+    help: "The admin listener's TCP port, apart from the API's, 1 to 65535.",
+    saved: (file) => String(file.adminUi.port),
+    running: (config) => String(config.adminUi.port),
+    env: 'PI_SWITCHBOARD_ADMIN_PORT'
+  },
+  adminPublicUrl: {
+    section: 'admin',
+    label: 'Admin address',
+    help: "The address operators open, which GitHub returns them to after sign-in: an origin, such as https://admin.example.com. Empty: the listener's own.",
+    saved: (file) =>
+      file.adminUi.publicUrl === ''
+        ? listenerOrigin(file.adminUi.host, file.adminUi.port)
+        : new URL(file.adminUi.publicUrl).origin,
+    running: (config) => config.adminUi.publicUrl,
+    env: 'PI_SWITCHBOARD_ADMIN_URL'
   }
 }
 
