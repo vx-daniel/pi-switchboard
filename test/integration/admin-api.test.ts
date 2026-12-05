@@ -8,6 +8,7 @@ import { createSealer } from '@proxy/admin/sealed'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
 import { createApp } from '@proxy/server/app'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -64,7 +65,11 @@ function adminApp(overrides: Partial<AdminAppOptions> = {}): Hono {
   return createAdminApp({
     settings: { ...settings, signIn },
     fetch: () => Promise.reject(new Error('GitHub is not asked by the API')),
-    server: { running: testConfig(), overrides: {}, proxyAuth: false },
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    },
     ...overrides
   })
 }

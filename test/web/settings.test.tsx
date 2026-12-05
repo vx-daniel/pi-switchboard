@@ -43,7 +43,7 @@ const AUTH = {
   source: 'file',
   defaultValue: null,
   atDefault: true,
-  input: { kind: 'console' }
+  input: { kind: 'token', beyondLoopback: false }
 }
 
 /** A setting the file changed from its default. */
@@ -120,7 +120,7 @@ describe('the Settings page', () => {
     await waitFor(() => {
       expect(writesTo(calls, 'PUT', '/settings/stats')).toEqual([{ value: false, confirm: false }])
     })
-    expect(screen.getByText('Change it in the console (p).')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Generate new token' })).toBeTruthy()
   })
 
   // Catches listening beyond loopback with auth off saved without asking, or asked again and again
@@ -167,7 +167,9 @@ describe('where a setting comes from (#436)', () => {
     renderApp('#/settings')
 
     expect(
-      await screen.findByText('Locked: --port sets it. Change it there, then restart.')
+      await screen.findByText(
+        "Locked: --port sets it, so the admin UI can't change it. Change it there, then restart."
+      )
     ).toBeTruthy()
     expect(screen.getByText('set by --port')).toBeTruthy()
     expect(screen.queryByRole('spinbutton', { name: 'Port' })).toBeNull()
@@ -210,13 +212,13 @@ describe('where a setting comes from (#436)', () => {
       '/session': VIEWER,
       '/settings': {
         ...SETTINGS,
-        configFile: { port: 4141, authToken: '•••• (set in the console)' }
+        configFile: { port: 4141, authToken: '•••• (set)' }
       }
     })
     const { unmount } = renderApp('#/settings')
 
     const file = await screen.findByRole('region', { name: /CONFIG FILE/u })
-    expect(file.textContent).toContain('"authToken": "•••• (set in the console)"')
+    expect(file.textContent).toContain('"authToken": "•••• (set)"')
     unmount()
 
     stubApi({ '/session': VIEWER, '/settings': SETTINGS })

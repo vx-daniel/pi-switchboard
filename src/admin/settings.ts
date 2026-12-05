@@ -5,8 +5,9 @@
  *
  * @remarks
  * Writes are checked by `src/config/setting-writes.ts` with the schemas the file is loaded with.
- * Proxy auth is shown (on or off, never the token) but not written: the token is a credential and
- * stays in the console (constitution III). A file that can't be read or parsed is never written
+ * Proxy auth is shown (on or off, never the token). An editor makes a token, or turns auth off,
+ * with the Proxy auth row's own routes (`src/admin/proxy-token.ts`, #430), never by typing one
+ * (constitution III). A file that can't be read or parsed is never written
  * over, as in the console. The audit line names the operator, the setting and its value before and
  * after, as the Settings view shows values, so it never holds a token.
  *
@@ -42,6 +43,7 @@ import {
   FailureClassSchema,
   getConfigPath,
   intBounds,
+  isLoopbackHost,
   loadConfigFromFile,
   ModelExposureModeSchema,
   rawConfigFile,
@@ -82,7 +84,7 @@ export type SettingInput =
   | { readonly kind: 'prefixes'; readonly options: readonly string[] }
   | { readonly kind: 'shares'; readonly options: readonly string[] }
   | { readonly kind: 'logins' }
-  | { readonly kind: 'console' }
+  | { readonly kind: 'token'; readonly beyondLoopback: boolean }
 
 /** One setting on the page. */
 export interface SettingEntry extends SettingRow {
@@ -130,6 +132,13 @@ interface Choices {
 }
 
 /**
+ * What an input may depend on: the choices, and whether the API listener binds beyond this machine.
+ */
+interface InputContext extends Choices {
+  readonly beyondLoopback: boolean
+}
+
+/**
  * Reads what the settings' choices are drawn from: the available models, their providers, and the
  * logins pi has.
  *
@@ -149,7 +158,7 @@ async function readChoices(): Promise<Choices> {
 const SWITCH_INPUT: SettingInput = { kind: 'switch' }
 
 /** Each setting's input, from the choices drawn from the proxy's models and logins. */
-const INPUTS: Readonly<Record<SettingKey, (choices: Choices) => SettingInput>> = {
+const INPUTS: Readonly<Record<SettingKey, (context: InputContext) => SettingInput>> = {
   host: () => ({ kind: 'text' }),
   port: () => ({ kind: 'int', ...intBounds(FIELDS.port) }),
   maxBodySizeMb: () => ({ kind: 'int', ...intBounds(FIELDS.maxBodySizeMb) }),
@@ -164,16 +173,16 @@ const INPUTS: Readonly<Record<SettingKey, (choices: Choices) => SettingInput>> =
   defaultReasoningEffort: () => ({ kind: 'choice', options: ReasoningEffortSchema.options }),
   publicModelIdMode: () => ({ kind: 'choice', options: PublicModelIdModeSchema.options }),
   modelExposureMode: () => ({ kind: 'choice', options: ModelExposureModeSchema.options }),
-  customModels: (choices) => ({ kind: 'many', options: choices.models }),
-  providerPrefixes: (choices) => ({ kind: 'prefixes', options: choices.providers }),
-  reserve: (choices) => ({ kind: 'shares', options: choices.logins }),
+  customModels: (context) => ({ kind: 'many', options: context.models }),
+  providerPrefixes: (context) => ({ kind: 'prefixes', options: context.providers }),
+  reserve: (context) => ({ kind: 'shares', options: context.logins }),
   loginFallbackOn: () => ({ kind: 'many', options: FailureClassSchema.options }),
   adminEditors: () => ({ kind: 'logins' }),
   adminViewers: () => ({ kind: 'logins' }),
   adminHost: () => ({ kind: 'text' }),
   adminPort: () => ({ kind: 'int', ...intBounds(AdminUiConfigSchema.shape.port) }),
   adminPublicUrl: () => ({ kind: 'text' }),
-  authToken: () => ({ kind: 'console' })
+  authToken: ({ beyondLoopback }) => ({ kind: 'token', beyondLoopback })
 }
 
 /**
@@ -188,10 +197,14 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
   const file = loadConfigFromFile()
   const authInvalid = configFileAuthTokenInvalid()
   const choices = await readChoices()
+  const inputContext: InputContext = {
+    ...choices,
+    beyondLoopback: !isLoopbackHost(server.running.host)
+  }
   const rows = settingRows({
     file,
     running: server.running,
-    authOn: server.proxyAuth,
+    authOn: server.proxyAuth.current().kind === 'token',
     authInvalid,
     overrides: server.overrides
   })
@@ -209,7 +222,7 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
         source: settingSource(row.key, raw, server.overrides),
         defaultValue,
         atDefault: JSON.stringify(value) === JSON.stringify(defaultValue),
-        input: INPUTS[row.key](choices)
+        input: INPUTS[row.key](inputContext)
       }
     }),
     pendingRestart: pendingRestart(rows),
@@ -255,8 +268,8 @@ function writableKey(key: string, overrides: SettingOverrides): WritableSetting 
   if (setting === undefined) return notFound('unknown_setting', `There is no setting ${key}.`)
   if (!isWritableSetting(setting)) {
     return badRequest(
-      'console_only',
-      'Proxy auth is a credential: change it in the console (pi-switchboard tui, p).'
+      'use_token_route',
+      'Proxy auth changes through its own route: the Proxy auth row, which makes a new token or turns auth off. A token typed in is never accepted.'
     )
   }
   const override = overrides[setting]
@@ -288,7 +301,7 @@ export async function changeSetting(
   if (unusable !== undefined) return unusable
   const file = loadConfigFromFile()
   const written = writeSetting(file, key, change.value, {
-    authOn: server.proxyAuth,
+    authOn: server.proxyAuth.current().kind === 'token',
     confirmed: change.confirmed
   })
   if (!written.ok) {

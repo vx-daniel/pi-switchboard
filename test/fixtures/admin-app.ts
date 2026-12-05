@@ -13,6 +13,7 @@ import type { AdminServerFacts } from '@proxy/admin/reads'
 import { createSealer } from '@proxy/admin/sealed'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 
 import { testConfig } from '../helpers'
@@ -56,7 +57,12 @@ export function adminApp(
   if (signIn === undefined) throw new Error('sign-in should be configured')
   return createAdminApp({
     settings: { ...settings, signIn },
-    server: { running: testConfig(), overrides: {}, proxyAuth: false, ...server },
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' }),
+      ...server
+    },
     now
   })
 }

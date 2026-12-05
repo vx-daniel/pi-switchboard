@@ -78,7 +78,7 @@ export async function statusSnapshot(
   return {
     version: packageJson.version,
     address: `${server.running.host}:${String(server.running.port)}`,
-    proxyAuth: server.proxyAuth ? 'token' : 'off',
+    proxyAuth: server.proxyAuth.current().kind === 'token' ? 'token' : 'off',
     beyondLoopback: !isLoopbackHost(server.running.host),
     uptimeMs: Math.round(process.uptime() * MS_PER_SECOND),
     available: available.length,

@@ -93,7 +93,7 @@ describe('admin settings', () => {
           key: 'authToken',
           saved: 'on',
           value: null,
-          input: { kind: 'console' }
+          input: { kind: 'token', beyondLoopback: false }
         }),
         expect.objectContaining({
           key: 'port',
@@ -145,7 +145,7 @@ describe('admin settings', () => {
       key: 'authToken',
       body: { value: 'x' },
       status: 400,
-      code: 'console_only'
+      code: 'use_token_route'
     },
     {
       refused: 'a timeout out of range',
@@ -309,7 +309,7 @@ describe('admin settings', () => {
       expect(JSON.parse(text)).toMatchObject({
         configFile: {
           port: 4141,
-          authToken: '•••• (set in the console)',
+          authToken: '•••• (set)',
           usageExport: {
             otlp: {
               endpoint: 'http://127.0.0.1:4318/ingest?••••',

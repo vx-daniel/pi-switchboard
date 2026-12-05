@@ -26,6 +26,7 @@ import {
   setLoginOrder
 } from '@proxy/admin/logins'
 import { addOverview } from '@proxy/admin/overview'
+import { issueProxyToken, turnOffProxyAuth } from '@proxy/admin/proxy-token'
 import {
   accountsSnapshot,
   type AdminServerFacts,
@@ -487,6 +488,25 @@ const EDITOR_ONLY = {
 } as const
 
 /**
+ * Adds the proxy token routes (#430): an editor generates a new token, which the answer carries
+ * once, or turns proxy auth off. Every admin answer is `no-store` (`src/admin/app.ts`).
+ *
+ * @param api - the API app
+ * @param deps - what the API reads with
+ */
+function addProxyToken(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  api.post('/proxy-token', (context) => {
+    const answer = issueProxyToken(deps.server, context.get('session').login)
+    return context.json(answer.body, answer.status)
+  })
+
+  api.delete('/proxy-token', (context) => {
+    const answer = turnOffProxyAuth(deps.server, context.get('session').login)
+    return context.json(answer.body, answer.status)
+  })
+}
+
+/**
  * Creates the API, to mount at `/admin/api`.
  *
  * @param deps - what it reads with
@@ -534,6 +554,7 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addRequests(api, deps)
   addPages(api, deps)
   addSettings(api, deps)
+  addProxyToken(api, deps)
   addAliases(api)
   addLogins(api, deps)
   addBudgets(api)

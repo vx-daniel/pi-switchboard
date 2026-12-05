@@ -1,15 +1,16 @@
 /**
  * The Settings page (#367, phase 2): `proxy-config.json`'s settings, grouped as the console's
  * Settings view groups them. An editor changes them here; a viewer only reads them. Proxy auth
- * shows whether a token is set and is changed in the console only. Each setting says where its
- * value comes from (#436): a flag or env var locks it, and one changed from its default can be put
- * back; the file itself shows at the foot, the token masked.
+ * shows whether it is on; an editor makes a new token or turns it off in its row (#430).
+ * Each setting says where its value comes from (#436): a flag or env var locks it, and one changed
+ * from its default can be put back; the file itself shows at the foot, the token masked.
  *
  * @packageDocumentation
  */
 
 import { ApiError, putSetting, type Setting, type Settings } from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
+import { ProxyAuthActions } from '@proxy/admin/web/proxy-auth-actions'
 import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
 import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/router'
 import {
@@ -61,7 +62,7 @@ function Control(edit: {
   readonly setting: Setting
   readonly save: (value: unknown) => void
   readonly busy: boolean
-}): ReactElement {
+}): ReactElement | null {
   const { setting, save, busy } = edit
   const { input } = setting
   switch (input.kind) {
@@ -81,9 +82,10 @@ function Control(edit: {
       return <SharesControl setting={{ ...setting, input }} save={save} busy={busy} />
     case 'logins':
       return <LoginsControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'console':
+    case 'token':
     default:
-      return <span className="text-sm text-base-content/60">Change it in the console (p).</span>
+      // A token's actions are the row's own, given by RowEdit: no control here.
+      return null
   }
 }
 
@@ -99,7 +101,7 @@ function Provenance(tags: { readonly setting: Setting }): ReactElement {
   const { setting } = tags
   // A flag or env var holds it: the file's value isn't what runs, so "edited" would mislead.
   const edited =
-    !setting.atDefault && setting.input.kind !== 'console' && setting.override === undefined
+    !setting.atDefault && setting.input.kind !== 'token' && setting.override === undefined
   return (
     <>
       {setting.running === undefined ? null : (
@@ -147,11 +149,20 @@ function RowEdit(edit: {
   if (setting.override !== undefined) {
     return (
       <span className="text-sm text-base-content/60">
-        Locked: {setting.override} sets it. Change it there, then restart.
+        Locked: {setting.override} sets it, so the admin UI can't change it. Change it there, then
+        restart.
       </span>
     )
   }
-  const resettable = !setting.atDefault && setting.input.kind !== 'console'
+  if (setting.input.kind === 'token') {
+    return (
+      <ProxyAuthActions
+        on={(setting.running ?? setting.saved) === 'on'}
+        beyondLoopback={setting.input.beyondLoopback}
+      />
+    )
+  }
+  const resettable = !setting.atDefault
   return (
     <div className="flex flex-wrap items-center gap-2">
       {/* Keyed by the saved value: the text, number and list controls keep a draft, which a reset
