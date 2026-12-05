@@ -15,6 +15,7 @@
 
 import { getLogLevels } from '@logtape/logtape'
 import { recordChange } from '@proxy/activity/trail'
+import { adminWriteRefusal } from '@proxy/admin/admin-ui-settings'
 import {
   badRequest,
   fileUnusable,
@@ -32,6 +33,8 @@ import {
   settingSource,
   settingValue
 } from '@proxy/admin/setting-sources'
+import { resolveAdminUi } from '@proxy/config/admin'
+import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
@@ -78,6 +81,7 @@ export type SettingInput =
   | { readonly kind: 'many'; readonly options: readonly string[] }
   | { readonly kind: 'prefixes'; readonly options: readonly string[] }
   | { readonly kind: 'shares'; readonly options: readonly string[] }
+  | { readonly kind: 'logins' }
   | { readonly kind: 'console' }
 
 /** One setting on the page. */
@@ -104,6 +108,10 @@ export interface SettingsSnapshot {
   readonly settings: readonly SettingEntry[]
   /** Settings saved but not running, which a restart would apply. */
   readonly pendingRestart: number
+  /** The owners (#428): editors whatever the lists say; from the environment, shown, never written. */
+  readonly owners: readonly string[]
+  /** The address the admin UI is at after a restart, which the admin address setting names. */
+  readonly adminAddress: string
   /** The file as the proxy reads it, every field, the token masked; `null` without a usable file. */
   readonly configFile: Record<string, unknown> | null
 }
@@ -160,6 +168,11 @@ const INPUTS: Readonly<Record<SettingKey, (choices: Choices) => SettingInput>> =
   providerPrefixes: (choices) => ({ kind: 'prefixes', options: choices.providers }),
   reserve: (choices) => ({ kind: 'shares', options: choices.logins }),
   loginFallbackOn: () => ({ kind: 'many', options: FailureClassSchema.options }),
+  adminEditors: () => ({ kind: 'logins' }),
+  adminViewers: () => ({ kind: 'logins' }),
+  adminHost: () => ({ kind: 'text' }),
+  adminPort: () => ({ kind: 'int', ...intBounds(AdminUiConfigSchema.shape.port) }),
+  adminPublicUrl: () => ({ kind: 'text' }),
   authToken: () => ({ kind: 'console' })
 }
 
@@ -200,7 +213,9 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
       }
     }),
     pendingRestart: pendingRestart(rows),
-    configFile: raw === undefined ? null : configFileView(file, authInvalid)
+    configFile: raw === undefined ? null : configFileView(file, authInvalid),
+    owners: server.running.adminUi.owners,
+    adminAddress: resolveAdminUi(file.adminUi, process.env).publicUrl
   }
 }
 
@@ -215,6 +230,17 @@ export interface SettingChange {
 }
 
 /**
+ * Settings the admin UI never changes, with why (#428): a changed GitHub address lets whoever runs
+ * it sign in as anyone, and turning the listener off leaves no way in.
+ */
+const NOT_FROM_ADMIN_UI: Readonly<Partial<Record<string, string>>> = {
+  'adminUi.githubUrl':
+    'adminUi.githubUrl is never changed from the admin UI: a changed address lets whoever runs it sign in as anyone. Change it in proxy-config.json.',
+  'adminUi.enabled':
+    'adminUi.enabled is never changed from the admin UI: turning the listener off leaves no way in. Change it in proxy-config.json.'
+}
+
+/**
  * Finds the setting a write names, if it is one a value can change: not proxy auth, and not one a
  * flag or env var sets, which wins over the file.
  *
@@ -223,6 +249,8 @@ export interface SettingChange {
  * @returns the setting, or the answer refusing it
  */
 function writableKey(key: string, overrides: SettingOverrides): WritableSetting | Refusal {
+  const notFromAdminUi = Object.hasOwn(NOT_FROM_ADMIN_UI, key) ? NOT_FROM_ADMIN_UI[key] : undefined
+  if (notFromAdminUi !== undefined) return badRequest('not_from_admin_ui', notFromAdminUi)
   const setting = SETTING_KEYS.find((candidate) => candidate === key)
   if (setting === undefined) return notFound('unknown_setting', `There is no setting ${key}.`)
   if (!isWritableSetting(setting)) {
@@ -270,6 +298,12 @@ export async function changeSetting(
     )
   }
   if (JSON.stringify(written.file) !== JSON.stringify(file)) {
+    const refusal = adminWriteRefusal(key, file, written.file, {
+      login: change.login,
+      confirmed: change.confirmed,
+      env: process.env
+    })
+    if (refusal !== undefined) return refusal
     if (!saveConfigToFile(written.file)) return notWritten()
     const before = savedText(file, key)
     const after = savedText(written.file, key)

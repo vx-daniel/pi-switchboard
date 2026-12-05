@@ -1,7 +1,7 @@
 import { currentRole, roleFor, type TeamCheck } from '@proxy/admin/roles'
 import { describe, expect, test } from 'vite-plus/test'
 
-const LISTS = { editors: ['Alice', 'my-org/Ops'], viewers: ['bob', 'my-org/readers'] }
+const LISTS = { editors: ['Alice', 'my-org/Ops'], viewers: ['bob', 'my-org/readers'], owners: [] }
 
 /**
  * Makes a team check that admits the given teams and records each team it is asked about.
@@ -96,5 +96,29 @@ describe('currentRole', () => {
     { who: 'a login now only among the viewers', login: 'bob', team: 'my-org/gone', role: 'viewer' }
   ])('$who', ({ login, team, role }) => {
     expect(currentRole(LISTS, login, team)).toBe(role)
+  })
+})
+
+describe('owners', () => {
+  // Catches an owner who is not an editor whatever the lists say (#428): with no entry in either
+  // list, an owner signs in as an editor and no team is asked about.
+  test('an owner signs in as an editor without a list entry or a team', async () => {
+    const teams = teamsOf([])
+    const lists = { editors: [], viewers: [], owners: ['Carol'] }
+
+    expect(await roleFor(lists, 'carol', teams.check)).toEqual({ role: 'editor', team: null })
+    expect(teams.asked).toEqual([])
+  })
+
+  // Catches an owner whose role a session keeps as the lists say (#383): an owner is an editor
+  // even when a viewer entry names them, and loses the role only when the environment stops
+  // naming them.
+  test('an owner keeps the editor role whatever the lists say', () => {
+    expect(currentRole({ editors: [], viewers: ['carol'], owners: ['Carol'] }, 'carol', null)).toBe(
+      'editor'
+    )
+    expect(currentRole({ editors: [], viewers: ['carol'], owners: [] }, 'carol', null)).toBe(
+      'viewer'
+    )
   })
 })

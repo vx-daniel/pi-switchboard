@@ -15,6 +15,7 @@ import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/rou
 import {
   ChoiceControl,
   IntControl,
+  LoginsControl,
   ManyControl,
   PrefixesControl,
   SharesControl,
@@ -30,7 +31,8 @@ const SECTIONS = [
   { id: 'features', title: 'Features' },
   { id: 'auth', title: 'Proxy auth' },
   { id: 'models', title: 'Models' },
-  { id: 'routing', title: 'Routing' }
+  { id: 'routing', title: 'Routing' },
+  { id: 'admin', title: 'Admin UI' }
 ] as const
 
 /** When a section's settings apply, as the page says it. */
@@ -77,6 +79,8 @@ function Control(edit: {
       return <PrefixesControl setting={{ ...setting, input }} save={save} busy={busy} />
     case 'shares':
       return <SharesControl setting={{ ...setting, input }} save={save} busy={busy} />
+    case 'logins':
+      return <LoginsControl setting={{ ...setting, input }} save={save} busy={busy} />
     case 'console':
     default:
       return <span className="text-sm text-base-content/60">Change it in the console (p).</span>
@@ -213,6 +217,35 @@ function SettingRow(row: {
   )
 }
 
+/**
+ * What the Admin UI section says beside its rows: the owners, fixed here because only the
+ * environment sets them (#428), and the address the admin UI is at after a restart.
+ *
+ * @param note - the owners and the address
+ * @param note.owners - the owners' logins
+ * @param note.address - the address after a restart
+ * @returns the note
+ */
+function AdminNote(note: {
+  readonly owners: readonly string[]
+  readonly address: string
+}): ReactElement {
+  return (
+    <div className="flex flex-col gap-1 py-3 text-sm text-base-content/60">
+      <p>
+        Owners, from PI_SWITCHBOARD_ADMIN_OWNERS:{' '}
+        <span className="font-mono">
+          {note.owners.length === 0 ? 'none' : note.owners.join(', ')}
+        </span>
+        . They are always editors, and only the environment changes them.
+      </p>
+      <p>
+        After a restart the admin UI is at <span className="font-mono">{note.address}</span>.
+      </p>
+    </div>
+  )
+}
+
 /** The config file view's indent: two spaces, narrower on the page than the file's tabs. */
 const FILE_INDENT = 2
 
@@ -310,6 +343,9 @@ function SettingsView(view: {
                 }}
               />
             ))}
+            {section.id === 'admin' ? (
+              <AdminNote owners={settings.owners} address={settings.adminAddress} />
+            ) : null}
           </section>
         )
       })}

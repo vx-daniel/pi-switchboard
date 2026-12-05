@@ -80,6 +80,7 @@ Environment variables with no flag or file key:
 | `NO_COLOR` | Any value but empty turns off the console's colors and the pretty log's |
 | `PI_CACHE_RETENTION` | pi's own: `long` asks every provider that has one for its longer prompt cache. pi reads it from the proxy's environment; `pi-switchboard doctor` reads it from its own to judge whether that pays ([Retention](caching.md#retention)) |
 | `PI_SWITCHBOARD_GITHUB_CLIENT_ID`, `PI_SWITCHBOARD_GITHUB_CLIENT_SECRET`, `PI_SWITCHBOARD_ADMIN_SESSION_KEY` (each also as `…_FILE`) | The admin UI's sign-in: its GitHub App and the key that signs its cookies ([Give it its secrets](admin-ui.md#3-give-it-its-secrets)) |
+| `PI_SWITCHBOARD_ADMIN_OWNERS` (also as `…_FILE`) | The admin UI's owners: GitHub logins, comma or space separated, always editors whatever `adminUi.editors` and `viewers` say. Environment only (no admin route changes them); with owners set, `adminUi.editors` may be empty ([owners](admin-ui.md#owners-recovery)) |
 
 ## A complete `proxy-config.json`
 

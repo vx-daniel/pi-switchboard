@@ -40,6 +40,9 @@ const SIGN_IN_ENV = {
   sessionKey: 'PI_SWITCHBOARD_ADMIN_SESSION_KEY'
 } as const
 
+/** The env var that lists the admin UI's owners (#428), also readable from `<name>_FILE`. */
+const OWNERS_ENV = 'PI_SWITCHBOARD_ADMIN_OWNERS'
+
 /** The operator's GitHub App and the key that signs the admin UI's cookies. */
 export interface AdminSignIn {
   /** The GitHub App's client ID. */
@@ -68,6 +71,8 @@ export interface AdminUiSettings {
   readonly editors: readonly string[]
   /** Logins and teams that may only read. */
   readonly viewers: readonly string[]
+  /** Logins that are editors whatever the lists say (#428): from the environment only. */
+  readonly owners: readonly string[]
   /** The sign-in secrets; `undefined` when any is missing (see {@link adminUiProblems}). */
   readonly signIn?: AdminSignIn
   /** Why a secret could not be read, by its env var; never its value. */
@@ -169,6 +174,35 @@ function envPrincipals(
 }
 
 /**
+ * Reads the owners (#428): GitHub logins, separated by commas or spaces, from
+ * `PI_SWITCHBOARD_ADMIN_OWNERS` or from the file `PI_SWITCHBOARD_ADMIN_OWNERS_FILE` names. An owner
+ * is an editor whatever the lists say, so they come from the environment alone, never the file.
+ *
+ * @param env - the environment
+ * @param problems - collects why the variable could not be read; appended to
+ * @returns the owners' logins, invalid entries dropped
+ */
+function readOwners(env: Env, problems: string[]): readonly string[] {
+  const read = readSecret(OWNERS_ENV, env)
+  if (read === undefined) return []
+  if ('problem' in read) {
+    problems.push(read.problem)
+    return []
+  }
+  const listed = read.value.split(/[\s,]+/u).filter((login) => login.length > 0)
+  const valid = listed.filter(
+    (login) => GitHubPrincipalSchema.safeParse(login).success && !login.includes('/')
+  )
+  if (valid.length < listed.length) {
+    configLogger.warn('{name} has {count} entries that are no GitHub login; ignored', {
+      name: OWNERS_ENV,
+      count: listed.length - valid.length
+    })
+  }
+  return valid
+}
+
+/**
  * Reads the admin UI's address from its env var, warning and using the file's when it is no
  * origin.
  *
@@ -194,7 +228,7 @@ function envPublicUrl(raw: string | undefined, fallback: string): string {
  * @param port - the port
  * @returns `http://<host>:<port>`, IPv6 in brackets
  */
-function listenerOrigin(host: string, port: number): string {
+export function listenerOrigin(host: string, port: number): string {
   const shown = host.includes(':') ? `[${host}]` : host
   return `http://${shown}:${String(port)}`
 }
@@ -229,6 +263,7 @@ export function resolveAdminUi(file: AdminUiConfig, env: Env): AdminUiSettings {
   )
   const publicUrl = envPublicUrl(env['PI_SWITCHBOARD_ADMIN_URL'], file.publicUrl)
   const { signIn, problems } = readSignIn(env)
+  const owners = readOwners(env, problems)
   return {
     enabled: parseBoolean('PI_SWITCHBOARD_ADMIN_UI', env['PI_SWITCHBOARD_ADMIN_UI'], file.enabled),
     host,
@@ -246,6 +281,7 @@ export function resolveAdminUi(file: AdminUiConfig, env: Env): AdminUiSettings {
       env['PI_SWITCHBOARD_ADMIN_VIEWERS'],
       file.viewers
     ),
+    owners,
     ...(signIn === undefined ? {} : { signIn }),
     secretProblems: problems
   }
@@ -280,9 +316,13 @@ export function adminUiProblems(settings: AdminUiSettings): string[] {
       `${SIGN_IN_ENV.sessionKey} is shorter than ${String(MIN_SESSION_KEY_BYTES)} bytes`
     )
   }
-  if (settings.editors.length === 0 && settings.viewers.length === 0) {
+  if (
+    settings.owners.length === 0 &&
+    settings.editors.length === 0 &&
+    settings.viewers.length === 0
+  ) {
     problems.push(
-      'nobody may sign in: list GitHub logins or org/team names in adminUi.editors or adminUi.viewers'
+      'nobody may sign in: set PI_SWITCHBOARD_ADMIN_OWNERS, or list GitHub logins or org/team names in adminUi.editors or adminUi.viewers'
     )
   }
   const address = new URL(settings.publicUrl)

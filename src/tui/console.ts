@@ -23,7 +23,6 @@ import {
 import { recordConsoleChange } from '@proxy/activity/trail'
 import type { ServerConfig } from '@proxy/config/env'
 import { isLoopbackHost } from '@proxy/config/schema'
-import { SETTING_KEYS } from '@proxy/config/settings'
 import { type DoctorReport, MIN_CALLS } from '@proxy/doctor/findings'
 import { findingsBySeverity } from '@proxy/doctor/summary'
 import { DEFAULT_LOGIN_ROUTING } from '@proxy/openai/model-logins'
@@ -48,6 +47,7 @@ import { openSelectedModelsItem } from '@proxy/tui/console-models'
 import { openSeed } from '@proxy/tui/console-seed'
 import {
   currentSettingRows,
+  LAST_CONSOLE_SETTING,
   openRestart,
   openSelectedSetting,
   settingsContext
@@ -516,7 +516,7 @@ const MOVES: Readonly<Record<View, (context: ConsoleContext, step: number) => vo
     state.modelsSelected = moveModelsSelection(state, step)
   },
   settings: ({ state }, step) => {
-    state.settingsSelected = moveSelection(state.settingsSelected, SETTING_KEYS.length - 1, step)
+    state.settingsSelected = moveSelection(state.settingsSelected, LAST_CONSOLE_SETTING, step)
   },
   doctor: (context, step) => {
     context.state.doctorSelected = moveDoctorSelection(context, step)

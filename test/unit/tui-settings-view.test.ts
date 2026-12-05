@@ -8,7 +8,7 @@ import { stripTerminalSequences } from '@earendil-works/pi-tui'
 import { DEFAULT_CONFIG } from '@proxy/config/schema'
 import {
   pendingRestart,
-  SETTING_KEYS,
+  CONSOLE_SETTING_KEYS,
   type SettingRow,
   settingOverrides,
   settingRows,
@@ -106,8 +106,10 @@ describe('settingRows', () => {
 describe('settingsViewRows', () => {
   // Catches the selected setting scrolled off a short view, or its help missing.
   test('keeps the selected setting on a short view, with its help under the list', () => {
-    const rows = settingRows(input())
-    const last = SETTING_KEYS.length - 1
+    const rows = settingRows(input()).filter((setting) =>
+      CONSOLE_SETTING_KEYS.some((consoleKey) => consoleKey === setting.key)
+    )
+    const last = CONSOLE_SETTING_KEYS.length - 1
     const shown = settingsViewRows(rows, last, { height: 10, width: 100 }).map((line) =>
       stripTerminalSequences(line)
     )
