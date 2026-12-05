@@ -74,7 +74,11 @@ function namedCooldown(
   now: number
 ): Cooldown | undefined {
   const cooldown = activeCooldown(loginSubject(to), now)
-  return cooldown !== undefined && passesOver(hops, from, to, cooldown.reason)
+  // A paused later candidate is never a free one, whatever the hop: an operator's pause holds
+  // against a failure cooldown elsewhere in the chain (#464 review), and the one that ends first
+  // is called when every remaining candidate is held.
+  return cooldown !== undefined &&
+    (cooldown.reason === 'paused' || passesOver(hops, from, to, cooldown.reason))
     ? cooldown
     : undefined
 }

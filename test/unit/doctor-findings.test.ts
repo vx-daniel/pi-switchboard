@@ -104,7 +104,6 @@ function generalInputs(fields: Partial<GeneralInputs> = {}): GeneralInputs {
     configFileProblem: undefined,
     fallback: { aliases: [], logins: ['rate_limit'] },
     fallbacksByAlias: new Map(),
-    aliasProviders: [],
     loginTests: undefined,
     failedLastHour: undefined,
     ...fields
@@ -150,6 +149,32 @@ describe('the doctor general section', () => {
     expect(findings).toEqual([
       expect.objectContaining({ check: 'alias', severity: 'error', subject: 'alpha/one' }),
       expect.objectContaining({ check: 'alias', severity: 'warning', subject: 'fast' })
+    ])
+  })
+
+  // Catches a target left out because every login of its provider is disabled warned about twice,
+  // as an alias target not exposed and again as cut off: the cause is named once (#462 review).
+  test('names a disabled provider once in place of the target-not-exposed warning', () => {
+    const findings = general({
+      models: {
+        ...generalInputs().models,
+        aliasDiagnostics: [
+          { code: 'target-not-exposed', alias: 'fast', target: 'beta/x', message: 'hidden' }
+        ],
+        loginDiagnostics: [
+          {
+            code: 'all-logins-disabled',
+            setting: 'routing.logins.disabled',
+            provider: 'beta',
+            login: null,
+            message: 'every login disabled'
+          }
+        ]
+      }
+    })
+
+    expect(findings.filter((found) => found.subject === 'fast')).toEqual([
+      expect.objectContaining({ check: 'alias-no-login', severity: 'warning' })
     ])
   })
 

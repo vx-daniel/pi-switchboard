@@ -433,21 +433,6 @@ function authValues(input: SettingsInput): { saved: string; running: string } {
 }
 
 /**
- * Says which flag or env var holds the admin address when the port or host it is made from is
- * held: an empty `adminUi.publicUrl` takes the listener's own address, which a set port or host
- * moves. Without this the saved address (made from the file's port) never matches the running one,
- * and the row would wait for a restart forever (#429).
- *
- * @param key - the setting
- * @param input - the view's input
- * @returns the flag or env var that holds the address, or `undefined`
- */
-function addressOverride(key: SettingKey, input: SettingsInput): string | undefined {
-  if (key !== 'adminPublicUrl' || input.file.adminUi.publicUrl !== '') return undefined
-  return input.overrides.adminHost ?? input.overrides.adminPort
-}
-
-/**
  * Lists the settings as the view shows them.
  *
  * @param input - the config file, the running config and auth, and the overrides
@@ -456,11 +441,8 @@ function addressOverride(key: SettingKey, input: SettingsInput): string | undefi
 export function settingRows(input: SettingsInput): SettingRow[] {
   return SETTING_KEYS.map((key) => {
     const spec = SPECS[key]
-    const { saved, running } =
-      key === 'authToken'
-        ? authValues(input)
-        : { saved: spec.saved(input.file), running: spec.running?.(input.running) }
-    const override = input.overrides[key] ?? addressOverride(key, input)
+    const { saved, running } = rowValues(input, key)
+    const override = input.overrides[key]
     return {
       key,
       label: spec.label,
@@ -470,6 +452,28 @@ export function settingRows(input: SettingsInput): SettingRow[] {
       applies: SECTIONS[spec.section].applies
     }
   })
+}
+
+/**
+ * Reads a setting's saved and running values. An empty `adminUi.publicUrl` follows the admin
+ * listener's address, whatever holds its host and port (the file, or an env var): the address
+ * shown is the running one, and only the host and port rows wait for a reload (#465 review), so
+ * an env-held port no longer leaves this row pending forever.
+ *
+ * @param input - the config file, the running config and auth, and the overrides
+ * @param key - the setting
+ * @returns the value saved and the value running
+ */
+function rowValues(
+  input: SettingsInput,
+  key: SettingKey
+): { readonly saved: string; readonly running: string | undefined } {
+  const spec = SPECS[key]
+  if (key === 'authToken') return authValues(input)
+  if (key === 'adminPublicUrl' && input.file.adminUi.publicUrl === '') {
+    return { saved: input.running.adminUi.publicUrl, running: undefined }
+  }
+  return { saved: spec.saved(input.file), running: spec.running?.(input.running) }
 }
 
 /**

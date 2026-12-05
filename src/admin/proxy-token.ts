@@ -22,7 +22,7 @@ import {
 } from '@proxy/admin/answers'
 import type { AdminServerFacts } from '@proxy/admin/reads'
 import { generateProxyToken, saveAuthToken } from '@proxy/config/auth-token'
-import { authOffRisk, isLoopbackHost } from '@proxy/config/schema'
+import { authOffRisk, isLoopbackHost, loadConfigFromFile } from '@proxy/config/schema'
 import { settingLabel } from '@proxy/config/settings'
 import { proxyLogger } from '@proxy/logging'
 import { HTTP_CONFLICT, HTTP_OK } from '@proxy/server/http-status'
@@ -82,7 +82,8 @@ export function issueProxyToken(server: AdminServerFacts, login: string): ProxyT
 
 /**
  * Turns proxy auth off, saved, from the next request on. Refused while the API listener binds
- * beyond this machine: there, auth stays on.
+ * beyond this machine, or would at the next start: the saved bind address counts too, so saving
+ * `0.0.0.0` and then turning auth off can't leave a file that starts open (#466 review).
  *
  * @param server - the running config, what overrides it, and the proxy auth to change
  * @param login - the editor who asked, for the audit line
@@ -91,16 +92,18 @@ export function issueProxyToken(server: AdminServerFacts, login: string): ProxyT
 export function turnOffProxyAuth(server: AdminServerFacts, login: string): ProxyAuthOffAnswer {
   const held = setByOverride(server)
   if (held !== undefined) return held
+  const unusable = fileUnusable()
+  if (unusable !== undefined) return unusable
   const host = server.running.host
-  if (!isLoopbackHost(host)) {
+  const savedHost = server.overrides.host === undefined ? loadConfigFromFile().host : host
+  const beyond = [host, savedHost].find((bound) => !isLoopbackHost(bound))
+  if (beyond !== undefined) {
     return refused(
       HTTP_CONFLICT,
       'auth_required_beyond_loopback',
-      `The API listens on ${host}, beyond this machine: proxy auth stays on. Bind it to localhost to turn it off.`
+      `The API ${beyond === host ? 'listens' : 'is saved to listen'} on ${beyond}, beyond this machine: proxy auth stays on. Bind it to localhost to turn it off.`
     )
   }
-  const unusable = fileUnusable()
-  if (unusable !== undefined) return unusable
   if (!saveAuthToken('')) return notWritten()
   server.proxyAuth.set({ kind: 'off' })
   recordChange({
