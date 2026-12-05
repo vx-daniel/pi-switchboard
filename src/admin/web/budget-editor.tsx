@@ -185,35 +185,37 @@ export function BudgetEditor(): ReactElement {
       )}
       <Loaded query={query}>
         {(answer) => (
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Project</th>
-                {WINDOWS.map((window) => (
-                  <th key={window}>{window}</th>
+          <div className="overflow-x-auto">
+            <table className="table table-sm">
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  {WINDOWS.map((window) => (
+                    <th key={window}>{window}</th>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(answer.budgets).map(([project, budget]) => (
+                  <BudgetRow
+                    key={`${project} ${JSON.stringify(budget)}`}
+                    project={project}
+                    budget={budget}
+                    busy={mutation.isPending}
+                    write={write}
+                  />
                 ))}
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(answer.budgets).map(([project, budget]) => (
                 <BudgetRow
-                  key={`${project} ${JSON.stringify(budget)}`}
-                  project={project}
-                  budget={budget}
+                  key={Object.keys(answer.budgets).join(' ')}
+                  project={undefined}
+                  budget={undefined}
                   busy={mutation.isPending}
                   write={write}
                 />
-              ))}
-              <BudgetRow
-                key={Object.keys(answer.budgets).join(' ')}
-                project={undefined}
-                budget={undefined}
-                busy={mutation.isPending}
-                write={write}
-              />
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         )}
       </Loaded>
     </section>

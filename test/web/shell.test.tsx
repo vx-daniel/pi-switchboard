@@ -73,6 +73,7 @@ describe('the console layout', () => {
       '/session': VIEWER,
       '/stats?window=week': {
         window: 'week',
+        from: '2026-11-11T00:00:00.000Z',
         bucket_minutes: 360,
         aliases: [],
         models: [],

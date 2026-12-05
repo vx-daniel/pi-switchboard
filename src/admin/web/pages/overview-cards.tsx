@@ -9,7 +9,7 @@
 import type { Finding, StatsWindow } from '@proxy/admin/web/api'
 import { findingLink } from '@proxy/admin/web/finding-links'
 import { compactDuration, dayTime, dollars, percent } from '@proxy/admin/web/format'
-import { barColor } from '@proxy/admin/web/pages/stats'
+import { barColor } from '@proxy/admin/web/pages/stats-projects'
 import { useAccounts, useActivity, useDoctor, useStatus, useUsage } from '@proxy/admin/web/queries'
 import { pageHash } from '@proxy/admin/web/router'
 import type { ReactElement, ReactNode } from 'react'

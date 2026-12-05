@@ -284,16 +284,19 @@ const UsageFieldsSchema = z.looseObject({
   requests: z.int(),
   failed: z.int(),
   average_ms: z.number().nullable(),
+  average_first_event_ms: z.number().nullable(),
   fallbacks: z.int(),
   input_tokens: z.int(),
   output_tokens: z.int(),
   cache_read_tokens: z.int(),
+  cache_write_tokens: z.int(),
   cost_usd: z.number()
 })
 
-/** `GET /admin/api/stats`. */
+/** `GET /admin/api/stats`: the usage route's body (`GET /v1/switchboard/usage`, #224). */
 export const UsageSchema = z.looseObject({
   window: z.enum(['today', 'week', 'all']),
+  from: z.string().trim(),
   bucket_minutes: z.int(),
   models: z.array(UsageFieldsSchema.extend({ model: z.string().trim() })),
   aliases: z.array(UsageFieldsSchema.extend({ alias: z.string().trim().nullable() })),
