@@ -113,6 +113,8 @@ services:
 
 (Inside the container the listener binds `0.0.0.0`, which the `https` address allows; Docker publishes it on the host's loopback only.)
 
+A whole remote deployment (the Compose override, the secrets as Docker secrets, a Caddy or Tailscale address, logins from the shared credential store, and recovery over SSM) is in [Running in Docker](docker.md#a-remote-instance-run-from-the-admin-ui).
+
 ## When it refuses to start
 
 With `adminUi.enabled` on, `pi-switchboard` logs each reason at `fatal` and exits with status 1 when:

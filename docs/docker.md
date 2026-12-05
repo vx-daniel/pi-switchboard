@@ -113,6 +113,152 @@ To reach it from other machines, publish it on another address, and put it behin
 - **No response buffering** on `/v1/chat/completions` and `/v1/responses`, or a streamed answer arrives all at once at the end (nginx: `proxy_buffering off`).
 - **A long enough read timeout.** A stream sends nothing, headers included, until the provider accepts the request ([API compatibility](api.md#api-compatibility)); the proxy waits up to its upstream idle timeout (120 s by default) for that.
 
+## A remote instance, run from the admin UI
+
+On a server you don't sit at (an EC2 instance, a VM), the proxy runs in this image and people operate it from the [admin UI](admin-ui.md) in a browser, signing in with GitHub. This section brings one up end to end. It assumes the [quick start](#quick-start-with-compose) has been done on the server, except its login step, which [Logins on a remote instance](#logins-on-a-remote-instance) replaces.
+
+### 1. The GitHub App
+
+Create a GitHub App of your own as [The admin UI → Create a GitHub App](admin-ui.md#1-create-a-github-app) says. Its **callback URL** is the admin UI's public address followed by `/admin/auth/callback`, the route that finishes a sign-in:
+
+```text
+https://switchboard-admin.example.com/admin/auth/callback
+```
+
+The scheme, host and port must match `PI_SWITCHBOARD_ADMIN_URL` (below) exactly. Note the App's **Client ID** and generate a **client secret**.
+
+### 2. The secrets, as Docker secrets
+
+The admin UI reads three secrets, each from its environment variable or from the file its `_FILE` variable names; setting both is refused, and so is an empty or unreadable file. A trailing newline is dropped. Keep them in files beside `compose.yaml`, out of the Compose file and out of `proxy-config.json`:
+
+```bash
+mkdir -m 700 secrets
+printf '%s' '<Client ID>' > secrets/github_client_id
+printf '%s' '<client secret>' > secrets/github_client_secret
+openssl rand -base64 48 > secrets/admin_session_key     # at least 32 bytes
+chmod 600 secrets/*
+```
+
+The container's `node` user (UID 1000) must be able to read each file. If it can't, the proxy refuses to start and logs `…_FILE cannot be read (EACCES)`. How Compose sets a file secret's owner and mode was not checked here: run `docker compose exec proxy cat /run/secrets/github_client_id` once to confirm, and adjust the file's owner (`chown 1000`) if it fails.
+
+### 3. The Compose override
+
+Put the admin UI's settings, the secrets and a reverse proxy for TLS in a `compose.override.yaml` beside `compose.yaml` (Compose reads both):
+
+```yaml
+services:
+  proxy:
+    restart: unless-stopped
+    environment:
+      PI_SWITCHBOARD_ADMIN_UI: 'true'
+      # Inside the container the admin listener binds every interface; only the reverse proxy
+      # reaches it, over the Compose network. No `ports` entry for it.
+      PI_SWITCHBOARD_ADMIN_HOST: 0.0.0.0
+      PI_SWITCHBOARD_ADMIN_URL: https://switchboard-admin.example.com
+      # GitHub logins, separated by commas or spaces: owners are always editors, and the way back in.
+      PI_SWITCHBOARD_ADMIN_OWNERS: alice
+      PI_SWITCHBOARD_GITHUB_CLIENT_ID_FILE: /run/secrets/github_client_id
+      PI_SWITCHBOARD_GITHUB_CLIENT_SECRET_FILE: /run/secrets/github_client_secret
+      PI_SWITCHBOARD_ADMIN_SESSION_KEY_FILE: /run/secrets/admin_session_key
+    secrets: [github_client_id, github_client_secret, admin_session_key]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [proxy]
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+secrets:
+  github_client_id:
+    file: ./secrets/github_client_id
+  github_client_secret:
+    file: ./secrets/github_client_secret
+  admin_session_key:
+    file: ./secrets/admin_session_key
+
+volumes:
+  caddy-data:
+```
+
+And the `Caddyfile` beside it. Caddy gets a certificate for each name from Let's Encrypt, so both names must resolve to the server and ports 80 and 443 must reach it:
+
+```text
+switchboard-admin.example.com {
+	reverse_proxy proxy:4142
+}
+
+# Optional: the API itself, for clients beyond this machine. Leave it out to keep the API on the
+# server's loopback (compose.yaml publishes 4141 on 127.0.0.1 only).
+switchboard.example.com {
+	reverse_proxy proxy:4141 {
+		flush_interval -1
+	}
+}
+```
+
+The admin UI checks the `Host` of each request against `PI_SWITCHBOARD_ADMIN_URL`, so the reverse proxy must pass the browser's `Host` on. Caddy's behaviour here was not tested in this repository: if every page says the host is not allowed, check the `Host` the proxy receives. `flush_interval -1` sends a streamed API answer as it comes ([Ports and exposure](#ports-and-exposure)). The `caddy:2` image, its syntax and Let's Encrypt are Caddy's; see [caddyserver.com](https://caddyserver.com/docs/).
+
+**Tailscale instead of a public name.** On a tailnet, leave Caddy out, publish the admin port on the host's loopback (`ports: ['127.0.0.1:4142:4142']` under `proxy`), and give it an `https` address on the tailnet with `tailscale serve`. That address is then `PI_SWITCHBOARD_ADMIN_URL`, and the base of the App's callback URL. [INFERENCE: not tested here.] The exact `tailscale serve` command depends on the Tailscale version; see Tailscale's documentation.
+
+**Never plain `http` beyond loopback.** The proxy refuses to start, and logs why at `fatal`, when the admin UI's address is `http` on another host, or when its listener binds beyond loopback without an `https` address. The rules, in `adminUiProblems` (`src/config/admin.ts`):
+
+> the admin UI's address … is not https: beyond this machine, serve it over https (set adminUi.publicUrl) or keep it on loopback
+>
+> the admin listener binds …, beyond this machine, without an https address
+
+The same check refuses a start when nobody may sign in (no owner and both lists empty), or when a secret is missing, unreadable or set twice. [When it refuses to start](admin-ui.md#when-it-refuses-to-start) lists them all.
+
+### 4. Start it and sign in
+
+```bash
+docker compose up -d --wait
+docker compose logs --tail 100 proxy    # the log says why a start was refused
+```
+
+Open `https://switchboard-admin.example.com/admin/`, sign in with GitHub as an owner, and you are an editor. From there:
+
+- **Who else may sign in.** Add GitHub logins and `org/team` names to the editors and viewers on the Settings page, under Admin console, then **Reload now** ([Changing settings](admin-ui.md#changing-settings)). Set them on the page rather than with `PI_SWITCHBOARD_ADMIN_EDITORS` and `_VIEWERS`: an environment variable wins over the file, and a setting an env var holds is locked on the page. Owners are the exception on purpose: only the environment sets them, and no page can change them ([Owners](admin-ui.md#owners-recovery)).
+- **Settings that wait for a restart** (the bind address, port, the Responses API, the docs page, …) apply with **Reload now** too, in the running process, without restarting the container.
+- **The proxy token.** The image takes the token from `PI_SWITCHBOARD_AUTH_TOKEN` only, and the Settings page shows proxy auth locked to that variable: **Generate new token** and **Turn off** are refused there with `409` `set_by_override` ([Proxy auth](admin-ui.md#changing-settings)). To change the token, set the new one in the environment Compose reads (`.env` beside `compose.yaml`, or the shell), then `docker compose up -d`. Clients then need the new token.
+
+### Logins on a remote instance
+
+The admin UI never makes or shows a provider login. A remote instance gets its logins one of two ways.
+
+- **The shared credential store (recommended).** The instance serves the logins of a DynamoDB table that other proxies share ([Sharing logins across proxies](shared-credentials.md)). Sign in once on another proxy of the same pool, with `pi-switchboard tui` and `n`; the remote instance then serves the login without a restart. On the remote instance:
+  - a `credentialStore` section in its `proxy-config.json`, with the same `table`, `region` and `pool` as the proxy you sign in on, and its own `label` ([Turning it on](shared-credentials.md#turning-it-on)). Write the file as [Configuration](#configuration) describes;
+  - `PI_CODING_AGENT_DIR: /tmp/pi-unused` under `environment` in the override, since the proxy refuses to start with the store on from pi's own directory, which the image points pi at ([In Docker](shared-credentials.md#in-docker));
+  - AWS credentials: the instance role on EC2, or the usual `AWS_*` variables under `environment`, with the table's [IAM policy](shared-credentials.md#what-you-need).
+
+  Restart the container after adding the section, since `credentialStore` is read at startup.
+- **Logins in the volume.** Sign in with pi's own `/login` in a stopped container, as in the [quick start](#logging-in), or sign in with the proxy's console while the proxy runs. The console is a second proxy in the same container, so give it its own port and a terminal:
+
+  ```bash
+  docker compose exec -it proxy node dist/index.mjs tui --port 4143
+  ```
+
+  Press `n` to log in, and `q` to quit. Quitting stops only that console's proxy: the container's proxy keeps running. Then `docker compose restart proxy`, so it registers the stored logins at startup.
+
+### Emergency access over SSM
+
+When the admin UI can't be reached (a wrong setting, a lost owner, a refused start), work on the server itself. On EC2 without SSH, AWS Systems Manager opens a shell with `aws ssm start-session --target <instance-id>` (AWS's command; the instance needs the SSM agent and an instance profile that allows it). Then, in the directory that holds `compose.yaml` (with `sudo` if your user isn't in the `docker` group):
+
+| To | Run |
+|---|---|
+| See whether it runs, and why not | `docker compose ps`, then `docker compose logs --tail 100 proxy`: a refused start logs each reason at `fatal` |
+| Check the setup | `docker compose exec proxy node dist/index.mjs doctor` while it runs; `docker compose run --rm --no-deps proxy doctor` while it is stopped. Add `--verify` to resolve each login |
+| Use the console | `docker compose exec -it proxy node dist/index.mjs tui --port 4143` while it runs; `docker compose run --rm --no-deps -it proxy tui --port 4143` while it is stopped. Quitting (`q`) stops only the console's proxy |
+| Read `proxy-config.json` | `docker compose exec -T proxy cat /home/node/.pi/agent/proxy-config.json > proxy-config.json` (stopped: `docker compose run --rm --no-deps -T --entrypoint cat proxy /home/node/.pi/agent/proxy-config.json > proxy-config.json`) |
+| Write it back, edited | `docker compose exec -T proxy sh -c 'cat > /home/node/.pi/agent/proxy-config.json' < proxy-config.json` (stopped: `docker compose run --rm --no-deps -T --entrypoint sh proxy -c 'cat > /home/node/.pi/agent/proxy-config.json' < proxy-config.json`). The image has no editor: edit the copy on the host |
+| Get back in when the lists are wrong | Put your GitHub login in `PI_SWITCHBOARD_ADMIN_OWNERS` in `compose.override.yaml`, then `docker compose up -d` |
+| Sign everyone out | Replace `secrets/admin_session_key` with a new key, then `docker compose up -d` |
+| Restart | `docker compose restart proxy` keeps the container and its environment; after a change to `compose.override.yaml`, `.env` or a secret's file, `docker compose up -d` recreates it with the change |
+
+The `run` commands start a second container from the same service, on the same volume, and publish no port. Stop the proxy first when you change `proxy-config.json` or the logins, so two writers don't race. `docker compose run` goes through the image's entrypoint, which still needs `PI_SWITCHBOARD_AUTH_TOKEN` (Compose supplies it from the environment). `--entrypoint` skips the entrypoint's check, not the proxy's own.
+
 ## Logs, health and usage
 
 - **Logs** go to the container's output, as JSON lines (the default with no terminal): `docker compose logs -f`. `PI_SWITCHBOARD_LOG_FORMAT=pretty` makes them readable directly; `TZ` sets the time zone of the pretty timestamps. What is logged: [Logging](configuration.md#logging).
