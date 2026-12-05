@@ -223,4 +223,20 @@ describe('pausing a login', () => {
     })
     expect(await askLogin()).toEqual({ status: 200, login: 'groq' })
   })
+
+  // Catches the API listener's end-now ending an editor's pause, which no activity record would
+  // see: that route leaves pauses in place, while the 429 cooldowns it names still end (#464
+  // review).
+  test("is left in place by the API listener's end-now", async () => {
+    await send('editor', 'POST', '/logins/groq/pause', { minutes: 240 })
+
+    const response = await createApp(testConfig(), fileConfigReader).request(
+      '/v1/switchboard/cooldowns?provider=groq',
+      { method: 'DELETE' }
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ data: [] })
+    expect(activeCooldowns()).toEqual([expect.objectContaining({ reason: 'paused' })])
+  })
 })
