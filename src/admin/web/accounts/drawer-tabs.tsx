@@ -18,7 +18,7 @@ import { PAY_AS_YOU_GO, QuotaBars } from '@proxy/admin/web/accounts/quota'
 import { testedText } from '@proxy/admin/web/accounts/table'
 import { aliasText, draftOf } from '@proxy/admin/web/alias-draft'
 import { type Account, type LoginTest, type Models } from '@proxy/admin/web/api'
-import { dayTime, percent } from '@proxy/admin/web/format'
+import { dayTime, duration, percent } from '@proxy/admin/web/format'
 import type { ReactElement } from 'react'
 
 /** The drawer's tabs, in order. */
@@ -199,7 +199,7 @@ function HealthTab(tab: {
               <span className={`badge badge-sm ${last.ok ? 'badge-success' : 'badge-error'}`}>
                 {testedText(last)}
               </span>
-              <span className="text-base-content/60">{String(last.durationMs)} ms</span>
+              <span className="text-base-content/60">{duration(last.durationMs)}</span>
             </>
           )}
         </div>
@@ -228,17 +228,20 @@ function HealthTab(tab: {
 }
 
 /**
- * The aliases a login is one of the targets of.
+ * The aliases a login is one of the targets of: a model or a family of its provider. A target
+ * names the base provider (`anthropic/…`), which a `{provider}-N` login serves too, and a family
+ * is `provider/family` (#469 review).
  *
  * @param models - the models read
- * @param login - the login
+ * @param base - the login's base provider
  * @returns each alias's name and what it points at
  */
-function aliasesThrough(models: Models, login: string): { name: string; text: string }[] {
+function aliasesThrough(models: Models, base: string): { name: string; text: string }[] {
   return Object.entries(models.configured)
     .filter(([, target]) =>
       (draftOf(target)?.targets ?? []).some(
-        (chained) => chained.kind === 'model' && chained.model.split('/')[0] === login
+        (chained) =>
+          (chained.kind === 'model' ? chained.model : chained.family).split('/')[0] === base
       )
     )
     .map(([name, target]) => ({ name, text: aliasText(target) }))
@@ -293,7 +296,7 @@ function RoutingTab(tab: {
   readonly busy: boolean
 }): ReactElement {
   const { account, order, models, write, busy } = tab
-  const aliases = models === undefined ? [] : aliasesThrough(models, account.provider)
+  const aliases = models === undefined ? [] : aliasesThrough(models, account.base)
   return (
     <div className="flex flex-col gap-4">
       <Section title="Label">

@@ -118,8 +118,8 @@ const modelsHealthSchema = z
     }),
     cooldowns: z.array(cooldownViewSchema).meta({
       description:
-        'Active cooldowns after a 429 (the provider) or a 503/529 (the model), soonest end ' +
-        'first (#68). They do not fail the check.'
+        'Active cooldowns after a 429 or a refused key (the login), a 503/529 (the model), or ' +
+        "an editor's pause (the login, #432), soonest end first (#68). They do not fail the check."
     }),
     modelsJsonError: z.string().trim().nullable().meta({
       description: 'Why `models.json` did not load; a parse error says only where, never what.'

@@ -54,7 +54,9 @@ export function isDisabled(account: Account): boolean {
 
 /**
  * Says where a login's status stands: disabled first, then a pause by an operator, then the
- * cooldown that lasts longest, else ok.
+ * login's own cooldown that lasts longest, else ok. A cooldown of one model (a 503/529, under
+ * every login) is not the login cooling: the login stays ok, and the text names the model, which
+ * the login's end-now does not clear (#469 review).
  *
  * @param account - the login
  * @returns its status
@@ -66,11 +68,18 @@ export function statusOf(account: Account): LoginStatus {
   if (paused !== undefined) {
     return { kind: 'paused', text: `paused until ${hourMinute(paused.until)}` }
   }
-  const cooling = cooldowns[0]
-  if (cooling === undefined) return { kind: 'ok', text: 'ok' }
+  const cooling = cooldowns.find((cooldown) => cooldown.model === undefined)
+  if (cooling !== undefined) {
+    return {
+      kind: 'cooling',
+      text: `cooling until ${hourMinute(cooling.until)}, ${cooling.reason}`
+    }
+  }
+  const model = cooldowns[0]
+  if (model === undefined) return { kind: 'ok', text: 'ok' }
   return {
-    kind: 'cooling',
-    text: `cooling until ${hourMinute(cooling.until)}, ${cooling.reason}`
+    kind: 'ok',
+    text: `ok · ${model.model ?? 'a model'} cooling until ${hourMinute(model.until)}, ${model.reason}`
   }
 }
 

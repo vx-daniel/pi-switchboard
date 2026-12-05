@@ -32,8 +32,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 const BASE = 'http://127.0.0.1:4141/v1'
 
 /**
- * Builds a pi model with the given ID, its display name the same, so the Zed sync's display name is
- * the ID the snippet writes.
+ * Builds a pi model with the given ID and a display name of its own, so the one field the snippet
+ * writes differently from the Zed sync (`display_name`: the ID, not the name) shows.
  *
  * @param id - the model's ID
  * @param input - the input types it takes
@@ -42,7 +42,7 @@ const BASE = 'http://127.0.0.1:4141/v1'
 function makeModel(id: string, input: Model<Api>['input']): Model<Api> {
   return {
     id,
-    name: id,
+    name: `${id} model`,
     api: 'openai-completions',
     provider: 'local',
     baseUrl: 'http://127.0.0.1:9/v1',
@@ -116,8 +116,9 @@ describe('zedSnippet', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
-  // Catches the Connect page's Zed settings drifting from what the proxy's own Zed sync writes for the same models.
-  test('matches the settings syncToZed writes for the same models', () => {
+  // Catches the Connect page's Zed settings drifting from what the proxy's own Zed sync writes for
+  // the same models: they differ in one field only, `display_name`, the ID here (#472 review).
+  test('matches the settings syncToZed writes, but for the display name', () => {
     const settingsPath = resolve(tempDir, '.config', 'zed', 'settings.json')
     const exposed = [makeModel('main', ['text', 'image']), makeModel('fast', ['text'])].map(
       exposedOf
@@ -125,8 +126,13 @@ describe('zedSnippet', () => {
     const result = syncToZed(exposed, { providerName: PROVIDER_NAME, apiUrl: BASE, dryRun: false })
     expect(result.ok).toBe(true)
 
-    const written: unknown = JSON.parse(readFileSync(settingsPath, 'utf-8'))
-    expect(JSON.parse(zedSnippet(BASE, MODELS))).toEqual(written)
+    const written = readFileSync(settingsPath, 'utf-8')
+    expect(written).toContain('"display_name": "main model"')
+    const sameNames = written.replaceAll(
+      /"display_name": "(?<id>[^"]+) model"/gu,
+      '"display_name": "$<id>"'
+    )
+    expect(JSON.parse(zedSnippet(BASE, MODELS))).toEqual(JSON.parse(sameNames))
   })
 
   // Catches a field pi has no value for being written as null, which Zed would reject.
