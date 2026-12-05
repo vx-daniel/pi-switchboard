@@ -38,6 +38,10 @@ declare namespace NodeJS {
     PI_SWITCHBOARD_LOG_FORMAT?: string | undefined
     /** Opt-in: a file path the pi extension writes its logs to. Unset or empty: no log. */
     PI_SWITCHBOARD_EXTENSION_LOG_FILE?: string | undefined
+    /** Admin UI owners (#428): comma-separated GitHub logins, always editors, set only here. */
+    PI_SWITCHBOARD_ADMIN_OWNERS?: string | undefined
+    /** A file holding the admin UI owners, as `PI_SWITCHBOARD_ADMIN_OWNERS` would (a Docker secret). */
+    PI_SWITCHBOARD_ADMIN_OWNERS_FILE?: string | undefined
     /** `1` turns on the `live` test project (test/conformance); set by `pnpm run test:live`. */
     PI_SWITCHBOARD_LIVE_TESTS?: string | undefined
     /** `1` turns on the `binary` test project (test/binary); set by `pnpm run test:binary`. */
