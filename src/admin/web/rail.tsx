@@ -16,7 +16,7 @@ export interface RailMarks {
   readonly doctor: { readonly count: number; readonly errors: number }
   /** The logins off healthy: cooling down, below their reserve, or disabled. */
   readonly accounts: number
-  /** The saved settings not running yet, which a restart applies. */
+  /** The saved settings not running yet, which a reload applies. */
   readonly restart: number
 }
 
@@ -64,7 +64,7 @@ function Mark(mark: { readonly page: PageId; readonly marks: RailMarks }): React
     )
   }
   if (mark.page === 'settings' && restart > 0) {
-    const waiting = `${String(restart)} saved ${restart === 1 ? 'setting waits' : 'settings wait'} for a restart`
+    const waiting = `${String(restart)} saved ${restart === 1 ? 'setting waits' : 'settings wait'} for a reload`
     return (
       <span role="status" aria-label={waiting} title={waiting} className="status status-warning" />
     )

@@ -26,6 +26,7 @@
 
 import { timingSafeEqual } from 'node:crypto'
 
+import type { ReloadAnswer } from '@proxy/admin/answers'
 import { createAdminApi } from '@proxy/admin/api'
 import type { AdminAssets } from '@proxy/admin/assets'
 import {
@@ -154,6 +155,11 @@ export interface AdminAppOptions {
   readonly assets?: AdminAssets | undefined
   /** The signed-out sessions; kept in the proxy's directory by default. */
   readonly revocations?: Revocations
+  /**
+   * Reloads the proxy in place for an editor (#429), when the process that owns the listeners
+   * gives one; without it the reload route answers `503`, as an app alone has nothing to reload.
+   */
+  readonly reload?: ((login: string) => Promise<ReloadAnswer>) | undefined
 }
 
 /** What the route groups share. */
@@ -170,6 +176,8 @@ interface AdminDeps {
   readonly server: AdminServerFacts
   /** The signed-out sessions. */
   readonly revocations: Revocations
+  /** Reloads the proxy in place for an editor (#429), when there is one. */
+  readonly reload?: ((login: string) => Promise<ReloadAnswer>) | undefined
 }
 
 /** A refusal a callback answers with: its status and its text. */
@@ -463,7 +471,8 @@ function addSession(app: Hono, deps: AdminDeps): void {
       sessionOf: (cookieHeader) =>
         openSession(rules, cookieValue(cookieHeader, SESSION_COOKIE), now()),
       server: deps.server,
-      now
+      now,
+      reload: deps.reload
     })
   )
 }
@@ -488,7 +497,8 @@ export function createAdminApp(options: AdminAppOptions): Hono {
     // beyond loopback (`adminUiProblems`), so `Secure` exactly when it is https.
     secure: publicOrigin.protocol === 'https:',
     server: options.server,
-    revocations: options.revocations ?? fileRevocations()
+    revocations: options.revocations ?? fileRevocations(),
+    reload: options.reload
   }
   const app = new Hono()
   addGuards(app, deps, options.clientKey ?? socketKey)

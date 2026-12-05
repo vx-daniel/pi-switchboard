@@ -99,8 +99,60 @@ describe('the Settings page', () => {
     renderApp('#/settings')
 
     expect(await screen.findByText(/read only/u)).toBeTruthy()
-    expect(screen.getByText(/1 saved setting is not\s+running yet/u)).toBeTruthy()
+    expect(screen.getByText(/1 saved setting waits\s+for a reload/u)).toBeTruthy()
+    expect(screen.getByText(/Only an editor may reload/u)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reload now' })).toBeNull()
     expect(screen.queryByRole('checkbox', { name: 'Stats' })).toBeNull()
+  })
+
+  // Catches a reload that runs without asking, or that an editor cannot start from the bar the
+  // saved settings wait behind: one confirm, one POST, then the bar goes with the settings it applied.
+  test('an editor reloads from the bar, and the bar goes once nothing waits', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/settings': SETTINGS,
+      '/reload': { reloaded: true, applied: ['stats'], adminAddress: 'http://127.0.0.1:4142' }
+    })
+    renderApp('#/settings')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload now' }))
+
+    expect(confirm).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      expect(
+        calls.filter((call) => call.method === 'POST' && call.path === '/admin/api/reload')
+      ).toHaveLength(1)
+    })
+    expect(await screen.findByText(/Reloaded\. Applied:/u)).toBeTruthy()
+  })
+
+  // Catches a refused reload shown as success, or the bar hiding the reason a reload was refused.
+  test('a refused reload says why and changes nothing on the page', async () => {
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true)
+    )
+    stubApi({
+      '/session': EDITOR,
+      '/settings': SETTINGS,
+      '/reload': {
+        status: 400,
+        body: {
+          error: {
+            code: 'admin_ui_invalid',
+            message: 'The new config can not run. Nothing changed.'
+          }
+        }
+      }
+    })
+    renderApp('#/settings')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload now' }))
+
+    expect(await screen.findByText(/Nothing changed\./u)).toBeTruthy()
+    expect(screen.queryByText(/Reloaded\. Applied/u)).toBeNull()
   })
 
   // Catches a switch that doesn't save, or saves the value it already had.

@@ -6,14 +6,10 @@
  */
 
 import { type ServerType, serve } from '@hono/node-server'
-import { createAdminApp } from '@proxy/admin/app'
-import { adminAssets } from '@proxy/admin/assets'
 import { type AdminUiSettings, adminUiProblems } from '@proxy/config/admin'
-import type { ServerConfig } from '@proxy/config/env'
-import type { SettingOverrides } from '@proxy/config/settings'
 import { proxyLogger } from '@proxy/logging'
-import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
-import { untilListening } from '@proxy/server/startup'
+import { endConnectionsOnceRetired } from '@proxy/server/retire'
+import { type AppHolder, untilListening } from '@proxy/server/startup'
 
 /** Logger for the admin listener. */
 const adminLogger = proxyLogger('admin')
@@ -34,30 +30,28 @@ export function adminUiMayStart(settings: AdminUiSettings): boolean {
 }
 
 /**
- * Starts the admin listener.
+ * Starts the admin listener, serving the app it is given: a reload replaces that app, not the
+ * listener (#429).
  *
- * @param config - the server config: its `adminUi`, with sign-in configured
- *   ({@link adminUiMayStart}), and the API listener's settings the pages read
- * @param overrides - the settings a flag or env var holds
- * @param proxyAuth - the API listener's proxy auth, which the admin routes change (#430)
+ * @param settings - the admin UI's settings, with sign-in configured ({@link adminUiMayStart})
+ * @param holder - the admin app the listener serves
  * @returns the listening server
  * @throws Error when sign-in is not configured, or the listener cannot listen (`EADDRINUSE`)
  */
 export async function openAdminServer(
-  config: ServerConfig,
-  overrides: SettingOverrides,
-  proxyAuth: ProxyAuthSwitch
+  settings: AdminUiSettings,
+  holder: AppHolder
 ): Promise<ServerType> {
-  const settings = config.adminUi
-  const { signIn } = settings
-  if (signIn === undefined) throw new Error('The admin UI needs sign-in configured to start')
-  const app = createAdminApp({
-    settings: { ...settings, signIn },
-    assets: await adminAssets(),
-    server: { running: config, overrides, proxyAuth }
+  if (settings.signIn === undefined) {
+    throw new Error('The admin UI needs sign-in configured to start')
+  }
+  const server = serve({
+    fetch: (request, env) => holder.app.fetch(request, env),
+    port: settings.port,
+    hostname: settings.host
   })
-  const server = serve({ fetch: app.fetch, port: settings.port, hostname: settings.host })
   await untilListening(server)
+  endConnectionsOnceRetired(server)
   adminLogger.info('Admin UI at {publicUrl}, listening on {host}:{port}', {
     publicUrl: settings.publicUrl,
     host: settings.host,

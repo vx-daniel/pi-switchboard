@@ -12,9 +12,11 @@
  * @packageDocumentation
  */
 
+import { ServerResponse } from 'node:http'
+
 import { addActivity, recordIfRefused, recordRefusal } from '@proxy/admin/activity-api'
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
-import type { Refusal } from '@proxy/admin/answers'
+import type { Refusal, ReloadAnswer } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
 import { testLogin } from '@proxy/admin/login-test'
 import {
@@ -53,7 +55,7 @@ import {
 } from '@proxy/server/http-status'
 import { createUsageAnswer } from '@proxy/server/usage'
 import { isStatsWindow, type StatsWindow } from '@proxy/stats/windows'
-import { errorMessage } from '@proxy/utils/guards'
+import { errorMessage, isRecord } from '@proxy/utils/guards'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import * as z from 'zod'
@@ -88,6 +90,14 @@ export interface AdminApiDeps {
   readonly server: AdminServerFacts
   /** The time, in milliseconds since the epoch. */
   readonly now: () => number
+  /**
+   * Reloads the proxy in place (#429), for an editor; refused, and nothing changed, when the new
+   * config can't be applied.
+   *
+   * @param login - the editor who asked
+   * @returns the answer
+   */
+  readonly reload?: ((login: string) => Promise<ReloadAnswer>) | undefined
 }
 
 /** The API's Hono env: the session the middleware found. */
@@ -488,6 +498,48 @@ const EDITOR_ONLY = {
 } as const
 
 /**
+ * Runs `then` once the answer to `context` is sent: a listener a reload moved away from may only
+ * be retired after its last answer, which is the reload's own (#429). A request without a socket
+ * (a test calling the app directly) has nothing to wait for.
+ *
+ * @param context - the request
+ * @param then - what to run
+ */
+function whenAnswered(context: ApiContext, then: (() => void) | undefined): void {
+  if (then === undefined) return
+  const env: unknown = context.env
+  const outgoing = isRecord(env) ? env['outgoing'] : undefined
+  if (outgoing instanceof ServerResponse) outgoing.once('finish', then)
+  else then()
+}
+
+/**
+ * Adds the reload route (#429): an editor reloads the proxy in place. The answer is the settings
+ * it applied, or the reason it refused, which changes nothing.
+ *
+ * @param api - the API app
+ * @param deps - what the API reads with
+ */
+function addReload(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  api.post('/reload', async (context) => {
+    if (deps.reload === undefined) {
+      return context.json(
+        {
+          error: {
+            code: 'reload_unavailable',
+            message: 'This admin app has no proxy process to reload.'
+          }
+        },
+        HTTP_SERVICE_UNAVAILABLE
+      )
+    }
+    const answer = await deps.reload(context.get('session').login)
+    whenAnswered(context, answer.afterAnswer)
+    return context.json(answer.body, answer.status)
+  })
+}
+
+/**
  * Adds the proxy token routes (#430): an editor generates a new token, which the answer carries
  * once, or turns proxy auth off. Every admin answer is `no-store` (`src/admin/app.ts`).
  *
@@ -555,6 +607,7 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addPages(api, deps)
   addSettings(api, deps)
   addProxyToken(api, deps)
+  addReload(api, deps)
   addAliases(api)
   addLogins(api, deps)
   addBudgets(api)
