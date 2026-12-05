@@ -1,12 +1,12 @@
 /**
- * The doctor's checks on what routing can reach (#437): an alias left with no login to call, the
- * requests that failed with no answer in the last hour, and the logins not tested lately. Part of
+ * The doctor's checks on what routing can reach (#437): an alias target left with no login to
+ * call, the requests that failed with no path through in the last hour, and the logins not tested lately. Part of
  * the general section; `generalFindings` adds them, so the CLI, the console's Doctor view and the
  * admin UI report them alike.
  *
  * @remarks
  * Pure functions of what the doctor read: the login diagnostics `/healthz/models` gives, the
- * alias targets from the config, the stats file's outcomes and the activity file's login tests.
+ * alias diagnostics, the stats file's request outcomes and the activity file's login tests.
  * A login test is read from the activity store, which keeps it 90 days, so the check survives a
  * restart and needs no running proxy. A check whose input could not be read says nothing rather
  * than guess.
@@ -15,19 +15,12 @@
  */
 
 import type { Finding } from '@proxy/doctor/findings'
+import type { AliasDiagnostic } from '@proxy/openai/model-aliases'
 import type { LoginDiagnostic } from '@proxy/openai/model-logins'
 import { MS_PER_DAY } from '@proxy/utils/time'
 
 /** A login not tested in this many days is advice to test it again. */
 const LOGIN_TEST_DAYS = 7
-
-/** An alias, and the providers its targets name: the logins routing may call for it. */
-export interface AliasProviders {
-  /** The alias, as the config names it. */
-  readonly alias: string
-  /** The providers of its targets, in the order the alias lists them; may repeat. */
-  readonly providers: readonly string[]
-}
 
 /** When each login was last tested, and the time to judge that from. */
 export interface LoginTestsInput {
@@ -50,42 +43,49 @@ function requestCount(count: number): string {
 }
 
 /**
- * Finds the aliases with a target whose every login is disabled: routing has no login to call
- * for that target, so it is skipped and the alias's fallback chain is cut short. An alias with a
- * second enabled login of the provider is not judged.
+ * Lists the providers whose every login is disabled, from the login diagnostics.
  *
- * @param aliases - each alias with the providers its targets name
- * @param diagnostics - the login diagnostics `/healthz/models` gives; its `all-logins-disabled`
- *   entries name the providers with no enabled login
- * @returns one warning per alias naming the providers it has no login for
+ * @param diagnostics - the login diagnostics `/healthz/models` gives
+ * @returns the providers with no enabled login
  */
-export function aliasLoginFindings(
-  aliases: readonly AliasProviders[],
-  diagnostics: readonly LoginDiagnostic[]
-): Finding[] {
-  const dark = new Set(
-    diagnostics
-      .filter((diagnostic) => diagnostic.code === 'all-logins-disabled')
-      .map((diagnostic) => diagnostic.provider)
+export function darkProviders(diagnostics: readonly LoginDiagnostic[]): ReadonlySet<string> {
+  return new Set(
+    diagnostics.flatMap((diagnostic) =>
+      diagnostic.code === 'all-logins-disabled' && diagnostic.provider !== null
+        ? [diagnostic.provider]
+        : []
+    )
   )
-  return aliases.flatMap(({ alias, providers }): Finding[] => {
-    const none = [...new Set(providers)].filter((provider) => dark.has(provider))
-    if (none.length === 0) return []
-    return [
-      {
-        check: 'alias-no-login',
-        severity: 'warning',
-        subject: alias,
-        message: `Every login of ${none.join(', ')} is disabled, so the alias skips its target there and has no fallback on that provider.`,
-        recommendation:
-          'Enable one of those providers’ logins in the Accounts view, or remove the target from the alias.'
-      }
-    ]
-  })
 }
 
 /**
- * Reports the requests that failed in the last hour with no answer served (`outcome` `failed`).
+ * Explains an alias target left out because every login of its provider is disabled (#437, #462
+ * review): it takes the place of the `alias` check's `target-not-exposed` warning for that target,
+ * so the cause is named once rather than counted twice.
+ *
+ * @param diagnostic - the alias's `target-not-exposed` diagnostic
+ * @param dark - the providers with no enabled login ({@link darkProviders})
+ * @returns the warning, or `undefined` when the target's provider has an enabled login
+ */
+export function aliasNoLoginFinding(
+  diagnostic: AliasDiagnostic,
+  dark: ReadonlySet<string>
+): Finding | undefined {
+  const { target } = diagnostic
+  const provider = target.slice(0, target.indexOf('/'))
+  if (provider === '' || !dark.has(provider)) return undefined
+  return {
+    check: 'alias-no-login',
+    severity: 'warning',
+    subject: diagnostic.alias,
+    message: `Every login of ${provider} is disabled, so ${target} is not served and the alias skips it.`,
+    recommendation: `Enable one of ${provider}'s logins in the Accounts view, or remove ${target} from the alias.`
+  }
+}
+
+/**
+ * Reports the requests that failed in the last hour with no path through: answered `429` or `5xx`
+ * once every candidate failed or was passed over. A client's own `4xx` is not counted.
  * The stats record a request's outcome as `failed` only when no target answered, so a count above
  * none means some request had no path through.
  *
@@ -99,7 +99,7 @@ export function noPathFindings(failedLastHour: number | undefined): Finding[] {
     {
       check: 'no-path-failures',
       severity: 'warning',
-      message: `${requestCount(failedLastHour)} failed in the last hour with no answer served.`,
+      message: `${requestCount(failedLastHour)} failed in the last hour with no path through: every model and login they could use failed or was passed over (a 429 or 5xx answer).`,
       recommendation:
         'Open them in the Requests view (outcome failed) to see each error and the targets it tried.'
     }

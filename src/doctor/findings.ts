@@ -16,8 +16,8 @@
 
 import { type FallbackSettings, fallbackFindings } from '@proxy/doctor/fallback-findings'
 import {
-  type AliasProviders,
-  aliasLoginFindings,
+  aliasNoLoginFinding,
+  darkProviders,
   type LoginTestsInput,
   noPathFindings,
   untestedLoginFindings
@@ -186,8 +186,6 @@ export interface GeneralInputs {
   readonly fallback: FallbackSettings
   /** Fallbacks in the window per alias (`''` for none), from the stats; `undefined` without them. */
   readonly fallbacksByAlias: ReadonlyMap<string, number> | undefined
-  /** Each alias with the providers its targets name, for the `alias-no-login` check (#437). */
-  readonly aliasProviders: readonly AliasProviders[]
   /** The login tests and the time to judge them from; `undefined` when the activity file is unreadable. */
   readonly loginTests: LoginTestsInput | undefined
   /** Finished requests that failed in the last hour; `undefined` without the stats (#437). */
@@ -321,6 +319,7 @@ function exposureFindings(models: ModelsInput): Finding[] {
  * @returns the findings
  */
 function aliasFindings(models: ModelsInput): Finding[] {
+  const dark = darkProviders(models.loginDiagnostics)
   return models.aliasDiagnostics.map((diagnostic) => {
     if (MISCONFIGURED_ALIAS.has(diagnostic.code)) {
       return finding('alias', 'error', diagnostic.alias, {
@@ -329,6 +328,9 @@ function aliasFindings(models: ModelsInput): Finding[] {
           'Fix the alias in proxy-config.json; until then it does not do what it says.'
       })
     }
+    const noLogin =
+      diagnostic.code === 'target-not-exposed' ? aliasNoLoginFinding(diagnostic, dark) : undefined
+    if (noLogin !== undefined) return noLogin
     return diagnostic.code === 'target-not-exposed'
       ? finding('alias', 'warning', diagnostic.alias, {
           message: `${diagnostic.code}: ${diagnostic.message}`,
@@ -498,7 +500,6 @@ export function generalFindings(
     ...loginFindings(inputs.models),
     ...credentialFindings(inputs.credentials),
     ...fallbackFindings(inputs.fallback, inputs.fallbacksByAlias),
-    ...aliasLoginFindings(inputs.aliasProviders, inputs.models.loginDiagnostics),
     ...untestedLoginFindings(
       inputs.credentials.providers.map((provider) => provider.provider),
       inputs.loginTests

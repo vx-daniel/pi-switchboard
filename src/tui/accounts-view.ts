@@ -373,10 +373,12 @@ function detailWindows(facts: AccountFacts, width: number, now: number): string[
  * @returns the line
  */
 function detailCooldown(cooldown: Cooldown, now: number): string {
-  const subject =
+  const cooling =
     cooldown.scope === 'provider'
       ? 'cooling down'
       : `${cooldown.model?.slice(cooldown.provider.length + 1) ?? 'a model'} cooling down`
+  const subject =
+    cooldown.reason === 'paused' ? `paused by ${cooldown.by ?? 'an operator'}` : cooling
   return paint('warning', `⏸ ${subject}, ${compactDuration(cooldown.until - now)} left`)
 }
 

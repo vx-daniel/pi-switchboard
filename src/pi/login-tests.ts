@@ -36,6 +36,11 @@ export interface LoginTestResult {
   readonly durationMs: number
   /** The model it ran on, as `provider/model-id`. */
   readonly model: string
+  /**
+   * Whether a client could name that model: the test runs on the login's cheapest exposed model,
+   * and only when it has none on its cheapest available one (#461 review).
+   */
+  readonly exposed: boolean
 }
 
 /** When each login's latest test started. */

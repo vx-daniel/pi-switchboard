@@ -41,6 +41,7 @@ import {
 } from '@proxy/stats/job-store'
 import {
   type OutcomeCount,
+  noPathFailuresOf,
   outcomesOf,
   type OverviewTotals,
   overviewTotalsOf
@@ -358,6 +359,13 @@ export interface StatsStore {
    * @returns one count per outcome, most first
    */
   outcomes(range: MinuteRange): OutcomeCount[]
+  /**
+   * Counts a range's requests that failed with no path through: a `429` or `5xx` answer (#437).
+   *
+   * @param range - the minutes
+   * @returns how many
+   */
+  noPathFailures(range: MinuteRange): number
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -743,6 +751,7 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     jobUsage: (job) => jobUsageOf(db, job),
     totals: (range) => overviewTotalsOf(db, range),
     outcomes: (range) => outcomesOf(db, range),
+    noPathFailures: (range) => noPathFailuresOf(db, range),
     close: () => {
       if (!open) return
       open = false
