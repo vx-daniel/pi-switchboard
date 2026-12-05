@@ -104,7 +104,7 @@ export interface PageView {
 const HASH = /^#\/(?<page>[^/]*)(?:\/(?<detail>.*))?$/u
 
 /** The pages renamed since a bookmark was made: the Models page is the Router page now (#441). */
-const RENAMED_PAGES: Readonly<Record<string, PageId>> = { models: 'router' }
+const RENAMED_PAGES: ReadonlyMap<string, PageId> = new Map([['models', 'router']])
 
 /**
  * Reads the page a hash names: the first page for any other hash, and the page a renamed one
