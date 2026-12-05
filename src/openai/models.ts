@@ -225,8 +225,9 @@ const routingSchema = z
           }),
           reason: z.enum([...FailureClassSchema.options, 'quota', 'paused']).meta({
             description:
-              'Why it would be passed over: the failure it is cooling down from, or `quota` when ' +
-              "its login has less than the config's `routing.reserve` left (#69)."
+              'Why it would be passed over: the failure it is cooling down from, `paused` when an ' +
+              "editor paused its login (#432), or `quota` when its login has less than the config's " +
+              '`routing.reserve` left (#69).'
           }),
           until: z.int().nonnegative().nullable().meta({
             description: 'When its cooldown ends, in Unix seconds; null for `quota`.'
