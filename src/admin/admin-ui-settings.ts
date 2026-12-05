@@ -81,16 +81,28 @@ function ownEntryRefusal(
 }
 
 /**
- * Checks the address the listener would start on: the start checks must pass, and the operator
- * must confirm the move, which the answer names.
+ * Checks the address the listener would start on: the start checks must pass, its port must not
+ * be the API listener's (the admin listener would fail to bind and take the proxy down at the next
+ * start, #465 review), and the operator must confirm the move, which the answer names.
  *
  * @param resolved - the admin UI's settings the file resolves to
+ * @param apiPort - the port the API listener would start on: its env var's, else the file's
  * @param confirmed - whether the operator confirmed the change
  * @returns the refusal, or `undefined` when the address may be saved
  */
-function addressRefusal(resolved: AdminUiSettings, confirmed: boolean): Refusal | undefined {
+function addressRefusal(
+  resolved: AdminUiSettings,
+  apiPort: number,
+  confirmed: boolean
+): Refusal | undefined {
   const problems = adminUiProblems({ ...resolved, enabled: true })
   if (problems.length > 0) return badRequest('invalid_value', problems.join('; '))
+  if (resolved.port === apiPort) {
+    return badRequest(
+      'invalid_value',
+      `Port ${String(apiPort)} is the API listener's: the admin listener needs a port of its own.`
+    )
+  }
   if (confirmed) return undefined
   return badRequest(
     'confirm_required',
@@ -121,7 +133,12 @@ export function adminWriteRefusal(
   const ownEntry = ownEntryRefusal(key, before, after, context)
   if (ownEntry !== undefined) return ownEntry
   if (key === 'adminHost' || key === 'adminPort' || key === 'adminPublicUrl') {
-    return addressRefusal(resolved, context.confirmed)
+    const envPort = Number(context.env['PI_SWITCHBOARD_PORT'])
+    return addressRefusal(
+      resolved,
+      Number.isInteger(envPort) ? envPort : after.port,
+      context.confirmed
+    )
   }
   return undefined
 }

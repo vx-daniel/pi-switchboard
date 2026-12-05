@@ -204,7 +204,7 @@ function RequestsTable(table: {
           className="btn btn-ghost btn-xs"
           disabled={shownRequests.length === 0}
           onClick={() => {
-            downloadCsv(exportName(now), requestsCsv(shownRequests))
+            downloadCsv(exportName(Date.now()), requestsCsv(shownRequests))
           }}
         >
           Export CSV
