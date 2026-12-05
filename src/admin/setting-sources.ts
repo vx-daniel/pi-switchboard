@@ -29,10 +29,10 @@ const FILE_PATHS: Readonly<Partial<Record<SettingKey, readonly string[]>>> = {
   adminPublicUrl: ['adminUi', 'publicUrl']
 }
 
-/** What the file view shows for a token, which never leaves the console. */
-const TOKEN_SET = '•••• (set in the console)'
+/** What the file view shows for a token: that one is set, never the token. */
+const TOKEN_SET = '•••• (set)'
 /** What the file view shows for a token that is not a string (#82). */
-const TOKEN_INVALID = '(invalid: not a string; fix it in the console)'
+const TOKEN_INVALID = '(invalid: not a string; set a new token to replace it)'
 
 /**
  * Reads the value an editor changes, as a config holds it.

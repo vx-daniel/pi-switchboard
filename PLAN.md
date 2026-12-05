@@ -1993,6 +1993,8 @@ no setting loosens them.
 
 **Owners (#428).** `PI_SWITCHBOARD_ADMIN_OWNERS` (or `_FILE`) lists GitHub logins that are editors whatever `adminUi.editors` and `viewers` say. They come from the environment only: no admin route adds, changes or removes one, and the Settings page shows them as fixed text. They are the recovery path, so with owners set the editors list may be empty; without them the last editor can't be removed. The admin UI's own settings (editors, viewers, bind address, port and address) are written through the Settings API under the console's confirm rules: a change to one's own entry and a change of listener address each need `confirm`, and an address the start checks reject is refused with their text. `adminUi.githubUrl` and `adminUi.enabled` are never written from an admin route.
 
+**Proxy token (#430).** `POST /admin/api/proxy-token` makes a new token with the console's generator (`src/config/auth-token.ts`), saves it as `authToken` (the file is written first: a failed save changes nothing), and applies it to the API listener's proxy auth, the switch the console changes, at once. It answers the token once. `DELETE /admin/api/proxy-token` turns auth off the same way, refused while the API listener binds beyond localhost (`isLoopbackHost` on the running host). A token a flag or env var sets refuses both, as a setting's write does. Each change is audited in the activity record as `authToken` changed or off, never by value.
+
 Status: phase 1 is built: the listener, sign-in, the read API and the read-only pages (constitution 3.13.0
 admits them). The first slice moved the settings model the console's Settings view renders into
 `src/config/settings.ts`, so the console and the admin UI share one list of settings, their
@@ -2014,8 +2016,8 @@ Phase 2's first slice is built: the Settings page (`src/admin/web/pages/settings
 editor). A write is checked by `src/config/setting-writes.ts` with the schemas the file loads
 with, refused over an unusable file, asks for a confirmation before listening beyond loopback with
 proxy auth off, and is logged under `admin.audit` with the login and the values before and after
-as the Settings view shows them. Proxy auth is shown as on or off and changed only in the console
-(constitution III). Its second slice adds the aliases (`src/admin/aliases.ts`: `PUT` and `DELETE
+as the Settings view shows them. Proxy auth is shown as on or off; its token is made, and auth turned off, by the routes of #430
+(below), never typed in (constitution III). Its second slice adds the aliases (`src/admin/aliases.ts`: `PUT` and `DELETE
 /admin/api/aliases/{name}`, with the targets the console's editor would offer checked: exposed
 models, families with an exposed member, efforts the model runs at) and the logins
 (`src/admin/logins.ts`: first, disabled, label, and `DELETE /admin/api/cooldowns` through
@@ -2081,7 +2083,7 @@ foreign `Host` requests are logged under `admin.audit`.
 | Asset | Threat | Control |
 |---|---|---|
 | Provider logins and credentials (pi's `auth.json`) | Read, added or changed over the web | Never reachable: no admin route shows, accepts or changes a credential (constitution I, III). Logins stay `pi auth login` in a terminal. |
-| The proxy token | A client that holds it reconfigures the proxy | The proxy token admits to no admin route. A GitHub session admits to no `/v1` route. Changing the token stays in the console (`p`), since it is a credential (constitution III). |
+| The proxy token | A client that holds it reconfigures the proxy | The proxy token admits to no admin route. A GitHub session admits to no `/v1` route. An editor makes a new token (shown once; the old one stops working at once) or turns auth off, only while the API listens on this machine (`src/admin/proxy-token.ts`, #430). No route accepts a token typed in, or shows one again (constitution III). |
 | The proxy's configuration | A web page drives an operator's browser to change it (CSRF, DNS rebinding) | `SameSite=Lax` cookies. An `Origin` check on every write. The host/origin guard (`src/server/host-origin-guard.ts`) always on for the admin listener. |
 | The proxy's configuration | Anyone on the network signs in | Bound to loopback by default. The proxy refuses to start with the admin listener beyond loopback unless sign-in is configured. Roles come from GitHub teams; no team, no session. |
 | Session integrity | A forged or replayed cookie | HMAC-SHA256 under the session key, constant-time check, purpose and version signed, 8-hour expiry. Rotating the key signs everyone out. |

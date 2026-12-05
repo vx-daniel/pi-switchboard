@@ -15,6 +15,7 @@ import { configFileAuthTokenInvalid, getConfigPath, loadConfigFromFile } from '@
 import { settingOverrides } from '@proxy/config/settings'
 import { LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
 import { initRegistry } from '@proxy/pi/registry'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { createShutdown, PROCESS_EXIT, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
@@ -122,7 +123,8 @@ const main = defineCommand({
       process.exitCode = 1
       return
     }
-    const server = await listen(config).catch((error: unknown): undefined => {
+    const proxyAuth = createProxyAuthSwitch(config.proxyAuth)
+    const server = await listen(config, proxyAuth).catch((error: unknown): undefined => {
       lifecycleLogger.fatal('Cannot listen on {host}:{port}: {error}', {
         host: config.host,
         port: config.port,
@@ -132,23 +134,24 @@ const main = defineCommand({
       return undefined
     })
     if (server === undefined) return
-    const listening = server
 
     // The admin UI (#367), on its own listener, after the API's: the port clients wait on.
     const admin = config.adminUi.enabled
-      ? await openAdminServer(config, settingOverrides(buildCliOverrides(args), process.env)).catch(
-          (error: unknown): undefined => {
-            lifecycleLogger.fatal('Cannot start the admin UI on {host}:{port}: {error}', {
-              host: config.adminUi.host,
-              port: config.adminUi.port,
-              error: errorMessage(error)
-            })
-            return undefined
-          }
-        )
+      ? await openAdminServer(
+          config,
+          settingOverrides(buildCliOverrides(args), process.env),
+          proxyAuth
+        ).catch((error: unknown): undefined => {
+          lifecycleLogger.fatal('Cannot start the admin UI on {host}:{port}: {error}', {
+            host: config.adminUi.host,
+            port: config.adminUi.port,
+            error: errorMessage(error)
+          })
+          return undefined
+        })
       : undefined
     if (config.adminUi.enabled && admin === undefined) {
-      listening.close()
+      server.close()
       process.exitCode = 1
       return
     }
@@ -157,7 +160,7 @@ const main = defineCommand({
     const handleShutdown = createShutdown({
       ...PROCESS_EXIT,
       close: () => {
-        listening.close()
+        server.close()
         admin?.close()
       },
       timeoutMs: SHUTDOWN_TIMEOUT_MS

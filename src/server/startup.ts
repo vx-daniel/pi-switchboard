@@ -471,11 +471,16 @@ export async function openServer(
  * Starts the HTTP server ({@link openServer}) and, with stats on, records them until it closes.
  *
  * @param config - the resolved server config
+ * @param proxyAuth - the proxy auth the server applies, shared with the admin UI (#430); by default one
+ *   made from `config.proxyAuth`
  * @returns the listening server
  * @throws Error when the server cannot listen, such as `EADDRINUSE`
  */
-export async function listen(config: ServerConfig): Promise<ServerType> {
-  const server = await openServer(config)
+export async function listen(
+  config: ServerConfig,
+  proxyAuth?: ProxyAuthSwitch
+): Promise<ServerType> {
+  const server = await openServer(config, proxyAuth)
   // Written until the server closes, or the process exits without closing it.
   const stopStats = config.statsEnabled ? recordStatsToFile() : undefined
   if (stopStats !== undefined) server.once('close', stopStats)

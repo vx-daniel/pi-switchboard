@@ -11,6 +11,7 @@ import { pkceChallenge } from '@proxy/admin/sealed'
 import { type AdminUiSettings, resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
 import { createApp } from '@proxy/server/app'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -36,7 +37,11 @@ const ENV = {
 function adminApp(options: Omit<AdminAppOptions, 'server'>): Hono {
   return createAdminApp({
     ...options,
-    server: { running: testConfig(), overrides: {}, proxyAuth: false }
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    }
   })
 }
 

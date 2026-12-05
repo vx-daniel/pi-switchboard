@@ -41,6 +41,8 @@ import { useEffect, useState } from 'react'
 const REQUESTS_KEY = ['requests'] as const
 /** The settings query's key: a save writes the settings it answers with here. */
 export const SETTINGS_KEY = ['settings'] as const
+/** The status query's key: the status strip and the sidebar read it, and a token change refreshes it. */
+export const STATUS_KEY = ['status'] as const
 /** How often the status is read, in milliseconds, as the console reads its status. */
 const STATUS_MS = 5000
 /** How often the logins are read, in milliseconds: quotas change with each request. */
@@ -89,7 +91,7 @@ export function useRequests(): UseQueryResult<Requests> {
  */
 export function useStatus(): UseQueryResult<Status> {
   return useQuery({
-    queryKey: ['status'],
+    queryKey: STATUS_KEY,
     queryFn: () => readApi('/status', StatusSchema),
     refetchInterval: STATUS_MS
   })

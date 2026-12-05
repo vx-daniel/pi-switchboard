@@ -408,7 +408,7 @@ const SettingInputSchema = z.discriminatedUnion('kind', [
   z.looseObject({ kind: z.literal('prefixes'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('shares'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('logins') }),
-  z.looseObject({ kind: z.literal('console') })
+  z.looseObject({ kind: z.literal('token'), beyondLoopback: z.boolean() })
 ])
 
 /** One setting. */
@@ -532,6 +532,29 @@ export function putSetting(key: string, value: unknown, confirm = false): Promis
   return sendApi(
     { method: 'PUT', path: `/settings/${encodeURIComponent(key)}`, body: { value, confirm } },
     SettingsSchema
+  )
+}
+
+/** The answer to a new proxy token: the token, which the page shows once and keeps nowhere. */
+const ProxyTokenSchema = z.looseObject({ token: z.string().trim().min(1) })
+
+/**
+ * Generates a new proxy token, as an editor. The old token stops working at once; the new one is
+ * in the answer, once.
+ *
+ * @returns the new token
+ */
+export function issueProxyToken(): Promise<z.infer<typeof ProxyTokenSchema>> {
+  return sendApi({ method: 'POST', path: '/proxy-token' }, ProxyTokenSchema)
+}
+
+/**
+ * Turns proxy auth off, as an editor. The proxy refuses while its API listens beyond this machine.
+ */
+export async function turnOffProxyAuth(): Promise<void> {
+  await sendApi(
+    { method: 'DELETE', path: '/proxy-token' },
+    z.looseObject({ proxyAuth: z.string().trim() })
   )
 }
 

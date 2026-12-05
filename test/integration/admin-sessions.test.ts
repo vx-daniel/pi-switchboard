@@ -15,6 +15,7 @@ import { fileRevocations, type SessionData } from '@proxy/admin/sessions'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
 import { configureLogging } from '@proxy/logging'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { isRecord } from '@proxy/utils/guards'
 import type { Hono } from 'hono'
 import { afterEach, beforeEach, describe, expect, test } from 'vite-plus/test'
@@ -63,7 +64,11 @@ function startedWith(
   if (signIn === undefined) throw new Error('sign-in should be configured')
   return createAdminApp({
     settings: { ...settings, signIn },
-    server: { running: testConfig(), overrides: {}, proxyAuth: false },
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    },
     revocations: fileRevocations(join(directory, file))
   })
 }

@@ -51,6 +51,7 @@ import {
 import { type ConsoleEvent, consoleEvents } from '@proxy/server/console-events'
 import { credentialsHealthReport } from '@proxy/server/health'
 import { type HttpRequest, httpRequests } from '@proxy/server/http-requests'
+import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { previewRoute } from '@proxy/server/route-preview'
 import { providerBelowReserve, type ReserveSkip } from '@proxy/server/route-reserve'
 import { fileConfigReader } from '@proxy/server/routes'
@@ -62,8 +63,8 @@ export interface AdminServerFacts {
   readonly running: ServerConfig
   /** The settings a flag or env var holds, which a change to the file doesn't move. */
   readonly overrides: SettingOverrides
-  /** Whether proxy auth needs a token. */
-  readonly proxyAuth: boolean
+  /** The proxy auth the API listener applies now; the admin routes change it (#430). */
+  readonly proxyAuth: ProxyAuthSwitch
 }
 
 /** The Requests page: the HTTP requests, the chats behind them, and the proxy's events. */
@@ -234,7 +235,7 @@ export async function doctorSnapshot(
 ): Promise<DoctorReport> {
   const problem = configFileProblem()
   return judgeDoctorInputs({
-    server: serverSettingsOf(server.running, server.proxyAuth),
+    server: serverSettingsOf(server.running, server.proxyAuth.current().kind === 'token'),
     requestConfig: await fileConfigReader(),
     credentials: { ...(await credentialsHealthReport(false)).body, howToVerify: HOW_TO_VERIFY },
     configFileProblem: problem === undefined ? undefined : describeConfigFileProblem(problem),
