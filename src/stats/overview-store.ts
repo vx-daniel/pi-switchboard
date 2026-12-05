@@ -12,6 +12,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 
+import { HTTP_INTERNAL_SERVER_ERROR, HTTP_TOO_MANY_REQUESTS } from '@proxy/server/http-status'
 import { numberOf, textOf } from '@proxy/stats/columns'
 
 /** A range of minutes: from `fromMinute`, up to but not including `toMinute`. */
@@ -118,4 +119,25 @@ export function outcomesOf(db: DatabaseSync, range: Range): OutcomeCount[] {
     )
     .all(range.fromMinute, range.toMinute)
     .map((row) => ({ outcome: textOf(row, 'outcome'), requests: numberOf(row, 'requests') }))
+}
+
+/**
+ * Counts a range's requests that failed with no path through (#437): answered with a provider or
+ * routing failure, a `429` or a `5xx`, once every candidate was tried or passed over. A client's
+ * own `4xx` (such as `context_length_exceeded`) and a stream that failed after it started are left
+ * out: neither says routing found no way.
+ *
+ * @param db - the database
+ * @param range - the minutes
+ * @returns how many
+ */
+export function noPathFailuresOf(db: DatabaseSync, range: Range): number {
+  const row = db
+    .prepare(
+      `SELECT coalesce(sum(requests), 0) AS requests FROM request_minutes
+      WHERE minute >= ? AND minute < ? AND outcome = 'failed'
+      AND (status = ${String(HTTP_TOO_MANY_REQUESTS)} OR status >= ${String(HTTP_INTERNAL_SERVER_ERROR)})`
+    )
+    .get(range.fromMinute, range.toMinute)
+  return row === undefined ? 0 : numberOf(row, 'requests')
 }
