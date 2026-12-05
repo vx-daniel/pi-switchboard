@@ -363,9 +363,10 @@ function addAliases(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
 
   api.get('/aliases/:name/dry-run', async (context) => {
     const name = context.req.param('name')
-    const exposure = await readExposure()
-    if (!exposure.ok) return modelsAnswer(context)
+    // One read of the config file and pi's settings for both (#470 review).
     const config = await fileConfigReader()
+    const exposure = await readExposure(config)
+    if (!exposure.ok) return modelsAnswer(context)
     if (!exposure.byAlias.has(name) && !Object.hasOwn(config.aliases, name)) {
       const refusal = notFound('unknown_alias', `There is no alias ${name}.`)
       return context.json(refusal.body, refusal.status)
