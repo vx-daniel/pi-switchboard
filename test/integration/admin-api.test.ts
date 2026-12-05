@@ -43,7 +43,8 @@ beforeAll(async () => {
   writeProxyConfig(agentDir.path, {
     modelExposureMode: 'all',
     aliases: { quick: 'local/alpha' },
-    labels: { local: 'work' }
+    labels: { local: 'work' },
+    routing: { reserve: { local: 0.2 } }
   })
 })
 
@@ -132,7 +133,7 @@ describe('admin API', () => {
     }
   )
 
-  // Catches the Accounts page missing a login, its label, or its routing place.
+  // Catches the Accounts page missing a login, its label, its routing place or its reserve share.
   test('lists each login with its label and place', async () => {
     const accounts: unknown = await (await read(adminApp(), '/accounts')).json()
 
@@ -145,6 +146,7 @@ describe('admin API', () => {
           availableModelCount: 2,
           quota: null,
           cooldowns: [],
+          reserve: 0.2,
           place: expect.objectContaining({ position: 1, first: true, disabled: false })
         }),
         expect.objectContaining({ provider: 'groq', type: 'api_key', label: null })
