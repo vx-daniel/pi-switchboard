@@ -73,6 +73,8 @@ export interface AdminSession {
   readonly login: string
   readonly id: number
   readonly role: AdminRole
+  /** The listed team that admitted the operator at sign-in; `null` when their login did. */
+  readonly team: string | null
 }
 
 /** What the API reads with. */
@@ -290,6 +292,7 @@ function addSettings(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     if (body === undefined) return invalidBody(context, 'Send the new value as { "value": … }.')
     const answer = await changeSetting(deps.server, {
       login: context.get('session').login,
+      team: context.get('session').team,
       key: context.req.param('key'),
       value: body.value,
       confirmed: body.confirm === true

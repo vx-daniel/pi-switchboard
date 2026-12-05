@@ -332,6 +332,11 @@ export interface CooldownTarget {
   readonly provider?: string | undefined
   /** A canonical model ID: the model's own cooldown after a 503 or 529, not its logins'. */
   readonly model?: string | undefined
+  /**
+   * Leaves an operator's pause (#432) in place: the API listener's end-now, which no activity
+   * record sees, does not end what an editor started (#464 review).
+   */
+  readonly keepPauses?: boolean
 }
 
 /**
@@ -356,6 +361,7 @@ export function clearCooldownsFor(target: CooldownTarget, now: number = Date.now
   for (const key of keys) {
     const cooldown = cooldowns.get(key)
     if (cooldown === undefined) continue
+    if (target.keepPauses === true && cooldown.reason === 'paused') continue
     cooldowns.delete(key)
     endLogged.delete(key)
     if (cooldown.until <= now) continue
