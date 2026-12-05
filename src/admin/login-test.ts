@@ -18,11 +18,12 @@ import type { Api, Model } from '@earendil-works/pi-ai'
 import { recordChange } from '@proxy/activity/trail'
 import { type Refusal, refused } from '@proxy/admin/answers'
 import { knownLogins } from '@proxy/admin/logins'
+import { readExposure } from '@proxy/admin/reads'
 import { proxyLogger } from '@proxy/logging'
 import { convertMessages } from '@proxy/openai/messages'
 import type { ChatCompletionRequest } from '@proxy/openai/schemas'
 import { type CompletionOptions, piComplete } from '@proxy/pi/complete'
-import { noteCredentialOk } from '@proxy/pi/login-health'
+import { noteCredentialFailure, noteCredentialOk } from '@proxy/pi/login-health'
 import { claimLoginTest, type LoginTestResult, noteLoginTest } from '@proxy/pi/login-tests'
 import { canonicalModelId } from '@proxy/pi/model-id'
 import { recordQuota } from '@proxy/pi/quota'
@@ -78,14 +79,20 @@ export type LoginTestOutcome =
       readonly retryAfterSeconds?: number
     }
 
+/** The model a test runs on, and whether the exposure config exposes it. */
+interface TestModel {
+  readonly model: Model<Api>
+  /** Whether a client could name it: `false` when the login's exposed models are none. */
+  readonly exposed: boolean
+}
+
 /**
- * Picks a login's cheapest available model: the lowest price of input plus output tokens.
+ * Picks the cheapest of some models: the lowest price of input plus output tokens.
  *
- * @param login - the login
- * @returns the model, or `undefined` when the login has none available
+ * @param models - the models
+ * @returns the cheapest, or `undefined` for none
  */
-function cheapestModel(login: string): Model<Api> | undefined {
-  const models = getAvailableModels().filter((model) => model.provider === login)
+function cheapestOf(models: readonly Model<Api>[]): Model<Api> | undefined {
   return models.toSorted(
     (left, right) => left.cost.input + left.cost.output - (right.cost.input + right.cost.output)
   )[0]
@@ -181,13 +188,14 @@ export async function testLogin(change: LoginTestChange): Promise<LoginTestOutco
   const { login, now, upstreamTimeoutMs } = change
   const logins = await knownLogins(login)
   if ('status' in logins) return { kind: 'refused', refusal: logins }
-  const model = cheapestModel(login)
-  if (model === undefined) {
+  const chosen = await testModel(login)
+  if (chosen === undefined) {
     return {
       kind: 'refused',
       refusal: refused(HTTP_CONFLICT, 'no_model', `Login ${login} has no model to test with.`)
     }
   }
+  const { model } = chosen
   const retryAt = claimLoginTest(login, now)
   if (retryAt !== undefined) {
     const retryAfterSeconds = Math.ceil((retryAt - now) / MS_PER_SECOND)
@@ -216,14 +224,15 @@ export async function testLogin(change: LoginTestChange): Promise<LoginTestOutco
   const failed = credential ?? (await oneTokenCall(model, login, upstreamTimeoutMs))
   const durationMs = Math.round(performance.now() - started)
   const failure = failed === undefined ? null : failureClass(failed)
-  if (failed === undefined) noteCredentialOk(login, now)
+  noteHealth(login, failed, now)
   const result: LoginTestResult = {
     testedAt: now,
     ok: failed === undefined,
     failure: failure ?? null,
     code: failed === undefined ? null : failed.body.error.code,
     durationMs,
-    model: canonicalModelId(model)
+    model: canonicalModelId(model),
+    exposed: chosen.exposed
   }
   keepResult(change, result)
   return { kind: 'answered', result }
