@@ -175,9 +175,9 @@ const LOG_LEVEL = {
 
 describe('the page rail (#438)', () => {
   // Catches the rail not saying where to look: logins off healthy (cooling, below reserve or
-  // disabled, not a healthy one) counted on Accounts, and settings waiting for a restart marked
+  // disabled, not a healthy one) counted on Accounts, and settings waiting for a reload marked
   // on Settings.
-  test('marks the logins off healthy and the settings waiting for a restart', async () => {
+  test('marks the logins off healthy and the settings waiting for a reload', async () => {
     const login = (provider: string, change: Record<string, unknown>): Record<string, unknown> => ({
       provider,
       base: provider,
@@ -213,7 +213,7 @@ describe('the page rail (#438)', () => {
     const accounts = await screen.findByRole('link', { name: /Accounts/u })
     expect(await within(accounts).findByText('2')).toBeTruthy()
     expect(
-      await screen.findByRole('status', { name: '1 saved setting waits for a restart' })
+      await screen.findByRole('status', { name: '1 saved setting waits for a reload' })
     ).toBeTruthy()
   })
 })

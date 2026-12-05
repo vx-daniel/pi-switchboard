@@ -124,7 +124,7 @@ function offHealthy(account: Account): boolean {
 
 /**
  * Reads what the rail marks: the doctor's errors and warnings, the logins off healthy, and the
- * settings waiting for a restart.
+ * settings waiting for a reload.
  *
  * @param statsWindow - the window the Doctor reads
  * @returns the marks, none for what is not read yet

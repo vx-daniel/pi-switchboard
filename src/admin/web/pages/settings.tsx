@@ -8,7 +8,14 @@
  * @packageDocumentation
  */
 
-import { ApiError, putSetting, type Setting, type Settings } from '@proxy/admin/web/api'
+import {
+  ApiError,
+  putSetting,
+  type Reloaded,
+  reloadProxy,
+  type Setting,
+  type Settings
+} from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { ProxyAuthActions } from '@proxy/admin/web/proxy-auth-actions'
 import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
@@ -39,8 +46,12 @@ const SECTIONS = [
 /** When a section's settings apply, as the page says it. */
 const APPLIES = {
   live: 'applies to the next request',
-  restart: 'applies when pi-switchboard restarts'
+  restart: 'applies on a reload'
 } as const
+
+/** Asked before the proxy reloads: what it does to requests in flight. */
+const RELOAD_QUESTION =
+  'Reload the proxy now? It applies every saved setting. Requests in flight finish on the old config first.'
 
 /** A change to send: the setting, the value, and whether the operator confirmed it. */
 interface Change {
@@ -228,6 +239,84 @@ function SettingRow(row: {
   )
 }
 
+/** What the reload bar's reload and its result show. */
+interface ReloadState {
+  readonly busy: boolean
+  /** Why the last reload was refused, if it was. */
+  readonly failed: string | undefined
+  /** What the last reload applied, once it has. */
+  readonly done: Reloaded | undefined
+  readonly onReload: () => void
+}
+
+/**
+ * The reload bar (#429): while saved settings wait for a reload, says how many and, for an editor,
+ * reloads with a confirm; then says what the last reload applied, or why it refused.
+ *
+ * @param bar - the count, whether an editor may reload, and the reload's state
+ * @param bar.pending - the saved settings not running yet
+ * @param bar.editor - whether the operator may reload
+ * @param bar.reload - the reload's state
+ * @returns the bar
+ */
+function ReloadBar(bar: {
+  readonly pending: number
+  readonly editor: boolean
+  readonly reload: ReloadState
+}): ReactElement | null {
+  const { pending, editor, reload } = bar
+  const adminMoved =
+    reload.done !== undefined && reload.done.adminAddress !== window.location.origin
+  return (
+    <div className="flex flex-col gap-2">
+      {pending === 0 ? null : (
+        <div role="alert" className="alert alert-warning alert-soft flex-wrap">
+          <span>
+            {pending} saved {pending === 1 ? 'setting waits' : 'settings wait'} for a reload.
+          </span>
+          {editor ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={reload.busy}
+              onClick={reload.onReload}
+            >
+              Reload now
+            </button>
+          ) : (
+            <span className="text-sm">Only an editor may reload.</span>
+          )}
+        </div>
+      )}
+      {reload.failed === undefined ? null : (
+        <div role="alert" className="alert alert-error alert-soft text-sm">
+          {reload.failed}
+        </div>
+      )}
+      {reload.done === undefined || reload.failed !== undefined ? null : (
+        <div role="status" className="alert alert-success alert-soft text-sm">
+          <span>
+            Reloaded. Applied:{' '}
+            <span className="font-mono">
+              {reload.done.applied.length === 0 ? 'nothing new' : reload.done.applied.join(', ')}
+            </span>
+            .
+          </span>
+          {adminMoved ? (
+            <span>
+              The admin UI moved: open{' '}
+              <a className="link" href={reload.done.adminAddress}>
+                {reload.done.adminAddress}
+              </a>
+              .
+            </span>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * What the Admin UI section says beside its rows: the owners, fixed here because only the
  * environment sets them (#428), and the address the admin UI is at after a restart.
@@ -251,7 +340,7 @@ function AdminNote(note: {
         . They are always editors, and only the environment changes them.
       </p>
       <p>
-        After a restart the admin UI is at <span className="font-mono">{note.address}</span>.
+        After a reload the admin UI is at <span className="font-mono">{note.address}</span>.
       </p>
     </div>
   )
@@ -306,6 +395,7 @@ function SettingsView(view: {
   readonly save: (change: Change) => void
   readonly saving: string | undefined
   readonly failed: { readonly key: string; readonly message: string } | undefined
+  readonly reload: ReloadState
 }): ReactElement {
   const { settings } = view
   const named = useHashDetail()
@@ -326,13 +416,7 @@ function SettingsView(view: {
           it.
         </div>
       )}
-      {settings.pendingRestart === 0 ? null : (
-        <div role="alert" className="alert alert-warning alert-soft">
-          {settings.pendingRestart} saved{' '}
-          {settings.pendingRestart === 1 ? 'setting is' : 'settings are'} not running yet: restart
-          pi-switchboard (or its container) to apply.
-        </div>
-      )}
+      <ReloadBar pending={settings.pendingRestart} editor={view.editor} reload={view.reload} />
       {SECTIONS.map((section) => {
         const rows = settings.settings.filter((setting) => setting.section === section.id)
         if (rows.length === 0) return null
@@ -385,6 +469,20 @@ function asksToConfirm(error: Error, change: Change): boolean {
 export function SettingsPage(page: PageView): ReactElement {
   const queryClient = useQueryClient()
   const query = useSettings()
+  // A reload (#429) answers with what it applied; the page then reads the settings again, so the
+  // bar goes once nothing waits.
+  const reloadMutation = useMutation({
+    mutationFn: reloadProxy,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
+  })
+  const reload: ReloadState = {
+    busy: reloadMutation.isPending,
+    failed: reloadMutation.error instanceof ApiError ? reloadMutation.error.message : undefined,
+    done: reloadMutation.data,
+    onReload: () => {
+      if (window.confirm(RELOAD_QUESTION)) reloadMutation.mutate()
+    }
+  }
   const mutation = useMutation({
     mutationFn: (change: Change) => putSetting(change.key, change.value, change.confirm),
     onSuccess: (settings) => {
@@ -414,6 +512,7 @@ export function SettingsPage(page: PageView): ReactElement {
           }}
           saving={mutation.isPending ? mutation.variables.key : undefined}
           failed={failed}
+          reload={reload}
         />
       )}
     </Loaded>

@@ -45,8 +45,8 @@ import { getAvailableModels } from '@proxy/pi/registry'
 import { createApp } from '@proxy/server/app'
 import { recordConsoleEvent } from '@proxy/server/console-events'
 import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
+import { endConnectionsOnceRetired } from '@proxy/server/retire'
 import { startUsageExport } from '@proxy/stats/otlp-export'
-import { recordStatsToFile } from '@proxy/stats/recorder'
 import type * as z from 'zod'
 
 import packageJson from '../../package.json' with { type: 'json' }
@@ -421,6 +421,15 @@ export async function untilListening(server: ServerType): Promise<void> {
 }
 
 /**
+ * The app a listener serves, held where a reload can replace it without rebinding the address
+ * (#429): the listener's fetch reads `app` on every request.
+ */
+export interface AppHolder {
+  /** The app now serving; a reload replaces it. */
+  app: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> }
+}
+
+/**
  * Starts the HTTP server and waits until it listens, without recording stats. The model runtime
  * must be initialized (`initRegistry`).
  *
@@ -433,16 +442,23 @@ export async function untilListening(server: ServerType): Promise<void> {
  * @param config - the resolved server config
  * @param proxyAuth - the proxy auth the server applies; by default one made from
  *   `config.proxyAuth`. The console passes its own, to change auth without a restart
+ * @param holder - the app the server serves, which a reload replaces; by default one built from
+ *   `config`, which nothing replaces
  * @returns the listening server
  * @throws Error when the server cannot listen, such as `EADDRINUSE`
  */
 export async function openServer(
   config: ServerConfig,
-  proxyAuth?: ProxyAuthSwitch
+  proxyAuth?: ProxyAuthSwitch,
+  holder: AppHolder = { app: createApp(config, undefined, undefined, proxyAuth) }
 ): Promise<ServerType> {
-  const app = createApp(config, undefined, undefined, proxyAuth)
-  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
+  const server = serve({
+    fetch: (request, env) => holder.app.fetch(request, env),
+    port: config.port,
+    hostname: config.host
+  })
   await untilListening(server)
+  endConnectionsOnceRetired(server)
   // Opt-in (#403): usage records go to the operator's collector until this server closes.
   const usageExport = loadConfigFromFile().usageExport?.otlp
   if (usageExport !== undefined) {
@@ -464,25 +480,5 @@ export async function openServer(
   recordConsoleEvent(
     `Listening on http://${config.host}:${String(config.port)} with ${String(modelCount)} models`
   )
-  return server
-}
-
-/**
- * Starts the HTTP server ({@link openServer}) and, with stats on, records them until it closes.
- *
- * @param config - the resolved server config
- * @param proxyAuth - the proxy auth the server applies, shared with the admin UI (#430); by default one
- *   made from `config.proxyAuth`
- * @returns the listening server
- * @throws Error when the server cannot listen, such as `EADDRINUSE`
- */
-export async function listen(
-  config: ServerConfig,
-  proxyAuth?: ProxyAuthSwitch
-): Promise<ServerType> {
-  const server = await openServer(config, proxyAuth)
-  // Written until the server closes, or the process exits without closing it.
-  const stopStats = config.statsEnabled ? recordStatsToFile() : undefined
-  if (stopStats !== undefined) server.once('close', stopStats)
   return server
 }

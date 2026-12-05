@@ -433,6 +433,21 @@ function authValues(input: SettingsInput): { saved: string; running: string } {
 }
 
 /**
+ * Says which flag or env var holds the admin address when the port or host it is made from is
+ * held: an empty `adminUi.publicUrl` takes the listener's own address, which a set port or host
+ * moves. Without this the saved address (made from the file's port) never matches the running one,
+ * and the row would wait for a restart forever (#429).
+ *
+ * @param key - the setting
+ * @param input - the view's input
+ * @returns the flag or env var that holds the address, or `undefined`
+ */
+function addressOverride(key: SettingKey, input: SettingsInput): string | undefined {
+  if (key !== 'adminPublicUrl' || input.file.adminUi.publicUrl !== '') return undefined
+  return input.overrides.adminHost ?? input.overrides.adminPort
+}
+
+/**
  * Lists the settings as the view shows them.
  *
  * @param input - the config file, the running config and auth, and the overrides
@@ -445,7 +460,7 @@ export function settingRows(input: SettingsInput): SettingRow[] {
       key === 'authToken'
         ? authValues(input)
         : { saved: spec.saved(input.file), running: spec.running?.(input.running) }
-    const override = input.overrides[key]
+    const override = input.overrides[key] ?? addressOverride(key, input)
     return {
       key,
       label: spec.label,
@@ -464,9 +479,21 @@ export function settingRows(input: SettingsInput): SettingRow[] {
  * @returns how many
  */
 export function pendingRestart(rows: readonly SettingRow[]): number {
-  return rows.filter(
-    (row) => row.applies === 'restart' && row.running !== undefined && row.override === undefined
-  ).length
+  return pendingRestartKeys(rows).length
+}
+
+/**
+ * Lists the settings a restart would change: saved, not running, and not held by a flag or env var.
+ *
+ * @param rows - the rows
+ * @returns their keys, in the order of the rows
+ */
+export function pendingRestartKeys(rows: readonly SettingRow[]): SettingKey[] {
+  return rows
+    .filter(
+      (row) => row.applies === 'restart' && row.running !== undefined && row.override === undefined
+    )
+    .map((row) => row.key)
 }
 
 /**

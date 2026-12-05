@@ -10,17 +10,18 @@
  * @packageDocumentation
  */
 
-import { adminUiMayStart, openAdminServer } from '@proxy/admin/listen'
+import { adminUiMayStart } from '@proxy/admin/listen'
+import { loadConfig } from '@proxy/config/env'
 import { configFileAuthTokenInvalid, getConfigPath, loadConfigFromFile } from '@proxy/config/schema'
 import { settingOverrides } from '@proxy/config/settings'
-import { LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
+import { configureLogging, LOG_FORMATS, proxyLogger, resolveLogFormat } from '@proxy/logging'
 import { initRegistry } from '@proxy/pi/registry'
 import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
+import { ListenFailure, startProxy } from '@proxy/server/proxy-process'
 import { createShutdown, PROCESS_EXIT, SHUTDOWN_TIMEOUT_MS } from '@proxy/server/shutdown'
 import {
   buildCliOverrides,
   invalidFlag,
-  listen,
   loadConfigWithLogging,
   logEffectiveConfig,
   SERVER_ARGS
@@ -108,9 +109,8 @@ const main = defineCommand({
       return
     }
 
-    const config = loadConfigWithLogging(args, {
-      format: resolveLogFormat(args['log-format'], process.env.PI_SWITCHBOARD_LOG_FORMAT)
-    })
+    const logFormat = resolveLogFormat(args['log-format'], process.env.PI_SWITCHBOARD_LOG_FORMAT)
+    const config = loadConfigWithLogging(args, { format: logFormat })
     // Proxy auth set but unusable, or the admin UI on but unsafe or unusable (constitution III):
     // logged, and nothing starts.
     if (config === undefined || !adminUiMayStart(config.adminUi)) {
@@ -123,45 +123,39 @@ const main = defineCommand({
       process.exitCode = 1
       return
     }
-    const proxyAuth = createProxyAuthSwitch(config.proxyAuth)
-    const server = await listen(config, proxyAuth).catch((error: unknown): undefined => {
-      lifecycleLogger.fatal('Cannot listen on {host}:{port}: {error}', {
-        host: config.host,
-        port: config.port,
-        error: errorMessage(error)
-      })
+    const overrides = settingOverrides(buildCliOverrides(args), process.env)
+    const proxy = await startProxy({
+      config,
+      overrides,
+      proxyAuth: createProxyAuthSwitch(config.proxyAuth),
+      load: () => loadConfig(buildCliOverrides(args)),
+      logAs: (next) => {
+        configureLogging({ level: next.logLevel, format: logFormat })
+      }
+    }).catch((error: unknown): undefined => {
+      if (error instanceof ListenFailure && error.listener === 'admin') {
+        lifecycleLogger.fatal('Cannot start the admin UI on {address}: {error}', {
+          address: error.address,
+          error: error.reason
+        })
+      } else if (error instanceof ListenFailure) {
+        lifecycleLogger.fatal('Cannot listen on {address}: {error}', {
+          address: error.address,
+          error: error.reason
+        })
+      } else {
+        throw error
+      }
       process.exitCode = 1
       return undefined
     })
-    if (server === undefined) return
-
-    // The admin UI (#367), on its own listener, after the API's: the port clients wait on.
-    const admin = config.adminUi.enabled
-      ? await openAdminServer(
-          config,
-          settingOverrides(buildCliOverrides(args), process.env),
-          proxyAuth
-        ).catch((error: unknown): undefined => {
-          lifecycleLogger.fatal('Cannot start the admin UI on {host}:{port}: {error}', {
-            host: config.adminUi.host,
-            port: config.adminUi.port,
-            error: errorMessage(error)
-          })
-          return undefined
-        })
-      : undefined
-    if (config.adminUi.enabled && admin === undefined) {
-      server.close()
-      process.exitCode = 1
-      return
-    }
+    if (proxy === undefined) return
 
     // --- Graceful shutdown ---
     const handleShutdown = createShutdown({
       ...PROCESS_EXIT,
       close: () => {
-        server.close()
-        admin?.close()
+        proxy.close()
       },
       timeoutMs: SHUTDOWN_TIMEOUT_MS
     })

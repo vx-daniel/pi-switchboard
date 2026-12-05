@@ -558,6 +558,26 @@ export async function turnOffProxyAuth(): Promise<void> {
   )
 }
 
+/** The answer to a reload (#429): the settings it applied, and where the admin UI is now. */
+const ReloadedSchema = z.looseObject({
+  reloaded: z.literal(true),
+  applied: z.array(z.string().trim()),
+  adminAddress: z.string().trim()
+})
+
+/** What a reload applied. */
+export type Reloaded = z.infer<typeof ReloadedSchema>
+
+/**
+ * Reloads the proxy in place, as an editor (#429): it applies every saved setting, or answers why
+ * it refused and changed nothing.
+ *
+ * @returns what the reload applied
+ */
+export function reloadProxy(): Promise<Reloaded> {
+  return sendApi({ method: 'POST', path: '/reload' }, ReloadedSchema)
+}
+
 /** The answer to ending cooldowns: those it ended. */
 export const EndedCooldownsSchema = z.looseObject({
   ended: z.array(z.looseObject({ provider: z.string().trim() }))
