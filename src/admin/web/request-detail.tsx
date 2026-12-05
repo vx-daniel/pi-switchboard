@@ -152,7 +152,7 @@ export function RequestDetail(detail: {
               <ol className="divide-y divide-base-content/10">
                 {chat.attempts.map((step, index) => (
                   <AttemptLine
-                    key={`${String(step.at)}-${step.login}`}
+                    key={`${String(index)}-${step.login}`}
                     number={index + 1}
                     step={step}
                   />
