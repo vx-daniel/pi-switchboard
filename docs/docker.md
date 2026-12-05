@@ -77,7 +77,21 @@ pi runs the login, in the container, and stores it in the volume. In pi, `/login
 
 ## The token is required
 
-The image listens on every interface inside the container, so it refuses to start without `PI_SWITCHBOARD_AUTH_TOKEN` and exits with status `64`, saying why. It takes the token from the environment only, not from `proxy-config.json`. The token is a secret of your own that protects the proxy; it is not a provider key. Every route but `/healthz`, the OpenAPI document and the docs page needs it ([Proxy authentication](configuration.md#proxy-authentication)).
+The image listens on every interface inside the container, so it refuses to start without a token and exits with status `64`, saying why. The token is a secret of your own that protects the proxy; it is not a provider key. Every route but `/healthz`, the OpenAPI document and the docs page needs it ([Proxy authentication](configuration.md#proxy-authentication)). It comes from one of two places:
+
+- **`PI_SWITCHBOARD_AUTH_TOKEN`**, as the quick start sets it. The variable wins over the config file, so the admin UI shows proxy auth locked to it and can't change it.
+- **`authToken` in the volume's `proxy-config.json`**, when the variable is unset. This is the file the admin UI's **Generate new token** writes, so a deployment that rotates its token from the web leaves the variable unset. `compose.yaml` passes the variable through only when it is set.
+
+A variable that is set but empty is refused too: unset it to use the file. To move an instance from the variable to the file, put a token in the file first, then start without the variable. The console can make one in the volume:
+
+```bash
+docker compose stop proxy
+docker compose run --rm --no-deps -it --entrypoint pi-switchboard proxy tui   # p, generate a token; q
+unset PI_SWITCHBOARD_AUTH_TOKEN   # and remove it from .env, if it is there
+docker compose up -d
+```
+
+Clients then use the token the console showed, until an editor generates a new one on the Settings page.
 
 ## Configuration
 
@@ -222,7 +236,7 @@ Open `https://switchboard-admin.example.com/admin/`, sign in with GitHub as an o
 
 - **Who else may sign in.** Add GitHub logins and `org/team` names to the editors and viewers on the Settings page, under Admin console, then **Reload now** ([Changing settings](admin-ui.md#changing-settings)). Set them on the page rather than with `PI_SWITCHBOARD_ADMIN_EDITORS` and `_VIEWERS`: an environment variable wins over the file, and a setting an env var holds is locked on the page. Owners are the exception on purpose: only the environment sets them, and no page can change them ([Owners](admin-ui.md#owners-recovery)).
 - **Settings that wait for a restart** (the bind address, port, the Responses API, the docs page, …) apply with **Reload now** too, in the running process, without restarting the container.
-- **The proxy token.** The image takes the token from `PI_SWITCHBOARD_AUTH_TOKEN` only, and the Settings page shows proxy auth locked to that variable: **Generate new token** and **Turn off** are refused there with `409` `set_by_override` ([Proxy auth](admin-ui.md#changing-settings)). To change the token, set the new one in the environment Compose reads (`.env` beside `compose.yaml`, or the shell), then `docker compose up -d`. Clients then need the new token.
+- **The proxy token.** Leave `PI_SWITCHBOARD_AUTH_TOKEN` unset and keep the token in the volume's `proxy-config.json` ([The token is required](#the-token-is-required) shows how to move it there). An editor then rotates it with **Generate new token** on the Settings page: the new one is shown once, and the old one stops working at once. **Turn off** stays refused, because the container listens beyond loopback. With the variable set, the page shows proxy auth locked to it, both actions answer `409` `set_by_override` ([Proxy auth](admin-ui.md#changing-settings)), and the token changes only in the environment Compose reads, then `docker compose up -d`.
 
 ### Logins on a remote instance
 
@@ -257,7 +271,7 @@ When the admin UI can't be reached (a wrong setting, a lost owner, a refused sta
 | Sign everyone out | Replace `secrets/admin_session_key` with a new key, then `docker compose up -d` |
 | Restart | `docker compose restart proxy` keeps the container and its environment; after a change to `compose.override.yaml`, `.env` or a secret's file, `docker compose up -d` recreates it with the change |
 
-The `run` commands start a second container from the same service, on the same volume, and publish no port. Stop the proxy first when you change `proxy-config.json` or the logins, so two writers don't race. `docker compose run` goes through the image's entrypoint, which still needs `PI_SWITCHBOARD_AUTH_TOKEN` (Compose supplies it from the environment). `--entrypoint` skips the entrypoint's check, not the proxy's own.
+The `run` commands start a second container from the same service, on the same volume, and publish no port. Stop the proxy first when you change `proxy-config.json` or the logins, so two writers don't race. `docker compose run` goes through the image's entrypoint, which still needs a token, from the environment or the volume's `proxy-config.json`. `--entrypoint` skips the entrypoint's check, not the proxy's own.
 
 ## Logs, health and usage
 
@@ -295,7 +309,7 @@ A volume made by an image before #408 is open to other users (mode `755`), and t
 
 | Symptom | Cause |
 |---|---|
-| Exits at once with status `64` | No `PI_SWITCHBOARD_AUTH_TOKEN` in the container's environment |
+| Exits at once with status `64` | No token: `PI_SWITCHBOARD_AUTH_TOKEN` unset and no `authToken` in the volume's `proxy-config.json`, or the variable set but empty |
 | Exits with status `1`, logging "Refusing to start" | Proxy auth that is set but can't be applied: an empty token, or a `proxy-config.json` that can't be read or parsed while no token is set ([Proxy authentication](configuration.md#proxy-authentication)) |
 | Healthy, but `/v1/models` is empty and `/healthz/models` answers `503` | No login in the volume yet, or none that exposes a model: log in, then check `GET /healthz/creds` |
 | `docker compose up` tries to build and fails | The image isn't pulled and there is no `Dockerfile`: set `PI_SWITCHBOARD_VERSION` and `docker compose pull` |

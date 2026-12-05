@@ -2112,7 +2112,10 @@ command and the server run the same pi on one `auth.json`.
   (`docker/entrypoint.sh`) refuses to start without `PI_SWITCHBOARD_AUTH_TOKEN`, exiting `64`
   before it listens. The proxy itself still only warns when it binds off loopback with auth off.
   Moving the refusal into the proxy would change auth semantics for every non-container user, so
-  it stays an image rule (#60, "Decision needed"); the token comes from the environment only.
+  it stays an image rule (#60, "Decision needed"). The token comes from the environment, or,
+  with `PI_SWITCHBOARD_AUTH_TOKEN` unset, from a non-empty string `authToken` in the volume's
+  `proxy-config.json`, so the admin UI can rotate it (#430); a variable set but empty is refused.
+  `compose.yaml` passes the variable through only when it is set.
   One exception (#168): exactly one argument, `--version`, `-v`, `--help` or `-h`, runs without
   a token, since the CLI prints and exits for those without starting a server. Anything beside
   it goes through the guard.
