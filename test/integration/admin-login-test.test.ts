@@ -8,13 +8,14 @@
 
 import { resetSync } from '@logtape/logtape'
 import { configureLogging } from '@proxy/logging'
+import { clearLoginHealth, loginHealth } from '@proxy/pi/login-health'
 import { clearLoginTests } from '@proxy/pi/login-tests'
 import { isRecord } from '@proxy/utils/guards'
 import type { Hono } from 'hono'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vite-plus/test'
 
 import { adminApp, type AdminCall, adminRequest } from '../fixtures/admin-app'
-import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir'
+import { type FixtureAgentDir, loadFixtureAgentDir, writeProxyConfig } from '../fixtures/agent-dir'
 import {
   finishChunk,
   httpError,
@@ -105,6 +106,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   clearLoginTests()
+  clearLoginHealth()
+  writeProxyConfig(agentDir.path, {})
   lines = []
   configureLogging({ level: 'info', format: 'json', write: (line) => lines.push(line) })
 })
@@ -254,5 +257,39 @@ describe('the admin UI tests a login', () => {
     clearLoginTests()
     const after = (await accountsOf()).find((account) => account['provider'] === 'pass')
     expect(after?.['lastTest']).toBeNull()
+  })
+
+  // Catches a test that calls a model the operator hid: with the cheap model left out of the
+  // exposure, the test runs on the dearer exposed one, and says it is exposed (#461 review).
+  test('runs on the cheapest exposed model, not a hidden cheaper one', async () => {
+    writeProxyConfig(agentDir.path, {
+      modelExposureMode: 'custom',
+      customModels: ['pass/dear-mock', 'dead/dead-mock']
+    })
+
+    const answer = (await (await test1('pass')).json()) as TestAnswer & { exposed: boolean }
+
+    expect(answer).toMatchObject({ ok: true, model: 'pass/dear-mock', exposed: true })
+  })
+
+  // Catches a login whose models are all hidden refused or reported as exposed: it runs on its
+  // cheapest available model, and the result says that model is not exposed.
+  test('falls back to an available model when the login exposes none, and says so', async () => {
+    writeProxyConfig(agentDir.path, {
+      modelExposureMode: 'custom',
+      customModels: ['dead/dead-mock']
+    })
+
+    const answer = (await (await test1('pass')).json()) as TestAnswer & { exposed: boolean }
+
+    expect(answer).toMatchObject({ model: 'pass/cheap-mock', exposed: false })
+  })
+
+  // Catches a test that proves a credential refused while the login still reads as working: an
+  // `auth` failure marks the credential failing, as a request's does (#461 review).
+  test('marks the credential failing after an auth failure', async () => {
+    await test1('dead')
+
+    expect(loginHealth('dead').status).toBe('failing')
   })
 })
