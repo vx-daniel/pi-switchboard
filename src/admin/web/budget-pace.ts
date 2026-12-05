@@ -1,11 +1,13 @@
 /**
- * A project's budget pace on the Stats page (#443): what it would spend over its budget's whole
- * period at the rate it has spent so far. Reported beside the budget, never enforced.
+ * A project's budget pace on the Stats page (#443): today, what it would spend by midnight at the
+ * rate it has spent so far; over a week or 30 days, what it spent. Reported beside the budget,
+ * never enforced.
  *
  * @remarks
- * A window's period starts at the usage answer's `from` and lasts 1 day (today), 7 days (week) or
- * 30 days (all). Today starts at local midnight, so its pace projects the rest of the day. Week
- * and 30 days are rolling and end now, so their elapsed time is the whole period.
+ * Today starts at local midnight (the usage answer's `from`), so its pace projects the rest of the
+ * day. The week and the 30 days are rolling: they end now and always span their whole length, so
+ * there is nothing left to project, and the line says what was spent over them rather than
+ * claiming a projection (#471 review).
  *
  * @packageDocumentation
  */
@@ -18,14 +20,10 @@ const MS_PER_HOUR = 3_600_000
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000
 
-/** Days in each window's period. */
-const PERIOD_DAYS: Readonly<Record<StatsWindow, number>> = { today: 1, week: 7, all: 30 }
-
-/** How each window's period reads in the pace text. */
-const PERIOD_TEXT: Readonly<Record<StatsWindow, string>> = {
-  today: 'today',
-  week: 'this week',
-  all: 'over 30 days'
+/** How each rolling window reads in the pace text. */
+const ROLLING_TEXT: Readonly<Record<Exclude<StatsWindow, 'today'>, string>> = {
+  week: 'over the last 7 days',
+  all: 'over the last 30 days'
 }
 
 /** The first hour of a period is too early to project from: a few minutes' spend says little. */
@@ -39,8 +37,10 @@ export type PaceStatus = 'under' | 'on' | 'over'
 
 /** A project's projected spend for its budget's period. */
 export interface Pace {
-  /** What it would spend over the whole period at its rate so far, in US dollars. */
+  /** Today, what it would spend by midnight at its rate so far; else what it spent, in US dollars. */
   readonly projected: number
+  /** Whether {@link projected} is a projection (today) rather than the spend (a rolling window). */
+  readonly projecting: boolean
   /** The projection against the budget: over it, within {@link ON_PACE_TOLERANCE} of it, or under. */
   readonly status: PaceStatus
 }
@@ -72,28 +72,39 @@ function statusOf(projected: number, budget: number): PaceStatus {
 }
 
 /**
- * Works out a project's pace: its spend so far scaled up to the whole period.
+ * Works out a project's pace: today, its spend so far scaled up to the whole day; over a rolling
+ * window, its spend.
  *
  * @param input - the spend, the budget, the window and the times
- * @returns the projection, or `undefined` in the period's first hour, too early to project
+ * @returns the pace, or `undefined` in today's first hour, too early to project
  */
 export function paceOf(input: PaceInput): Pace | undefined {
-  const length = PERIOD_DAYS[input.window] * MS_PER_DAY
-  const elapsed = Math.min(length, input.now - input.from)
+  if (input.window !== 'today') {
+    return {
+      projected: input.spent,
+      projecting: false,
+      status: statusOf(input.spent, input.budget)
+    }
+  }
+  const elapsed = Math.min(MS_PER_DAY, input.now - input.from)
   if (elapsed < MIN_ELAPSED_MS) return undefined
-  const projected = (input.spent * length) / elapsed
-  return { projected, status: statusOf(projected, input.budget) }
+  const projected = (input.spent * MS_PER_DAY) / elapsed
+  return { projected, projecting: true, status: statusOf(projected, input.budget) }
 }
 
 /**
  * Writes a pace as the page shows it.
  *
- * @param pace - the projection, or `undefined` early in the period
+ * @param pace - the pace, or `undefined` early in the day
  * @param budget - the budget, in US dollars
  * @param window - the window the budget is for
- * @returns `on pace for $62.00 of $50.00 this week`, or why there is none yet
+ * @returns `on pace for $62.00 of $50.00 today`, `$62.00 of $50.00 over the last 7 days`, or why
+ *   there is none yet
  */
 export function paceText(pace: Pace | undefined, budget: number, window: StatsWindow): string {
   if (pace === undefined) return 'too early to project'
-  return `on pace for ${dollars(pace.projected)} of ${dollars(budget)} ${PERIOD_TEXT[window]}`
+  if (window === 'today') {
+    return `on pace for ${dollars(pace.projected)} of ${dollars(budget)} today`
+  }
+  return `${dollars(pace.projected)} of ${dollars(budget)} ${ROLLING_TEXT[window]}`
 }

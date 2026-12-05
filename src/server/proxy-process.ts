@@ -12,9 +12,12 @@
  * over it.
  *
  * Not rebuilt by a reload: pi's model runtime and model registry, read once at start
- * (`initRegistry`); the credential store watch; the usage export, started with a listener, so it
- * keeps its settings until the proxy restarts. Requests in flight, cooldowns and the other module
- * state are not touched either.
+ * (`initRegistry`); the credential store watch. The usage export is started with the API
+ * listener: a reload on the same address keeps it and its settings; one that moves the address
+ * starts a new export with the file's current settings, and the old one stops when the old
+ * listener has drained, so while requests finish there, each record is exported twice (accepted:
+ * the window is the drain, #467 review). Requests in flight, cooldowns and the other module state
+ * are not touched.
  *
  * @packageDocumentation
  */

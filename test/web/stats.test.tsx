@@ -291,25 +291,42 @@ describe('the Stats page', () => {
       cost_usd: costUsd,
       budget_usd: budgetUsd
     })
-    // Two days into the week: 40 spent projects to 140 over the seven days, past the 50 budget;
-    // 1 spent projects to 3.50, within it.
-    const twoDaysIn = new Date(NOW - 2 * DAY).toISOString()
+    // Six hours into today: 40 spent projects to 160 by midnight, past the 50 budget; 1 spent
+    // projects to 4, within it.
+    const sixHoursIn = new Date(NOW - 6 * 3_600_000).toISOString()
+    stubApi({
+      '/session': VIEWER,
+      '/stats?window=today': {
+        ...usage('today', sixHoursIn),
+        projects: [project('webapp', 40, 50), project('agents', 1, 50)]
+      }
+    })
+
+    renderApp('#/stats')
+
+    const over = await screen.findByText('on pace for $160.00 of $50.00 today')
+    expect(over.className).toContain('text-warning')
+    expect(screen.getByText('on pace for $4.00 of $50.00 today').className).not.toContain(
+      'text-warning'
+    )
+  })
+
+  // Catches a week's budget line written as a projection: the week is rolling and spans its whole
+  // length, so the line is what was spent (#471 review).
+  test('shows a week budget as the spend over the last 7 days', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
     stubApi({
       '/session': VIEWER,
       '/stats?window=week': {
-        ...usage('week', twoDaysIn),
-        projects: [project('webapp', 40, 50), project('agents', 1, 50)]
+        ...usage('week', new Date(NOW - 7 * DAY).toISOString()),
+        projects: [{ project: 'webapp', requests: 3, failed: 0, cost_usd: 62, budget_usd: 50 }]
       }
     })
 
     renderApp('#/stats')
     fireEvent.click(await screen.findByRole('button', { name: 'Week' }))
 
-    const over = await screen.findByText('on pace for $140.00 of $50.00 this week')
-    expect(over.className).toContain('text-warning')
-    expect(screen.getByText('on pace for $3.50 of $50.00 this week').className).not.toContain(
-      'text-warning'
-    )
+    expect(await screen.findByText('$62.00 of $50.00 over the last 7 days')).toBeTruthy()
   })
 
   // Catches a pace projected in the first hour of a period, where a few minutes' spend would project

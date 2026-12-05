@@ -145,7 +145,10 @@ export function ProxyAuthActions(props: {
         className="btn btn-sm"
         disabled={busy}
         onClick={() => {
-          if (!on || window.confirm(REPLACE_QUESTION)) generate.mutate()
+          if (!on || window.confirm(REPLACE_QUESTION)) {
+            turnOff.reset()
+            generate.mutate()
+          }
         }}
       >
         {on ? 'Generate new token' : 'Turn on'}
@@ -156,7 +159,10 @@ export function ProxyAuthActions(props: {
           className="btn btn-ghost btn-sm"
           disabled={busy || beyondLoopback}
           onClick={() => {
-            if (window.confirm(OFF_QUESTION)) turnOff.mutate()
+            if (window.confirm(OFF_QUESTION)) {
+              generate.reset()
+              turnOff.mutate()
+            }
           }}
         >
           Turn off

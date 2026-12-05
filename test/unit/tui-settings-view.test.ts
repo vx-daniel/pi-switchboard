@@ -101,6 +101,25 @@ describe('settingRows', () => {
     expect(row(rows, 'authToken')).toMatchObject({ saved: 'on', running: 'off', applies: 'live' })
     expect(row(invalid, 'authToken')?.saved).toBe('invalid')
   })
+
+  // Catches an empty admin address left waiting for a restart forever when an env var holds the
+  // admin port: it follows the listener's running address, so nothing is pending (#465 review).
+  test('an empty admin address follows the running listener, never pending', () => {
+    const running = { ...testConfig(), statsEnabled: true, consoleLogEnabled: true }
+    const rows = settingRows(
+      input({
+        running: {
+          ...running,
+          adminUi: { ...running.adminUi, port: 4895, publicUrl: 'http://127.0.0.1:4895' }
+        },
+        overrides: { adminPort: 'PI_SWITCHBOARD_ADMIN_PORT' }
+      })
+    )
+
+    expect(row(rows, 'adminPublicUrl')).toMatchObject({ saved: 'http://127.0.0.1:4895' })
+    expect(row(rows, 'adminPublicUrl')?.running).toBeUndefined()
+    expect(pendingRestart(rows)).toBe(0)
+  })
 })
 
 describe('settingsViewRows', () => {

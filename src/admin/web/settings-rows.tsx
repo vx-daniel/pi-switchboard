@@ -95,8 +95,13 @@ function Provenance(tags: { readonly setting: Setting }): ReactElement {
           set by {setting.override}
         </span>
       )}
-      {setting.override === undefined || setting.env === null ? null : (
-        <span className="badge badge-ghost badge-sm font-mono">env {setting.env}</span>
+      {setting.source !== 'flag' || setting.env === null ? null : (
+        <span
+          className="badge badge-ghost badge-sm font-mono"
+          title="The other place it can be set: the flag wins over it."
+        >
+          env {setting.env}
+        </span>
       )}
       {changed ? (
         <span
