@@ -115,7 +115,7 @@ const RENAMED_PAGES: Readonly<Record<string, PageId>> = { models: 'router' }
  */
 function pageOf(hash: string): PageId {
   const named = HASH.exec(hash)?.groups?.['page'] ?? ''
-  return PAGES.find((page) => page.id === named)?.id ?? RENAMED_PAGES[named] ?? 'overview'
+  return PAGES.find((page) => page.id === named)?.id ?? RENAMED_PAGES.get(named) ?? 'overview'
 }
 
 /**

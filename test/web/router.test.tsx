@@ -148,6 +148,16 @@ describe('the Router page', () => {
     expect(await screen.findByRole('heading', { name: 'quick' })).toBeTruthy()
   })
 
+  // Catches a hash naming an object's built-in member (`#/constructor`) taken for a renamed page,
+  // which rendered no page and blanked the whole UI: it opens the Overview (#470 review).
+  test('a hash naming a built-in object member opens the Overview', async () => {
+    stubApi({ '/session': VIEWER })
+
+    renderApp('#/constructor')
+
+    expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeTruthy()
+  })
+
   // Catches an editor's alias sent without its name or effort, or a built-in `-latest` alias
   // offered for editing: only the configured ones are the config's to change.
   test('an editor adds an alias', async () => {
