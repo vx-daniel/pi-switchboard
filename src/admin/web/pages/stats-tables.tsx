@@ -45,7 +45,7 @@ function cacheShare(model: ModelUsage): number | null {
 }
 
 /**
- * The by-model table's columns, in order. Each one is traced to its fields here. "Tokens in" is the
+ * The by-model table's columns, in order. Each one is traced to its fields here. "Uncached in" is the
  * uncached input (`input_tokens`); the cache reads are in the cache hit column.
  */
 const MODEL_COLUMNS: readonly ModelColumn[] = [
@@ -75,7 +75,7 @@ const MODEL_COLUMNS: readonly ModelColumn[] = [
     fields: ['cache_write_tokens'],
     cell: (model) => tokens(model.cache_write_tokens)
   },
-  { heading: 'Tokens in', fields: ['input_tokens'], cell: (model) => tokens(model.input_tokens) },
+  { heading: 'Uncached in', fields: ['input_tokens'], cell: (model) => tokens(model.input_tokens) },
   {
     heading: 'Tokens out',
     fields: ['output_tokens'],

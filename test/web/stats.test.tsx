@@ -157,7 +157,7 @@ describe('the Stats page', () => {
       'First event',
       'Cache hit',
       'Cache writes',
-      'Tokens in',
+      'Uncached in',
       'Tokens out',
       'Fallbacks',
       'Cost'
