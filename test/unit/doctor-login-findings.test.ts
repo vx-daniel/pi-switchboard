@@ -139,6 +139,24 @@ describe('the login-untested check', () => {
     ])
   })
 
+  // Catches a pool's untested logins listed one advice line each, which buries the rest of the
+  // Doctor page: two or more share one line naming each and how long ago (#462 review).
+  test('groups two or more untested logins into one line', () => {
+    const findings = untestedLoginFindings(
+      ['alpha', 'beta', 'gamma'],
+      tests({ beta: NOW - 9 * MS_PER_DAY, gamma: NOW - MS_PER_DAY })
+    )
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        check: 'login-untested',
+        severity: 'advice',
+        message: '2 logins not tested in 7 days: alpha (never), beta (9 days ago).'
+      })
+    ])
+    expect(findings[0]?.subject).toBeUndefined()
+  })
+
   // Catches a login tested two days ago reported as untested: the window is a week.
   test('does not advise on a login tested 2 days ago', () => {
     expect(untestedLoginFindings(['alpha'], tests({ alpha: NOW - 2 * MS_PER_DAY }))).toEqual([])

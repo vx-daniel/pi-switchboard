@@ -388,7 +388,8 @@ export const clearCooldownsDescription: DescribeRouteOptions = {
   description:
     "Not OpenAI's (#182): ends the cooldowns a 429, 503 or 529 started, so a fallback chain calls " +
     "those models again at once. No query ends every one; `provider` ends a login's, `model` a " +
-    "model's own, and both end both. The next failure without a time waits 60 s again.",
+    "model's own, and both end both. The next failure without a time waits 60 s again. An " +
+    "editor's pause (#432) is left in place: it is ended from the admin UI or the console.",
   responses: {
     200: jsonResponse('The cooldowns ended; empty when none was active.', clearedCooldownsSchema),
     401: UNAUTHORIZED,
