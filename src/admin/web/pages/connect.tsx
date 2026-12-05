@@ -158,6 +158,13 @@ function ConnectView(view: { readonly status: Status; readonly models: Models })
             {tokenRequired ? 'Proxy token required' : 'No token: proxy auth is off'}
           </span>
         </div>
+        {window.location.protocol === 'https:' ? (
+          <p role="note" className="text-sm text-warning">
+            This page is served over https, but the API listener speaks plain http on its own port:
+            a client outside this machine usually reaches it through your reverse proxy, at the
+            address that proxy serves, not the one above.
+          </p>
+        ) : null}
       </Card>
 
       <Card
