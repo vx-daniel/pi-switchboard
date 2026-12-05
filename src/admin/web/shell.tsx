@@ -12,6 +12,7 @@ import { type Account, type Session, signOut, type StatsWindow } from '@proxy/ad
 import { Icon } from '@proxy/admin/web/icons'
 import { AccountsPage } from '@proxy/admin/web/pages/accounts'
 import { ActivityPage } from '@proxy/admin/web/pages/activity'
+import { ConnectPage } from '@proxy/admin/web/pages/connect'
 import { DoctorPage } from '@proxy/admin/web/pages/doctor'
 import { LoginsPage } from '@proxy/admin/web/pages/logins'
 import { OverviewPage } from '@proxy/admin/web/pages/overview'
@@ -50,7 +51,8 @@ const PAGE_VIEWS: Readonly<Record<PageId, (view: PageView) => ReactElement>> = {
   settings: SettingsPage,
   doctor: DoctorPage,
   activity: ActivityPage,
-  logins: LoginsPage
+  logins: LoginsPage,
+  connect: ConnectPage
 }
 
 /** The window keys, as the console's. */

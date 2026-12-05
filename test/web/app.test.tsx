@@ -41,7 +41,8 @@ describe('the admin UI shell', () => {
       'Setup',
       'Settings5',
       'Logins7',
-      'Activity8'
+      'Activity8',
+      'Connect9'
     ])
     expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()

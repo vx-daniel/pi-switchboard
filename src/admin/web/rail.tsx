@@ -30,7 +30,8 @@ const LOOKS: Readonly<Record<PageId, { readonly icon: IconName; readonly tone: s
   settings: { icon: 'settings', tone: 'text-base-content/70' },
   doctor: { icon: 'doctor', tone: 'text-warning' },
   activity: { icon: 'activity', tone: 'text-accent' },
-  logins: { icon: 'logins', tone: 'text-primary' }
+  logins: { icon: 'logins', tone: 'text-primary' },
+  connect: { icon: 'plug', tone: 'text-primary' }
 }
 
 /**

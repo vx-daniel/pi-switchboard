@@ -80,6 +80,13 @@ export const PAGES = [
     title: 'Activity',
     group: 'Setup',
     subtitle: 'Who changed what, from the web, the console or pi · 90 days'
+  },
+  {
+    id: 'connect',
+    key: '9',
+    title: 'Connect',
+    group: 'Setup',
+    subtitle: 'Base URL, model and alias IDs, and client configs'
   }
 ] as const satisfies readonly {
   readonly id: string
