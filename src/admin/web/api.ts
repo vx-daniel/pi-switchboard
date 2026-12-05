@@ -144,7 +144,9 @@ export const LoginTestSchema = z.looseObject({
   failure: z.string().trim().nullable(),
   code: z.string().trim().nullable(),
   durationMs: z.number(),
-  model: z.string().trim()
+  model: z.string().trim(),
+  /** Whether a client could name the model; `false` when the login exposes none (#461 review). */
+  exposed: z.boolean().optional()
 })
 
 /** A login's test, as `POST /admin/api/logins/{login}/test` answers it. */
