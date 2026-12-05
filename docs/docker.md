@@ -201,7 +201,7 @@ switchboard.example.com {
 
 The admin UI checks the `Host` of each request against `PI_SWITCHBOARD_ADMIN_URL`, so the reverse proxy must pass the browser's `Host` on. Caddy's behaviour here was not tested in this repository: if every page says the host is not allowed, check the `Host` the proxy receives. `flush_interval -1` sends a streamed API answer as it comes ([Ports and exposure](#ports-and-exposure)). The `caddy:2` image, its syntax and Let's Encrypt are Caddy's; see [caddyserver.com](https://caddyserver.com/docs/).
 
-**Tailscale instead of a public name.** On a tailnet, leave Caddy out, publish the admin port on the host's loopback (`ports: ['127.0.0.1:4142:4142']` under `proxy`), and give it an `https` address on the tailnet with `tailscale serve`. That address is then `PI_SWITCHBOARD_ADMIN_URL`, and the base of the App's callback URL. [INFERENCE: not tested here.] The exact `tailscale serve` command depends on the Tailscale version; see Tailscale's documentation.
+**Tailscale instead of a public name.** On a tailnet, leave Caddy out, publish the admin port on the host's loopback (`ports: ['127.0.0.1:4142:4142']` under `proxy`), and give it an `https` address on the tailnet with `tailscale serve`. That address is then `PI_SWITCHBOARD_ADMIN_URL`, and the base of the App's callback URL. This setup has not been tested here, and the exact `tailscale serve` command depends on the Tailscale version; see Tailscale's documentation.
 
 **Never plain `http` beyond loopback.** The proxy refuses to start, and logs why at `fatal`, when the admin UI's address is `http` on another host, or when its listener binds beyond loopback without an `https` address. The rules, in `adminUiProblems` (`src/config/admin.ts`):
 
