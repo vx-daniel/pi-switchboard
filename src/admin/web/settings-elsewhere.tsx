@@ -1,0 +1,102 @@
+/**
+ * The Settings page's "Edited elsewhere" block (#445): the config fields that have a page of their
+ * own, each with a link to that page. Zed sync is left out: it writes Zed's file on the proxy's
+ * machine, which the page never shows.
+ *
+ * @packageDocumentation
+ */
+
+import { type PageId, pageHash } from '@proxy/admin/web/router'
+import type { ReactElement } from 'react'
+
+/** A config field edited on another page. */
+export interface ElsewhereField {
+  /** The config field, as the file names it. */
+  readonly key: string
+  /** The field's name on the page. */
+  readonly label: string
+  /** The page that edits it. */
+  readonly page: PageId
+  /** The page's name, for the link. */
+  readonly pageName: string
+  /** What the field holds, in a few words. */
+  readonly what: string
+}
+
+/** The config fields with a page of their own, in the order the block shows them. */
+export const ELSEWHERE_FIELDS: readonly ElsewhereField[] = [
+  {
+    key: 'aliases',
+    label: 'Aliases',
+    page: 'models',
+    pageName: 'Models',
+    what: 'the model ids clients name, and what each one points at'
+  },
+  {
+    key: 'labels',
+    label: 'Login labels',
+    page: 'accounts',
+    pageName: 'Accounts',
+    what: 'the names shown for each login'
+  },
+  {
+    key: 'routing.logins.order',
+    label: 'Login order',
+    page: 'accounts',
+    pageName: 'Accounts',
+    what: 'which login of a provider is tried first'
+  },
+  {
+    key: 'routing.logins.disabled',
+    label: 'Disabled logins',
+    page: 'accounts',
+    pageName: 'Accounts',
+    what: 'the logins routing leaves out'
+  },
+  {
+    key: 'budgets',
+    label: 'Project budgets',
+    page: 'stats',
+    pageName: 'Stats',
+    what: 'the spend each project may reach; reported, never enforced'
+  }
+]
+
+/**
+ * The "Edited elsewhere" section: one row per field, each linking to the page that edits it.
+ *
+ * @param section - the fields the filter keeps
+ * @param section.fields - the fields to show
+ * @returns the section, or `null` when it has no fields
+ */
+export function ElsewhereSection(section: {
+  readonly fields: readonly ElsewhereField[]
+}): ReactElement | null {
+  const { fields } = section
+  if (fields.length === 0) return null
+  return (
+    <section aria-labelledby="section-elsewhere" className="rounded-box bg-base-100 px-4 py-2">
+      <h2
+        id="section-elsewhere"
+        className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
+      >
+        EDITED ELSEWHERE · THEIR OWN PAGES
+      </h2>
+      {fields.map((field) => (
+        <div
+          key={field.key}
+          role="group"
+          aria-label={field.label}
+          className="flex flex-wrap items-center gap-2 border-b border-base-300 py-3 last:border-b-0"
+        >
+          <span className="font-semibold">{field.label}</span>
+          <span className="font-mono text-xs text-base-content/50">{field.key}</span>
+          <span className="flex-1 text-sm text-base-content/60">{field.what}</span>
+          <a className="btn btn-ghost btn-xs" href={pageHash(field.page)}>
+            Edit in {field.pageName}
+          </a>
+        </div>
+      ))}
+    </section>
+  )
+}

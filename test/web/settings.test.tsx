@@ -15,6 +15,7 @@ const STATS = {
   source: 'default',
   defaultValue: true,
   atDefault: true,
+  env: null,
   input: { kind: 'switch' }
 }
 
@@ -29,6 +30,7 @@ const HOST = {
   source: 'default',
   defaultValue: '127.0.0.1',
   atDefault: true,
+  env: null,
   input: { kind: 'text' }
 }
 
@@ -43,6 +45,7 @@ const AUTH = {
   source: 'file',
   defaultValue: null,
   atDefault: true,
+  env: null,
   input: { kind: 'token', beyondLoopback: false }
 }
 
@@ -58,6 +61,7 @@ const TIMEOUT = {
   source: 'file',
   defaultValue: 120,
   atDefault: false,
+  env: null,
   input: { kind: 'int', min: 1, max: 3600 }
 }
 
@@ -74,6 +78,7 @@ const PORT = {
   source: 'flag',
   defaultValue: 4141,
   atDefault: true,
+  env: null,
   input: { kind: 'int', min: 1, max: 65_535 }
 }
 
@@ -84,6 +89,8 @@ const SETTINGS = {
   pendingRestart: 1,
   owners: [],
   adminAddress: 'http://127.0.0.1:4142',
+  adminEnabled: false,
+  githubUrl: 'https://github.com',
   configFile: null
 }
 
@@ -172,7 +179,7 @@ describe('the Settings page', () => {
     await waitFor(() => {
       expect(writesTo(calls, 'PUT', '/settings/stats')).toEqual([{ value: false, confirm: false }])
     })
-    expect(screen.getByRole('button', { name: 'Generate new token' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Turn on' })).toBeTruthy()
   })
 
   // Catches listening beyond loopback with auth off saved without asking, or asked again and again
@@ -225,7 +232,7 @@ describe('where a setting comes from (#436)', () => {
     ).toBeTruthy()
     expect(screen.getByText('set by --port')).toBeTruthy()
     expect(screen.queryByRole('spinbutton', { name: 'Port' })).toBeNull()
-    expect(screen.queryByText('edited')).toBeNull()
+    expect(screen.queryByText('changed from default')).toBeNull()
   })
 
   // Catches an edited setting with no way back, or a reset that sends something other than the
@@ -241,7 +248,7 @@ describe('where a setting comes from (#436)', () => {
     })
     renderApp('#/settings')
 
-    expect(await screen.findByText('edited')).toBeTruthy()
+    expect(await screen.findByText('changed from default')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
 
     await waitFor(() => {
@@ -291,6 +298,7 @@ const ADMIN_EDITORS = {
   source: 'file',
   defaultValue: [],
   atDefault: false,
+  env: null,
   input: { kind: 'logins' }
 }
 
@@ -306,6 +314,7 @@ const ADMIN_PUBLIC_URL = {
   source: 'default',
   defaultValue: '',
   atDefault: true,
+  env: null,
   input: { kind: 'text' }
 }
 

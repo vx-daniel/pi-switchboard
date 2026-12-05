@@ -277,6 +277,18 @@ describe("the admin UI's own settings (#428)", () => {
     })
   })
 
+  // Catches the listener's switch and the GitHub address missing from the snapshot the page shows
+  // them read-only from (#445), or shown as the file's values but not the ones the file holds.
+  test('gives the listener switch and the GitHub address read-only', async () => {
+    writeAdminUi({ enabled: true, githubUrl: 'https://ghe.example.com' })
+    const response = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
+
+    expect(await response.json()).toMatchObject({
+      adminEnabled: true,
+      githubUrl: 'https://ghe.example.com'
+    })
+  })
+
   // Catches a write that is saved but not recorded, or recorded without who, what and the values
   // before and after; and a refusal missing from the record.
   test('records each write in the activity record and the audit log, and each refusal', async () => {

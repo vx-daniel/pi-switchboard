@@ -28,12 +28,15 @@ function settingsWithAuth(beyondLoopback: boolean): unknown {
         source: 'file',
         defaultValue: null,
         atDefault: true,
+        env: null,
         input: { kind: 'token', beyondLoopback }
       }
     ],
     pendingRestart: 0,
     owners: [],
     adminAddress: 'http://127.0.0.1:4142',
+    adminEnabled: false,
+    githubUrl: 'https://github.com',
     configFile: null
   }
 }

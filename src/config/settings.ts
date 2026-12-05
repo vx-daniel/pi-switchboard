@@ -517,6 +517,16 @@ export function settingLabel(key: SettingKey): string {
 }
 
 /**
+ * Names the env var that sets a setting, for the Settings page to show beside a locked row.
+ *
+ * @param key - the setting
+ * @returns the env var, or `null` when no env var sets it
+ */
+export function settingEnv(key: SettingKey): string | null {
+  return SPECS[key].env ?? null
+}
+
+/**
  * Shows a setting's value in a config file, as the Settings view shows it: for the record of
  * changes. Proxy auth shows on or off, never the token.
  *
