@@ -245,7 +245,6 @@ function credentialChecks(accounts: readonly ProviderCredentialStatus[]): Findin
     configFileProblem: undefined,
     fallback: { aliases: [], logins: ['rate_limit'] },
     fallbacksByAlias: new Map(),
-    aliasProviders: [],
     loginTests: undefined,
     failedLastHour: undefined
   }

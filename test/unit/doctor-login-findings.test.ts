@@ -1,6 +1,7 @@
-import { aliasProvidersOf, readDoctorStats } from '@proxy/doctor/collect'
+import { readDoctorStats } from '@proxy/doctor/collect'
 import {
-  aliasLoginFindings,
+  aliasNoLoginFinding,
+  darkProviders,
   noPathFindings,
   untestedLoginFindings
 } from '@proxy/doctor/login-findings'
@@ -26,10 +27,13 @@ afterEach(() => {
  * @param fields - the minute, model and outcome
  * @returns the row
  */
-function requestRow(fields: Pick<RequestMinute, 'minute' | 'model' | 'outcome'>): RequestMinute {
+function requestRow(
+  fields: Pick<RequestMinute, 'minute' | 'model' | 'outcome'> &
+    Partial<Pick<RequestMinute, 'status'>>
+): RequestMinute {
   return {
     alias: 'fast',
-    status: 0,
+    status: 502,
     requests: 1,
     durationMsTotal: 0,
     durationMsMax: 0,
@@ -41,59 +45,42 @@ function requestRow(fields: Pick<RequestMinute, 'minute' | 'model' | 'outcome'>)
 }
 
 describe('the alias-no-login check', () => {
-  // Catches an alias whose target's every login is disabled going unreported, the fallback chain
-  // cut short without a word.
-  test('warns about an alias whose target provider has no enabled login', () => {
-    const diagnostics = loginDiagnostics([makeModel('anthropic', 'opus')], {
-      order: {},
-      disabled: ['anthropic']
+  /** A target the exposure left out, as the alias diagnostics give it. */
+  const leftOut = {
+    code: 'target-not-exposed' as const,
+    alias: 'fast',
+    target: 'anthropic/opus',
+    message: 'anthropic/opus is not exposed'
+  }
+
+  // Catches a target left out because every login of its provider is disabled explained only as
+  // "not exposed", or counted twice: this finding takes the place of the alias check's warning.
+  test('explains a target whose provider has no enabled login', () => {
+    const dark = darkProviders(
+      loginDiagnostics([makeModel('anthropic', 'opus')], { order: {}, disabled: ['anthropic'] })
+    )
+
+    expect(aliasNoLoginFinding(leftOut, dark)).toMatchObject({
+      check: 'alias-no-login',
+      severity: 'warning',
+      subject: 'fast',
+      message: expect.stringContaining('Every login of anthropic is disabled')
     })
-    const findings = aliasLoginFindings([{ alias: 'fast', providers: ['anthropic'] }], diagnostics)
-    expect(findings).toEqual([
-      expect.objectContaining({ check: 'alias-no-login', severity: 'warning', subject: 'fast' })
-    ])
   })
 
-  // Catches an alias judged as cut off while its provider still has an enabled second login, the
-  // one a request falls back to.
-  test('does not warn when the provider has a second enabled login', () => {
-    const diagnostics = loginDiagnostics(
-      [makeModel('anthropic', 'opus'), makeModel('anthropic-2', 'opus')],
-      { order: {}, disabled: ['anthropic'] }
-    )
-    expect(aliasLoginFindings([{ alias: 'fast', providers: ['anthropic'] }], diagnostics)).toEqual(
-      []
-    )
-  })
+  // Catches a target judged as cut off while its provider still has an enabled second login, or
+  // when nothing is disabled: the plain "not exposed" warning stays.
+  test.each([
+    ['a second enabled login', ['anthropic-2'], ['anthropic']],
+    ['nothing disabled', [], []]
+  ])('says nothing with %s', (_case, extra, disabled) => {
+    const models = [
+      makeModel('anthropic', 'opus'),
+      ...extra.map((login) => makeModel(login, 'opus'))
+    ]
+    const dark = darkProviders(loginDiagnostics(models, { order: {}, disabled }))
 
-  // Catches an alias on a provider whose logins are all enabled reported as cut off.
-  test('does not warn about a provider with nothing disabled', () => {
-    const diagnostics = loginDiagnostics([makeModel('anthropic', 'opus')], {
-      order: {},
-      disabled: []
-    })
-    expect(aliasLoginFindings([{ alias: 'fast', providers: ['anthropic'] }], diagnostics)).toEqual(
-      []
-    )
-  })
-})
-
-describe('the providers an alias names', () => {
-  // Catches an alias's targets read as the wrong providers, so the check looks at logins the alias
-  // never calls: a model's provider is the part before its first `/`, a family's its keyword's.
-  test('reads each target’s provider from its model ID or family', () => {
-    expect(
-      aliasProvidersOf({
-        fast: 'anthropic/claude-haiku',
-        chain: {
-          targets: ['openai/gpt-5', { family: 'anthropic/claude-opus' }, { family: 'latest' }],
-          fallbackOn: ['rate_limit']
-        }
-      })
-    ).toEqual([
-      { alias: 'fast', providers: ['anthropic'] },
-      { alias: 'chain', providers: ['openai', 'anthropic'] }
-    ])
+    expect(aliasNoLoginFinding(leftOut, dark)).toBeUndefined()
   })
 })
 
@@ -113,9 +100,10 @@ describe('the no-path-failures check', () => {
     expect(noPathFindings(undefined)).toEqual([])
   })
 
-  // Catches a failure from two hours ago counted as one of the last hour, the window read from the
-  // stats file's rows.
-  test('counts only the failed requests of the last hour from the stats file', () => {
+  // Catches a failure from two hours ago counted as one of the last hour, or a client's own 400
+  // (a context too long) or a stream that failed after its 200 counted as no path through: only a
+  // 429 or 5xx answer is (#462 review).
+  test('counts only the last hour’s requests answered 429 or 5xx from the stats file', () => {
     const store = openStatsStore(':memory:')
     opened.push(store)
     const minute = Math.floor(NOW / MS_PER_MINUTE)
@@ -123,14 +111,17 @@ describe('the no-path-failures check', () => {
       requests: [
         requestRow({ minute: minute - 120, model: 'a/m', outcome: 'failed' }),
         requestRow({ minute: minute - 10, model: 'a/m', outcome: 'failed' }),
-        requestRow({ minute: minute - 5, model: 'a/m', outcome: 'ok' })
+        requestRow({ minute: minute - 9, model: 'b/m', outcome: 'failed', status: 429 }),
+        requestRow({ minute: minute - 8, model: 'c/m', outcome: 'failed', status: 400 }),
+        requestRow({ minute: minute - 7, model: 'd/m', outcome: 'failed', status: 200 }),
+        requestRow({ minute: minute - 5, model: 'a/m', outcome: 'ok', status: 200 })
       ],
       attempts: [],
       failures: [],
       projects: [],
       jobs: []
     })
-    expect(readDoctorStats(store, 'today', NOW).failedLastHour).toBe(1)
+    expect(readDoctorStats(store, 'today', NOW).failedLastHour).toBe(2)
   })
 })
 

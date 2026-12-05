@@ -42,6 +42,25 @@ describe('the Accounts table', () => {
     expect(page.getByText('ok', { selector: 'span.badge' })).toBeTruthy()
   })
 
+  // Catches a cooldown of one model (a 503/529, under every login) shown as the login cooling: the
+  // login stays ok, and the status names the model (#469 review).
+  test('names a model cooling down rather than calling the login cooling', async () => {
+    const until = Date.now() + 5 * MINUTE_MS
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [
+        login('groq', { cooldowns: [{ model: 'groq/qwen', reason: 'unavailable', until }] })
+      ]
+    })
+
+    renderApp('#/accounts')
+
+    const page = within(await screen.findByRole('main'))
+    expect(
+      await page.findByText(`ok · groq/qwen cooling until ${hourMinute(until)}, unavailable`)
+    ).toBeTruthy()
+  })
+
   // Catches a quota window without when its report was read, or a window of another login shown.
   test('each quota window says when its report was read', async () => {
     stubApi({
