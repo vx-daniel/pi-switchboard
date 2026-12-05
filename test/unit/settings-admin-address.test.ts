@@ -1,6 +1,7 @@
 /**
- * The admin address row (#429): when the port an env var sets moves the listener, the address the
- * row shows is held by that env var, so it doesn't wait for a restart that could never clear it.
+ * The admin address row (#429, #465 review): an empty address follows the listener, whatever port
+ * an env var sets, so it neither waits for a restart that could never clear it nor reads as locked
+ * by that env var (the file could still set an address).
  */
 
 import { resolveAdminUi } from '@proxy/config/admin'
@@ -12,9 +13,8 @@ import { testConfig } from '../helpers'
 
 describe('the admin address setting', () => {
   // Catches an admin address reported as waiting for a restart forever when PI_SWITCHBOARD_ADMIN_PORT
-  // sets the port: the saved address is made from the file's port, the running one from the env's, so
-  // a reload could never make them match.
-  test('is held by the admin port an env var sets when the file leaves the address empty', () => {
+  // sets the port, or shown locked by that env var though the file can still set an address.
+  test('follows the env-held port without waiting or locking when the file leaves it empty', () => {
     const running = testConfig()
     const adminUi = resolveAdminUi(DEFAULT_CONFIG.adminUi, { PI_SWITCHBOARD_ADMIN_PORT: '4895' })
     const rows = settingRows({
@@ -26,7 +26,8 @@ describe('the admin address setting', () => {
     })
 
     const address = rows.find((row) => row.key === 'adminPublicUrl')
-    expect(address?.override).toBe('PI_SWITCHBOARD_ADMIN_PORT')
+    expect(address).toMatchObject({ saved: adminUi.publicUrl })
+    expect(address?.override).toBeUndefined()
     expect(pendingRestartKeys(rows)).not.toContain('adminPublicUrl')
   })
 })
