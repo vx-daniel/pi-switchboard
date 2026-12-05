@@ -165,6 +165,41 @@ describe('the rows of the Settings page (#445)', () => {
     expect(await screen.findByText('env PI_SWITCHBOARD_PORT')).toBeTruthy()
   })
 
+  // Catches the env var named twice on a row it locks ("set by" and "env"), or named beside a lock
+  // that is not its own: the env badge is only for a flag's lock (#468 review).
+  test('a row an env var locks names it once', async () => {
+    const byEnv = { ...LOCKED, override: 'PI_SWITCHBOARD_PORT', source: 'env' }
+    stubApi({ '/session': EDITOR, '/settings': page([byEnv]) })
+    renderApp('#/settings')
+
+    expect(await screen.findByText('set by PI_SWITCHBOARD_PORT')).toBeTruthy()
+    expect(screen.queryByText('env PI_SWITCHBOARD_PORT')).toBeNull()
+  })
+
+  // Catches proxy auth hidden by "off default only" while a token is set: its value is never
+  // sent, so the row reads as at its default unless auth on counts as changed (#468 review).
+  test('off default only keeps proxy auth while it is on', async () => {
+    const auth = setting({
+      key: 'authToken',
+      label: 'Proxy auth',
+      section: 'auth',
+      saved: 'on',
+      applies: 'live',
+      value: null,
+      source: 'file',
+      defaultValue: null,
+      atDefault: true,
+      input: { kind: 'token', beyondLoopback: false }
+    })
+    stubApi({ '/session': EDITOR, '/settings': page([BIND, auth]) })
+    renderApp('#/settings')
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Off default only' }))
+
+    expect(screen.getByRole('button', { name: 'Generate new token' })).toBeTruthy()
+    expect(screen.queryByText('Bind address')).toBeNull()
+  })
+
   // Catches a restart-applied setting that waits for a reload shown without the badge, or a
   // setting at its running value shown as waiting.
   test('a saved setting the proxy runs differently says it waits for a reload', async () => {

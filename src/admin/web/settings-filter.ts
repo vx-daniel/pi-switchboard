@@ -37,13 +37,14 @@ export function matchesQuery(
 }
 
 /**
- * Says whether a setting's value differs from its shipped default (#436).
+ * Says whether a setting's value differs from its shipped default (#436). Proxy auth is on when it
+ * differs: its value (the token) is never sent, so `atDefault` can't tell (#468 review).
  *
  * @param setting - the setting
  * @returns whether it is changed from its default
  */
 export function isChangedFromDefault(setting: Setting): boolean {
-  return !setting.atDefault
+  return setting.key === 'authToken' ? setting.saved !== 'off' : !setting.atDefault
 }
 
 /**
