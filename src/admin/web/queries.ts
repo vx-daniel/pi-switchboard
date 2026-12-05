@@ -11,6 +11,8 @@ import {
   AccountsSchema,
   ActivityPageSchema,
   type ActivitySlice,
+  type AliasDryRun,
+  AliasDryRunSchema,
   checked,
   type Doctor,
   DoctorSchema,
@@ -120,6 +122,24 @@ export function useAccounts(): UseQueryResult<Account[]> {
  */
 export function useModels(): UseQueryResult<Models> {
   return useQuery({ queryKey: ['models'], queryFn: () => readApi('/models', ModelsSchema) })
+}
+
+/** The dry runs' query key: the Router page refreshes them when the aliases or the logins change. */
+export const DRY_RUN_KEY = ['dry-run'] as const
+
+/**
+ * Reads an alias's dry run (#441). The Router page reads it again whenever the logins are read
+ * and whenever an alias changes (`DRY_RUN_KEY`): a cooldown that starts or ends, or a quota read
+ * again, moves the order a request would take.
+ *
+ * @param name - the alias
+ * @returns the dry run query
+ */
+export function useAliasDryRun(name: string): UseQueryResult<AliasDryRun> {
+  return useQuery({
+    queryKey: [...DRY_RUN_KEY, name],
+    queryFn: () => readApi(`/aliases/${encodeURIComponent(name)}/dry-run`, AliasDryRunSchema)
+  })
 }
 
 /**

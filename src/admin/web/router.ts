@@ -47,11 +47,11 @@ export const PAGES = [
     subtitle: 'Traffic, models and budgets'
   },
   {
-    id: 'models',
+    id: 'router',
     key: '4',
-    title: 'Models',
+    title: 'Router',
     group: 'Route',
-    subtitle: 'Exposed models, aliases and their fallback chains'
+    subtitle: 'Aliases, what a request would do now, cooldowns and the models'
   },
   {
     id: 'settings',
@@ -103,15 +103,19 @@ export interface PageView {
 /** A hash's page and the part of it named after the page, `#/{page}/{detail}`. */
 const HASH = /^#\/(?<page>[^/]*)(?:\/(?<detail>.*))?$/u
 
+/** The pages renamed since a bookmark was made: the Models page is the Router page now (#441). */
+const RENAMED_PAGES: Readonly<Record<string, PageId>> = { models: 'router' }
+
 /**
- * Reads the page a hash names: the first page for any other hash.
+ * Reads the page a hash names: the first page for any other hash, and the page a renamed one
+ * became.
  *
  * @param hash - `location.hash`, such as `#/accounts`
  * @returns the page
  */
 function pageOf(hash: string): PageId {
-  const named = HASH.exec(hash)?.groups?.['page']
-  return PAGES.find((page) => page.id === named)?.id ?? 'overview'
+  const named = HASH.exec(hash)?.groups?.['page'] ?? ''
+  return PAGES.find((page) => page.id === named)?.id ?? RENAMED_PAGES[named] ?? 'overview'
 }
 
 /**

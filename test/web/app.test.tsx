@@ -34,7 +34,7 @@ describe('the admin UI shell', () => {
       'Requests1',
       'Route',
       'Accounts2',
-      'Models4',
+      'Router4',
       'Understand',
       'Stats3',
       'Doctor6',
@@ -66,7 +66,7 @@ describe('the admin UI shell', () => {
       '/models': { status: 503, body: { error: { message: 'The exposure config is invalid' } } }
     })
 
-    renderApp('#/models')
+    renderApp('#/router')
 
     expect(await screen.findByText('The exposure config is invalid')).toBeTruthy()
   })
