@@ -215,6 +215,22 @@ describe('admin proxy token', () => {
     expect(auditRecords(lines)).toMatchObject([{ properties: { login: 'alice' } }])
   })
 
+  // Catches the one ordering that slipped past both guards: on a loopback proxy, a bind address
+  // beyond this machine saved for the next start, then auth turned off, would leave a file that
+  // starts open (#466 review). The saved address counts too.
+  test('turning auth off is refused when the saved bind address is beyond loopback', async () => {
+    writeProxyConfig(agentDir.path, { authToken: OLD_TOKEN, port: 4141, host: '0.0.0.0' })
+    const { admin } = proxyOn('127.0.0.1')
+
+    const response = await turnOff(admin, 'editor')
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      error: { code: 'auth_required_beyond_loopback', message: expect.stringContaining('saved') }
+    })
+    expect(savedConfig(agentDir.path)).toMatchObject({ authToken: OLD_TOKEN })
+  })
+
   // Catches a change to a token a flag or env var sets: it wins at the next start, so both routes
   // refuse it and the file keeps its token.
   test.each([['--auth-token'], ['PI_SWITCHBOARD_AUTH_TOKEN']])(

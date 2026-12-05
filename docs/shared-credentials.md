@@ -102,7 +102,7 @@ services:
       PI_CODING_AGENT_DIR: /tmp/pi-unused
 ```
 
-Sign logins in with the proxy's own console in the container, on another port than the running proxy's: `docker compose exec -it proxy node dist/index.mjs tui --port 4142`, then `n`. Not with the image's `pi` login command, which writes pi's own `auth.json`. Or sign in from any other proxy on the pool. AWS credentials come from the host's instance role, or the usual `AWS_*` variables in `environment`.
+Sign logins in with the proxy's own console in the container, on another port than the running proxy's: `docker compose exec -it proxy node dist/index.mjs tui --port 4143`, then `n` (4143: the admin UI, when it is on, holds 4142). Not with the image's `pi` login command, which writes pi's own `auth.json`. Or sign in from any other proxy on the pool. AWS credentials come from the host's instance role, or the usual `AWS_*` variables in `environment`.
 
 ## Signing in
 

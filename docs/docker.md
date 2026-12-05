@@ -70,7 +70,7 @@ pi runs the login, in the container, and stores it in the volume. In pi, `/login
 - **A browser login** (an Anthropic or ChatGPT subscription) opens a URL to sign in. The container publishes no port for the login's callback, so when the browser ends on a `localhost` page that doesn't load, copy that whole URL, or the code it shows, and paste it into pi.
 - **An API key** login asks for the key.
 - `fd` and `ripgrep` warnings are expected: pi is there to log in, not to run tools.
-- **Stop the proxy before logging in again** (`docker compose stop`), and start it after.
+- **Stop the proxy before logging in again with pi's `/login`** in a `run` container (`docker compose stop`), and start it after. The proxy's own console, `exec`'d into the running container, is safe beside it: pi locks `auth.json`, so the two don't race ([Logins in the volume](#logins-on-a-remote-instance)).
 - **Never seed the volume with a copy of a host `auth.json`.** Refreshing a login rotates its refresh token, and the other copy then stops working.
 - **Several logins per provider** ([`anthropic-2`](logins.md)) aren't covered in the image yet. A second login is made in the proxy's console (`pi-switchboard tui`), not by pi's own `/login`; the image runs the proxy headless, and copying a login made on a host into the volume is ruled out (the point above).
 - **With the [shared credential store](shared-credentials.md#in-docker) on**, logins live in a DynamoDB table, not the volume: set `PI_CODING_AGENT_DIR` to another directory (the proxy refuses to start from pi's own), and sign in through the proxy's console instead of pi.
@@ -248,7 +248,7 @@ The admin UI never makes or shows a provider login. A remote instance gets its l
   - AWS credentials: the instance role on EC2, or the usual `AWS_*` variables under `environment`, with the table's [IAM policy](shared-credentials.md#what-you-need).
 
   Restart the container after adding the section, since `credentialStore` is read at startup.
-- **Logins in the volume.** Sign in with pi's own `/login` in a stopped container, as in the [quick start](#logging-in), or sign in with the proxy's console while the proxy runs. The console is a second proxy in the same container, so give it its own port and a terminal:
+- **Logins in the volume.** Sign in with pi's own `/login` in a stopped container, as in the [quick start](#logging-in), or sign in with the proxy's console while the proxy runs: pi locks `auth.json`, so the console and the proxy share it safely (the stop rule is for a `run` container and pi's `/login`). The console is a second proxy in the same container, so give it its own port and a terminal:
 
   ```bash
   docker compose exec -it proxy node dist/index.mjs tui --port 4143
@@ -268,8 +268,8 @@ When the admin UI can't be reached (a wrong setting, a lost owner, a refused sta
 | Read `proxy-config.json` | `docker compose exec -T proxy cat /home/node/.pi/agent/proxy-config.json > proxy-config.json` (stopped: `docker compose run --rm --no-deps -T --entrypoint cat proxy /home/node/.pi/agent/proxy-config.json > proxy-config.json`) |
 | Write it back, edited | `docker compose exec -T proxy sh -c 'cat > /home/node/.pi/agent/proxy-config.json' < proxy-config.json` (stopped: `docker compose run --rm --no-deps -T --entrypoint sh proxy -c 'cat > /home/node/.pi/agent/proxy-config.json' < proxy-config.json`). The image has no editor: edit the copy on the host |
 | Get back in when the lists are wrong | Put your GitHub login in `PI_SWITCHBOARD_ADMIN_OWNERS` in `compose.override.yaml`, then `docker compose up -d` |
-| Sign everyone out | Replace `secrets/admin_session_key` with a new key, then `docker compose up -d` |
-| Restart | `docker compose restart proxy` keeps the container and its environment; after a change to `compose.override.yaml`, `.env` or a secret's file, `docker compose up -d` recreates it with the change |
+| Sign everyone out | Write a new key into `secrets/admin_session_key` in place (`openssl rand -base64 48 > secrets/admin_session_key`, not `mv`, so the bind mount keeps pointing at the file), then `docker compose restart proxy`: the proxy reads the key when it starts, and `up -d` does not recreate the container for a changed file |
+| Restart | `docker compose restart proxy` keeps the container and its environment; after a change to `compose.override.yaml` or `.env`, `docker compose up -d` recreates it with the change. A secret's file is mounted, and `up -d` does not notice a change to its contents: `docker compose restart proxy` after writing it in place |
 
 The `run` commands start a second container from the same service, on the same volume, and publish no port. Stop the proxy first when you change `proxy-config.json` or the logins, so two writers don't race. `docker compose run` goes through the image's entrypoint, which still needs a token, from the environment or the volume's `proxy-config.json`. `--entrypoint` skips the entrypoint's check, not the proxy's own.
 

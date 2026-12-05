@@ -100,3 +100,36 @@ describe("a login's limits tab", () => {
     expect(within(drawer).getByText('pay as you go', { exact: false })).toBeTruthy()
   })
 })
+
+describe("a login's routing tab", () => {
+  // Catches an alias that reaches the login through a family, or through its base provider's
+  // name (a `{provider}-N` login), left out of "Aliases it is in" (#469 review).
+  test('lists the aliases that name its base provider, by model or by family', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/accounts': [login('anthropic-2', { base: 'anthropic' })],
+      '/models': {
+        models: [],
+        aliases: [],
+        configured: {
+          deep: { targets: [{ family: 'anthropic/claude-opus' }], fallbackOn: [] },
+          quick: 'anthropic/claude-haiku-5-5',
+          other: 'openai-codex/gpt-6-sol'
+        },
+        latest: {},
+        aliasDiagnostics: [],
+        available: 0,
+        modelsJsonError: null,
+        options: { models: [], families: [], failures: [] }
+      }
+    })
+    renderApp('#/accounts')
+
+    const drawer = await openDrawer('anthropic-2', 'Routing')
+
+    // The models read starts when the tab opens, after the accounts read.
+    expect(await within(drawer).findByText(/^deep →/u, undefined, { timeout: 3000 })).toBeTruthy()
+    expect(within(drawer).getByText(/^quick →/u)).toBeTruthy()
+    expect(within(drawer).queryByText(/^other →/u)).toBeNull()
+  })
+})
