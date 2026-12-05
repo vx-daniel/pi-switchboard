@@ -99,6 +99,53 @@ function cheapestOf(models: readonly Model<Api>[]): Model<Api> | undefined {
 }
 
 /**
+ * Lists the models the exposure config exposes under a login, disabled logins included: a
+ * `{provider}-N` login's models are its base's, listed once with each login beside them.
+ *
+ * @param login - the login
+ * @returns its exposed models; empty when none is, or the exposure config can't be applied
+ */
+async function exposedModels(login: string): Promise<Model<Api>[]> {
+  const exposure = await readExposure()
+  if (!exposure.ok) return []
+  return exposure.models.flatMap((exposed) =>
+    [...(exposed.logins ?? [exposed]), ...(exposed.disabledLogins ?? [])]
+      .filter((candidate) => candidate.login === login)
+      .map((candidate) => candidate.model)
+  )
+}
+
+/**
+ * Picks a login's cheapest exposed model, so a test never calls a model the operator hid
+ * (#461 review, principle VI's spirit); only when the login has no exposed model, its cheapest
+ * available one, and the result says so.
+ *
+ * @param login - the login
+ * @returns the model and whether it is exposed, or `undefined` when the login has none available
+ */
+async function testModel(login: string): Promise<TestModel | undefined> {
+  const exposed = cheapestOf(await exposedModels(login))
+  if (exposed !== undefined) return { model: exposed, exposed: true }
+  const available = cheapestOf(getAvailableModels().filter((model) => model.provider === login))
+  return available === undefined ? undefined : { model: available, exposed: false }
+}
+
+/**
+ * Keeps what a test says about the login's credential, as a request's call does: a pass marks it
+ * working, a refused credential (`auth`) failing. Cooldowns are left as they are.
+ *
+ * @param login - the login
+ * @param failed - the test's failure, or `undefined` when it passed
+ * @param now - the time
+ */
+function noteHealth(login: string, failed: MappedUpstreamError | undefined, now: number): void {
+  if (failed === undefined) noteCredentialOk(login, now)
+  else if (failureClass(failed) === 'auth') {
+    noteCredentialFailure(login, failed.body.error.code ?? failed.body.error.message, now)
+  }
+}
+
+/**
  * Makes the one-token call, as a chat request makes its call, and says how it failed.
  *
  * @param model - the login's cheapest model
