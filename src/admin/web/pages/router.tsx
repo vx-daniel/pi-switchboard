@@ -10,7 +10,7 @@
 
 import { useLoginWrites } from '@proxy/admin/web/account-actions'
 import { type AliasDraft, draftBody } from '@proxy/admin/web/alias-draft'
-import { ApiError, type Models, ModelsSchema, sendApi } from '@proxy/admin/web/api'
+import { type Account, ApiError, type Models, ModelsSchema, sendApi } from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { type Editing, AliasesSection } from '@proxy/admin/web/pages/router-aliases'
 import { CooldownsCard } from '@proxy/admin/web/pages/router-cooldowns'
@@ -47,6 +47,26 @@ function sendAlias(write: AliasWrite): Promise<Models> {
 }
 
 /**
+ * Sums up what in the logins moves a dry run: each login's cooldowns (reason, model, end), whether
+ * it is below its reserve, and whether it is disabled. Quota percentages and traffic that move
+ * nothing in routing are left out, so a read of the logins that changes only those reads no dry
+ * run again.
+ *
+ * @param accounts - the logins, or `undefined` before the first read
+ * @returns a string that changes exactly when one of those does
+ */
+function routingStateOf(accounts: readonly Account[] | undefined): string {
+  return JSON.stringify(
+    (accounts ?? []).map((account) => [
+      account.provider,
+      account.cooldowns.map((cooldown) => [cooldown.reason, cooldown.model, cooldown.until]),
+      account.belowReserve !== null,
+      account.place?.disabled === true
+    ])
+  )
+}
+
+/**
  * The Router page.
  *
  * @param page - who is signed in, as every page is given it
@@ -66,12 +86,13 @@ export function RouterPage(page: PageView): ReactElement {
       void queryClient.invalidateQueries({ queryKey: DRY_RUN_KEY })
     }
   })
-  // A cooldown that starts or ends, or a login's quota that is read again, moves what a request
-  // would do: the dry runs are read again with each read of the logins.
-  const loginsRead = accounts.dataUpdatedAt
+  // A cooldown that starts or ends, a login that falls below its reserve or is disabled moves what
+  // a request would do: the dry runs are read again when one of those changes, not on every read
+  // of the logins (#470 review).
+  const routingState = routingStateOf(accounts.data)
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: DRY_RUN_KEY })
-  }, [loginsRead, queryClient])
+  }, [routingState, queryClient])
   return (
     <Loaded query={models}>
       {(data) => (
