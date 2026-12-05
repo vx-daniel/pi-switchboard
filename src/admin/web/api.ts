@@ -204,7 +204,16 @@ const ExposedSchema = z.looseObject({
   reasoning_efforts: z.array(z.string().trim()),
   context_window: z.int().optional(),
   max_output_tokens: z.int().optional(),
-  input: z.array(z.string().trim())
+  input: z.array(z.string().trim()),
+  /** pi's price per million tokens, in USD: what the Router page's catalogue shows (#441). */
+  cost: z
+    .looseObject({
+      input: z.number(),
+      output: z.number(),
+      cache_read: z.number(),
+      cache_write: z.number()
+    })
+    .optional()
 })
 
 /** A model an alias may name, with the efforts it runs at. */
@@ -243,6 +252,32 @@ export type AliasOptions = Models['options']
 export type Models = z.infer<typeof ModelsSchema>
 /** One exposed model or alias. */
 export type Exposed = z.infer<typeof ExposedSchema>
+
+/** One login of one target, as the dry run judges it (#441). */
+const DryRunRowSchema = z.looseObject({
+  model: z.string().trim(),
+  login: z.string().trim(),
+  eligible: z.boolean(),
+  reason: z.string().trim().nullable(),
+  until: z.int().nullable()
+})
+
+/** `GET /admin/api/aliases/{name}/dry-run`: what a request naming the alias would do now (#441). */
+export const AliasDryRunSchema = z.looseObject({
+  alias: z.string().trim(),
+  next: z.looseObject({ model: z.string().trim(), login: z.string().trim() }).nullable(),
+  targets: z.array(
+    z.looseObject({
+      position: z.int(),
+      model: z.string().trim(),
+      reasoningEffort: z.string().trim().nullable(),
+      rows: z.array(DryRunRowSchema)
+    })
+  ),
+  leftOut: z.array(z.string().trim())
+})
+/** An alias's dry run, as the Router page shows it. */
+export type AliasDryRun = z.infer<typeof AliasDryRunSchema>
 
 /** One model's or alias's numbers. */
 const UsageFieldsSchema = z.looseObject({

@@ -15,8 +15,9 @@
 import { ServerResponse } from 'node:http'
 
 import { addActivity, recordIfRefused, recordRefusal } from '@proxy/admin/activity-api'
+import { aliasDryRun } from '@proxy/admin/alias-dry-run'
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
-import type { Refusal, ReloadAnswer } from '@proxy/admin/answers'
+import { notFound, type Refusal, type ReloadAnswer } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
 import { testLogin } from '@proxy/admin/login-test'
 import {
@@ -53,6 +54,7 @@ import {
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_UNAUTHORIZED
 } from '@proxy/server/http-status'
+import { fileConfigReader } from '@proxy/server/routes'
 import { createUsageAnswer } from '@proxy/server/usage'
 import { isStatsWindow, type StatsWindow } from '@proxy/stats/windows'
 import { errorMessage, isRecord } from '@proxy/utils/guards'
@@ -326,12 +328,14 @@ function modelsAnswer(context: ApiContext): Promise<Response> {
 }
 
 /**
- * Adds the alias routes: an editor saves, renames or deletes an alias; each answers with the
- * Models page's data.
+ * Adds the alias routes: an editor saves, renames or deletes an alias, each answering with the
+ * Models page's data (the Router page's, #441); any reader dry-runs an alias, which calls no
+ * provider. The dry run answers with what a request naming the alias would do now.
  *
  * @param api - the API app
+ * @param deps - what the API reads with
  */
-function addAliases(api: Hono<AdminApiEnv>): void {
+function addAliases(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
   api.put('/aliases/:name', async (context) => {
     const body = await bodyOf(context, AliasBodySchema)
     if (body === undefined) {
@@ -352,6 +356,18 @@ function addAliases(api: Hono<AdminApiEnv>): void {
     const refusal = removeAlias(context.get('session').login, context.req.param('name'))
     if (refusal !== undefined) return context.json(refusal.body, refusal.status)
     return modelsAnswer(context)
+  })
+
+  api.get('/aliases/:name/dry-run', async (context) => {
+    const name = context.req.param('name')
+    const exposure = await readExposure()
+    if (!exposure.ok) return modelsAnswer(context)
+    const config = await fileConfigReader()
+    if (!exposure.byAlias.has(name) && !Object.hasOwn(config.aliases, name)) {
+      const refusal = notFound('unknown_alias', `There is no alias ${name}.`)
+      return context.json(refusal.body, refusal.status)
+    }
+    return context.json(aliasDryRun(exposure, name, config, deps.now()))
   })
 }
 
@@ -608,7 +624,7 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addSettings(api, deps)
   addProxyToken(api, deps)
   addReload(api, deps)
-  addAliases(api)
+  addAliases(api, deps)
   addLogins(api, deps)
   addBudgets(api)
   addActivity(api)

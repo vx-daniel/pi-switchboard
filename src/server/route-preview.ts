@@ -25,7 +25,7 @@ import type { ExposedModel } from '@proxy/openai/model-exposure'
 import { activeCooldown, type Cooldown, loginSubject } from '@proxy/pi/cooldowns'
 import { attemptOf, cooldownSkip } from '@proxy/server/route-cooldowns'
 import { planLogins } from '@proxy/server/route-plan'
-import { reserveSkip } from '@proxy/server/route-reserve'
+import { type ReserveSkip, reserveSkip } from '@proxy/server/route-reserve'
 import { MS_PER_SECOND } from '@proxy/utils/time'
 
 /** The config the preview reads: what routing reads for a request, left out as routing defaults it. */
@@ -57,7 +57,60 @@ export interface RoutePreview {
 }
 
 /**
- * Previews the route a text request naming this model or alias would take now.
+ * One candidate of a route's whole walk (#441): a model under one login, and the skip routing
+ * makes at it, if any. A candidate with neither is the one a request would call on reaching it.
+ */
+export interface WalkStep {
+  /** The candidate, a model under one login, as routing would call it. */
+  readonly candidate: ExposedModel
+  /** The cooldown that passes it over: its login's, or its model's, or a pause (#432). */
+  readonly cooldown?: Cooldown
+  /** The reserve that passes it over: its login is below `routing.reserve` (#69). */
+  readonly reserve?: ReserveSkip
+}
+
+/**
+ * Walks every candidate a text request naming this model or alias may run on, in routing order,
+ * and says for each whether routing would pass it over. A cooldown is checked before the reserve,
+ * as the dispatch checks them (#381). The walk is lazy: a caller that stops at the first
+ * candidate it would call judges no later one.
+ *
+ * @param resolved - the exposed model or alias
+ * @param rules - the reserve and the logins' fallback classes, as the config sets them
+ * @param now - the current time; `Date.now()` by default
+ * @returns each candidate in order, with the skip routing would make there
+ */
+export function* walkRoute(
+  resolved: ExposedModel,
+  rules: PreviewRules,
+  now: number = Date.now()
+): Generator<WalkStep, void, undefined> {
+  const planned = planLogins(resolved, false, rules.loginFallbackOn ?? [])
+  const route = { ...planned, reserve: rules.reserve ?? {} }
+  for (const [position, candidate] of route.candidates.entries()) {
+    const cooldown = cooldownSkip(route.candidates, position, route, now)
+    if (cooldown !== undefined) {
+      yield { candidate, cooldown }
+      continue
+    }
+    const reserve = reserveSkip(route.candidates, position, route, now)
+    yield reserve === undefined ? { candidate } : { candidate, reserve }
+  }
+}
+
+/**
+ * Rounds a cooldown's end up to Unix seconds, as the preview and the dry run report it.
+ *
+ * @param cooldown - the cooldown
+ * @returns when it ends, in Unix seconds
+ */
+export function untilSeconds(cooldown: Cooldown): number {
+  return Math.ceil(cooldown.until / MS_PER_SECOND)
+}
+
+/**
+ * Previews the route a text request naming this model or alias would take now: the first
+ * candidate routing would call, and those it would pass over before it.
  *
  * @param resolved - the exposed model or alias
  * @param rules - the reserve and the logins' fallback classes, as the config sets them
@@ -69,24 +122,24 @@ export function previewRoute(
   rules: PreviewRules,
   now: number = Date.now()
 ): RoutePreview {
-  const planned = planLogins(resolved, false, rules.loginFallbackOn ?? [])
-  const route = { ...planned, reserve: rules.reserve ?? {} }
   const skipped: PreviewSkip[] = []
-  for (const [position, candidate] of route.candidates.entries()) {
-    const cooldown = cooldownSkip(route.candidates, position, route, now)
-    if (cooldown !== undefined) {
-      const until = Math.ceil(cooldown.until / MS_PER_SECOND)
-      skipped.push({ ...nameOf(candidate), reason: cooldown.reason, until })
-      continue
+  let last: ExposedModel | undefined
+  for (const step of walkRoute(resolved, rules, now)) {
+    last = step.candidate
+    if (step.cooldown !== undefined) {
+      skipped.push({
+        ...nameOf(step.candidate),
+        reason: step.cooldown.reason,
+        until: untilSeconds(step.cooldown)
+      })
+    } else if (step.reserve === undefined) {
+      return { next: step.candidate, skipped }
+    } else {
+      skipped.push({ ...nameOf(step.candidate), reason: 'quota', until: null })
     }
-    if (reserveSkip(route.candidates, position, route, now) !== undefined) {
-      skipped.push({ ...nameOf(candidate), reason: 'quota', until: null })
-      continue
-    }
-    return { next: candidate, skipped }
   }
   // Unreachable: neither rule skips the last candidate, which has nothing left to move on to.
-  return { next: route.candidates.at(-1) ?? resolved, skipped }
+  return { next: last ?? resolved, skipped }
 }
 
 /**

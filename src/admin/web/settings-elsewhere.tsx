@@ -28,8 +28,8 @@ export const ELSEWHERE_FIELDS: readonly ElsewhereField[] = [
   {
     key: 'aliases',
     label: 'Aliases',
-    page: 'models',
-    pageName: 'Models',
+    page: 'router',
+    pageName: 'Router',
     what: 'the model ids clients name, and what each one points at'
   },
   {

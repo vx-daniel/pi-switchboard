@@ -26,7 +26,7 @@ const LOOKS: Readonly<Record<PageId, { readonly icon: IconName; readonly tone: s
   requests: { icon: 'requests', tone: 'text-accent' },
   accounts: { icon: 'accounts', tone: 'text-success' },
   stats: { icon: 'stats', tone: 'text-info' },
-  models: { icon: 'models', tone: 'text-secondary' },
+  router: { icon: 'route', tone: 'text-secondary' },
   settings: { icon: 'settings', tone: 'text-base-content/70' },
   doctor: { icon: 'doctor', tone: 'text-warning' },
   activity: { icon: 'activity', tone: 'text-accent' },

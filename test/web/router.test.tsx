@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vite-plus/test'
 
+import { login, MINUTE_MS } from './accounts-drawer'
 import { EDITOR, renderApp, stubApi, VIEWER, writesTo } from './harness'
 
 /**
@@ -15,7 +16,8 @@ const model = (id: string, provider: string): Record<string, unknown> => ({
   provider,
   reasoning_efforts: ['low', 'high'],
   context_window: 200_000,
-  input: ['text', 'image']
+  input: ['text', 'image'],
+  cost: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 }
 })
 
 /** What the alias editor offers. */
@@ -34,7 +36,7 @@ const OPTIONS = {
   failures: ['rate_limit', 'timeout']
 }
 
-/** The Models page's data. */
+/** The Router page's data. */
 const MODELS = {
   models: [model('claude-opus-5-5', 'anthropic'), model('gpt-6-sol', 'openai-codex')],
   aliases: [model('quick', 'anthropic')],
@@ -49,19 +51,68 @@ const MODELS = {
     }
   },
   latest: { 'opus-latest': { family: 'anthropic/claude-opus' } },
-  aliasDiagnostics: [{ alias: 'coding', message: 'coding: a target is not exposed' }],
+  aliasDiagnostics: [],
   available: 5,
   modelsJsonError: null,
   options: OPTIONS
 }
 
-describe('the Models page', () => {
+/** The dry run of `quick`: groq is paused, groq-2 is below its reserve, groq-3 is called. */
+const QUICK_DRY_RUN = {
+  alias: 'quick',
+  next: { model: 'anthropic/claude-haiku-5-5', login: 'groq-3' },
+  targets: [
+    {
+      position: 0,
+      model: 'anthropic/claude-haiku-5-5',
+      reasoningEffort: null,
+      rows: [
+        {
+          model: 'anthropic/claude-haiku-5-5',
+          login: 'groq',
+          eligible: false,
+          reason: 'paused',
+          until: Math.ceil((Date.now() + 15 * MINUTE_MS) / 1000)
+        },
+        {
+          model: 'anthropic/claude-haiku-5-5',
+          login: 'groq-2',
+          eligible: false,
+          reason: 'quota',
+          until: null
+        },
+        {
+          model: 'anthropic/claude-haiku-5-5',
+          login: 'groq-3',
+          eligible: true,
+          reason: null,
+          until: null
+        }
+      ]
+    }
+  ],
+  leftOut: []
+}
+
+/**
+ * Finds an alias's card by its name.
+ *
+ * @param name - the alias
+ * @returns the card
+ */
+async function cardOf(name: string): Promise<HTMLElement> {
+  const card = (await screen.findByRole('heading', { name })).closest('.card')
+  if (!(card instanceof HTMLElement)) throw new Error(`the ${name} card should be shown`)
+  return card
+}
+
+describe('the Router page', () => {
   // Catches an alias shown without what it points at (a family in a chain among them), a
   // left-out alias shown as reachable, the exposed count wrong, or a viewer offered edits.
-  test('lists the models and what each alias points at', async () => {
+  test('lists the aliases, the models and what each alias points at', async () => {
     stubApi({ '/session': VIEWER, '/models': MODELS })
 
-    renderApp('#/models')
+    renderApp('#/router')
 
     expect(await screen.findByText('claude-opus-5-5')).toBeTruthy()
     expect(screen.getByText('2 of 5 available')).toBeTruthy()
@@ -74,16 +125,34 @@ describe('the Models page', () => {
     ).toBeTruthy()
     expect(screen.getByText('newest anthropic/claude-opus')).toBeTruthy()
     expect(screen.getAllByText('left out')).toHaveLength(2)
-    expect(screen.getByText('coding: a target is not exposed')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
     expect(screen.queryByRole('button', { name: '+ New alias' })).toBeNull()
   })
 
-  // Catches a new alias sent without its name or effort, or a built-in `-latest` alias offered
-  // for editing: only the configured ones are the config's to change.
+  // Catches a model's price missing from the catalogue, the Models tab's content lost in the move.
+  test('keeps the model catalogue, with each model’s price per million tokens', async () => {
+    stubApi({ '/session': VIEWER, '/models': MODELS })
+
+    renderApp('#/router')
+
+    expect(await screen.findByText('Price per M in / out')).toBeTruthy()
+    expect(screen.getAllByText('$3.00 / $15.00')).toHaveLength(2)
+  })
+
+  // Catches an old `#/models` bookmark opening the first page instead of the page it became.
+  test('an old #/models bookmark opens the Router page', async () => {
+    stubApi({ '/session': VIEWER, '/models': MODELS })
+
+    renderApp('#/models')
+
+    expect(await screen.findByRole('heading', { name: 'quick' })).toBeTruthy()
+  })
+
+  // Catches an editor's alias sent without its name or effort, or a built-in `-latest` alias
+  // offered for editing: only the configured ones are the config's to change.
   test('an editor adds an alias', async () => {
     const calls = stubApi({ '/session': EDITOR, '/models': MODELS, '/aliases/fast': MODELS })
-    renderApp('#/models')
+    renderApp('#/router')
 
     fireEvent.click(await screen.findByRole('button', { name: '+ New alias' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Alias name' }), {
@@ -109,7 +178,7 @@ describe('the Models page', () => {
   // or the chain's fallback classes left out.
   test('an editor builds a chain that follows a family', async () => {
     const calls = stubApi({ '/session': EDITOR, '/models': MODELS, '/aliases/opus': MODELS })
-    renderApp('#/models')
+    renderApp('#/router')
 
     fireEvent.click(await screen.findByRole('button', { name: '+ New alias' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Alias name' }), {
@@ -145,10 +214,9 @@ describe('the Models page', () => {
   // sent without the name it had, which would leave the old alias behind.
   test('an editor renames an alias, keeping its chain', async () => {
     const calls = stubApi({ '/session': EDITOR, '/models': MODELS, '/aliases/builder': MODELS })
-    renderApp('#/models')
+    renderApp('#/router')
 
-    const coding = (await screen.findByText('coding')).closest('tr')
-    if (coding === null) throw new Error('the coding alias should have a row')
+    const coding = await cardOf('coding')
     fireEvent.click(within(coding).getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Alias name' }), {
       target: { value: 'builder' }
@@ -167,5 +235,81 @@ describe('the Models page', () => {
         }
       ])
     })
+  })
+
+  // Catches a dry run that shows a paused or reserve-held login as eligible, one that calls the
+  // wrong login next, or one that drops the reason a login is passed over.
+  test('shows each login of an alias’s dry run as eligible or with why it is skipped', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/models': MODELS,
+      '/aliases/quick/dry-run': QUICK_DRY_RUN
+    })
+
+    renderApp('#/router')
+
+    const quick = await cardOf('quick')
+    expect(await within(quick).findByText('eligible')).toBeTruthy()
+    expect(within(quick).getByText(/paused by an operator until \d\d:\d\d/u)).toBeTruthy()
+    expect(within(quick).getByText('below its reserve')).toBeTruthy()
+    expect(within(quick).getAllByText('groq-3')).toHaveLength(2)
+    expect(within(quick).getByText(/Calls no provider/u)).toBeTruthy()
+  })
+
+  // Catches a target the exposure leaves out shown as a login a request could reach.
+  test('says why a configured target is left out, in its alias’s dry run', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/models': MODELS,
+      '/aliases/coding/dry-run': {
+        alias: 'coding',
+        next: null,
+        targets: [],
+        leftOut: ['coding: a target is not exposed']
+      }
+    })
+
+    renderApp('#/router')
+
+    const coding = await cardOf('coding')
+    expect(await within(coding).findByText('coding: a target is not exposed')).toBeTruthy()
+    expect(within(coding).getByText('No target is exposed: a request would fail.')).toBeTruthy()
+  })
+
+  // Catches a cooldown shown without its end, a viewer offered "End now", or an end that asks the
+  // proxy for another login's cooldowns.
+  test('an editor ends a login’s cooldown now, and a viewer cannot', async () => {
+    const accounts = [
+      login('groq', { cooldowns: [{ reason: 'paused', until: Date.now() + 15 * MINUTE_MS }] })
+    ]
+    const calls = stubApi({
+      '/session': EDITOR,
+      '/models': MODELS,
+      '/accounts': accounts,
+      '/cooldowns?provider=groq': { ended: [{ provider: 'groq' }] }
+    })
+    renderApp('#/router')
+
+    expect(await screen.findByText(/paused by an operator until \d\d:\d\d/u)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'End now' }))
+
+    await waitFor(() => {
+      expect(writesTo(calls, 'DELETE', '/cooldowns?provider=groq')).toEqual([null])
+    })
+  })
+
+  // Catches a viewer offered the write that ends a cooldown the server would refuse.
+  test('a viewer sees a cooldown without the End now button', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/models': MODELS,
+      '/accounts': [
+        login('groq', { cooldowns: [{ reason: 'paused', until: Date.now() + MINUTE_MS }] })
+      ]
+    })
+    renderApp('#/router')
+
+    expect(await screen.findByText(/paused by an operator until \d\d:\d\d/u)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'End now' })).toBeNull()
   })
 })

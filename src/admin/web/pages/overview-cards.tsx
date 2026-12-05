@@ -298,7 +298,7 @@ const FIRST_STEPS = [
     how: 'pi-switchboard doctor --verify tests the login',
     href: pageHash('doctor')
   },
-  { title: 'Expose a model', how: 'Choose what clients may name', href: pageHash('models') },
+  { title: 'Expose a model', how: 'Choose what clients may name', href: pageHash('router') },
   {
     title: 'Point a client at it',
     how: 'Any OpenAI client: the base URL and a model ID',

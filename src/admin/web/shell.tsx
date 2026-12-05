@@ -14,9 +14,9 @@ import { AccountsPage } from '@proxy/admin/web/pages/accounts'
 import { ActivityPage } from '@proxy/admin/web/pages/activity'
 import { DoctorPage } from '@proxy/admin/web/pages/doctor'
 import { LoginsPage } from '@proxy/admin/web/pages/logins'
-import { ModelsPage } from '@proxy/admin/web/pages/models'
 import { OverviewPage } from '@proxy/admin/web/pages/overview'
 import { RequestsPage } from '@proxy/admin/web/pages/requests'
+import { RouterPage } from '@proxy/admin/web/pages/router'
 import { SettingsPage } from '@proxy/admin/web/pages/settings'
 import { StatsPage } from '@proxy/admin/web/pages/stats'
 import { JumpPalette } from '@proxy/admin/web/palette'
@@ -46,7 +46,7 @@ const PAGE_VIEWS: Readonly<Record<PageId, (view: PageView) => ReactElement>> = {
   requests: RequestsPage,
   accounts: AccountsPage,
   stats: StatsPage,
-  models: ModelsPage,
+  router: RouterPage,
   settings: SettingsPage,
   doctor: DoctorPage,
   activity: ActivityPage,

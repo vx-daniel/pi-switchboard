@@ -195,7 +195,7 @@ describe('the Edited elsewhere block (#445)', () => {
     renderApp('#/settings')
 
     const aliases = await screen.findByRole('group', { name: 'Aliases' })
-    expect(within(aliases).getByRole('link').getAttribute('href')).toBe('#/models')
+    expect(within(aliases).getByRole('link').getAttribute('href')).toBe('#/router')
     for (const label of ['Login labels', 'Login order', 'Disabled logins']) {
       const row = screen.getByRole('group', { name: label })
       expect(within(row).getByRole('link').getAttribute('href')).toBe('#/accounts')

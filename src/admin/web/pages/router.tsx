@@ -1,0 +1,117 @@
+/**
+ * The Router page (#441), which replaces the Models page: each alias with its targets in order,
+ * its fallback classes and its dry run (what a request naming it would do now, login by login);
+ * the active cooldowns, which an editor ends now; and the model catalogue with price and efforts.
+ * An editor adds, edits, renames and deletes the configured aliases here, as the console's Models
+ * view does; each save is used by the next request.
+ *
+ * @packageDocumentation
+ */
+
+import { useLoginWrites } from '@proxy/admin/web/account-actions'
+import { type AliasDraft, draftBody } from '@proxy/admin/web/alias-draft'
+import { ApiError, type Models, ModelsSchema, sendApi } from '@proxy/admin/web/api'
+import { Loaded } from '@proxy/admin/web/loaded'
+import { type Editing, AliasesSection } from '@proxy/admin/web/pages/router-aliases'
+import { CooldownsCard } from '@proxy/admin/web/pages/router-cooldowns'
+import { ModelsCatalogue } from '@proxy/admin/web/pages/router-models'
+import { DRY_RUN_KEY, useAccounts, useModels } from '@proxy/admin/web/queries'
+import type { PageView } from '@proxy/admin/web/router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type ReactElement, useEffect, useState } from 'react'
+
+/** A write to the aliases: a save, or a delete. */
+type AliasWrite =
+  | {
+      readonly kind: 'save'
+      readonly name: string
+      readonly previousName: string | undefined
+      readonly draft: AliasDraft
+    }
+  | { readonly kind: 'delete'; readonly name: string }
+
+/**
+ * Sends a write to the aliases.
+ *
+ * @param write - a save or a delete
+ * @returns the Models data after it
+ */
+function sendAlias(write: AliasWrite): Promise<Models> {
+  const path = `/aliases/${encodeURIComponent(write.name)}`
+  return write.kind === 'save'
+    ? sendApi(
+        { method: 'PUT', path, body: draftBody(write.draft, write.previousName) },
+        ModelsSchema
+      )
+    : sendApi({ method: 'DELETE', path }, ModelsSchema)
+}
+
+/**
+ * The Router page.
+ *
+ * @param page - who is signed in, as every page is given it
+ * @returns the page
+ */
+export function RouterPage(page: PageView): ReactElement {
+  const queryClient = useQueryClient()
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const models = useModels()
+  const accounts = useAccounts()
+  const logins = useLoginWrites()
+  const aliasWrites = useMutation({
+    mutationFn: sendAlias,
+    onSuccess: (next) => {
+      queryClient.setQueryData(['models'], next)
+      setEditing(null)
+      void queryClient.invalidateQueries({ queryKey: DRY_RUN_KEY })
+    }
+  })
+  // A cooldown that starts or ends, or a login's quota that is read again, moves what a request
+  // would do: the dry runs are read again with each read of the logins.
+  const loginsRead = accounts.dataUpdatedAt
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: DRY_RUN_KEY })
+  }, [loginsRead, queryClient])
+  return (
+    <Loaded query={models}>
+      {(data) => (
+        <div className="flex flex-col gap-6">
+          <div role="note" className="alert alert-soft text-sm">
+            Aliases are the names clients send. Each target is tried in order; inside a target a
+            request moves between the provider&apos;s logins on the failures routing names. A dry
+            run calls no provider.
+          </div>
+          {data.modelsJsonError === null ? null : (
+            <div role="alert" className="alert alert-warning">
+              models.json: {data.modelsJsonError}
+            </div>
+          )}
+          <CooldownsCard
+            accounts={accounts.data ?? []}
+            editor={page.editor}
+            write={logins.mutate}
+            busy={logins.isPending}
+          />
+          <AliasesSection
+            models={data}
+            editor={page.editor}
+            editing={editing}
+            onEditing={(next) => {
+              aliasWrites.reset()
+              setEditing(next)
+            }}
+            busy={aliasWrites.isPending}
+            error={aliasWrites.error instanceof ApiError ? aliasWrites.error.message : undefined}
+            onSave={(name, previousName, draft) => {
+              aliasWrites.mutate({ kind: 'save', name, previousName, draft })
+            }}
+            onDelete={(name) => {
+              aliasWrites.mutate({ kind: 'delete', name })
+            }}
+          />
+          <ModelsCatalogue models={data} />
+        </div>
+      )}
+    </Loaded>
+  )
+}
