@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -264,6 +265,49 @@ describe('the Router page', () => {
     expect(within(quick).getByText('below its reserve')).toBeTruthy()
     expect(within(quick).getAllByText('groq-3')).toHaveLength(2)
     expect(within(quick).getByText(/Calls no provider/u)).toBeTruthy()
+  })
+
+  // Catches every read of the logins reading every dry run again, the heaviest poll in the console:
+  // only a change that moves routing (here a cooldown) reads them again (#470 review).
+  test('reads the dry runs again only when the logins change in a way routing sees', async () => {
+    const groq = login('groq', {
+      traffic: { served: 1, tried: 1, lastUsedAt: null, lastFailure: null }
+    })
+    const calls = stubApi({
+      '/session': VIEWER,
+      '/models': MODELS,
+      '/accounts': [groq],
+      '/aliases/quick/dry-run': QUICK_DRY_RUN
+    })
+    const dryRuns = (): number => calls.filter((call) => call.path.endsWith('/dry-run')).length
+    const accountReads = (): number =>
+      calls.filter((call) => call.path.endsWith('/accounts')).length
+    /** Makes the page read the logins again, as returning to its tab does. */
+    const refocus = (): void => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    }
+
+    renderApp('#/router')
+    await within(await cardOf('quick')).findByText('eligible')
+    const before = dryRuns()
+
+    // Traffic moves nothing in routing: the logins are read again, the dry run is not.
+    groq['traffic'] = { served: 2, tried: 2, lastUsedAt: null, lastFailure: null }
+    const reads = accountReads()
+    refocus()
+    await waitFor(() => {
+      expect(accountReads()).toBeGreaterThan(reads)
+    })
+    expect(dryRuns()).toBe(before)
+
+    // A cooldown does: the dry run is read again.
+    groq['cooldowns'] = [{ reason: 'rate_limit', until: Date.now() + MINUTE_MS }]
+    refocus()
+    await waitFor(() => {
+      expect(dryRuns()).toBeGreaterThan(before)
+    })
+    focusManager.setFocused(undefined)
   })
 
   // Catches a target the exposure leaves out shown as a login a request could reach.

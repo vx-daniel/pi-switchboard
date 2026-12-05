@@ -131,12 +131,17 @@ async function knownLogin(
  * @param query - the query, each name by its first value
  * @param query.provider - a login's provider ID
  * @param query.model - a model's canonical or public ID
+ * @param query.keepPauses - leave an operator's pause in place, as the API listener's route does
  * @param exposure - reads the exposed models; called only to check a name no cooldown matches
  * @param now - the current time
  * @returns `200` with the cooldowns ended, or `404` for a name nothing is known by
  */
 export async function clearCooldownsAnswer(
-  query: { readonly provider: string | undefined; readonly model: string | undefined },
+  query: {
+    readonly provider: string | undefined
+    readonly model: string | undefined
+    readonly keepPauses?: boolean
+  },
   exposure: () => Promise<ModelExposureResult>,
   now: number
 ): Promise<ClearCooldownsAnswer> {
@@ -150,7 +155,10 @@ export async function clearCooldownsAnswer(
   if (model !== undefined && canonicalId === undefined) {
     return { status: HTTP_NOT_FOUND, body: modelNotFound(model) }
   }
-  const cleared = clearCooldownsFor({ provider, model: canonicalId }, now)
+  const cleared = clearCooldownsFor(
+    { provider, model: canonicalId, keepPauses: query.keepPauses === true },
+    now
+  )
   return {
     status: HTTP_OK,
     body: { object: 'list', data: cleared.map((cooldown) => cooldownView(cooldown, now)) }

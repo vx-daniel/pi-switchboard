@@ -77,6 +77,8 @@ export interface AdminSession {
   readonly login: string
   readonly id: number
   readonly role: AdminRole
+  /** The listed team that admitted the operator at sign-in; `null` when their login did. */
+  readonly team: string | null
 }
 
 /** What the API reads with. */
@@ -302,6 +304,7 @@ function addSettings(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     if (body === undefined) return invalidBody(context, 'Send the new value as { "value": … }.')
     const answer = await changeSetting(deps.server, {
       login: context.get('session').login,
+      team: context.get('session').team,
       key: context.req.param('key'),
       value: body.value,
       confirmed: body.confirm === true
@@ -360,9 +363,10 @@ function addAliases(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
 
   api.get('/aliases/:name/dry-run', async (context) => {
     const name = context.req.param('name')
-    const exposure = await readExposure()
-    if (!exposure.ok) return modelsAnswer(context)
+    // One read of the config file and pi's settings for both (#470 review).
     const config = await fileConfigReader()
+    const exposure = await readExposure(config)
+    if (!exposure.ok) return modelsAnswer(context)
     if (!exposure.byAlias.has(name) && !Object.hasOwn(config.aliases, name)) {
       const refusal = notFound('unknown_alias', `There is no alias ${name}.`)
       return context.json(refusal.body, refusal.status)

@@ -128,9 +128,10 @@ export function useModels(): UseQueryResult<Models> {
 export const DRY_RUN_KEY = ['dry-run'] as const
 
 /**
- * Reads an alias's dry run (#441). The Router page reads it again whenever the logins are read
- * and whenever an alias changes (`DRY_RUN_KEY`): a cooldown that starts or ends, or a quota read
- * again, moves the order a request would take.
+ * Reads an alias's dry run (#441). The Router page reads it again when an alias changes, and when
+ * the logins change in a way routing sees (`DRY_RUN_KEY`): a cooldown that starts or ends, a login
+ * below its reserve or disabled. Not on its own on window focus: the logins' read covers that
+ * (#470 review).
  *
  * @param name - the alias
  * @returns the dry run query
@@ -138,7 +139,8 @@ export const DRY_RUN_KEY = ['dry-run'] as const
 export function useAliasDryRun(name: string): UseQueryResult<AliasDryRun> {
   return useQuery({
     queryKey: [...DRY_RUN_KEY, name],
-    queryFn: () => readApi(`/aliases/${encodeURIComponent(name)}/dry-run`, AliasDryRunSchema)
+    queryFn: () => readApi(`/aliases/${encodeURIComponent(name)}/dry-run`, AliasDryRunSchema),
+    refetchOnWindowFocus: false
   })
 }
 

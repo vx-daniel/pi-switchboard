@@ -54,7 +54,7 @@ import { type HttpRequest, httpRequests } from '@proxy/server/http-requests'
 import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { previewRoute } from '@proxy/server/route-preview'
 import { providerBelowReserve, type ReserveSkip } from '@proxy/server/route-reserve'
-import { fileConfigReader } from '@proxy/server/routes'
+import { fileConfigReader, type RequestConfig } from '@proxy/server/routes'
 import type { StatsWindow } from '@proxy/stats/windows'
 
 /** What the API listener runs with, as the admin UI reads it. */
@@ -188,12 +188,13 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
 /**
  * Works out the exposure as a request would now, from the config file and pi's models.
  *
+ * @param config - the config a caller already read; read from the file when absent
  * @returns the exposure, or why the exposure config can't be applied
  */
-export async function readExposure(): Promise<ModelExposureOutcome> {
+export async function readExposure(config?: RequestConfig): Promise<ModelExposureOutcome> {
   return computeModelExposure(
     getAvailableModels(),
-    await fileConfigReader(),
+    config ?? (await fileConfigReader()),
     getSupportedThinkingLevels
   )
 }
