@@ -425,7 +425,9 @@ const SettingSchema = z.looseObject({
   source: z.enum(['flag', 'env', 'file', 'default']),
   defaultValue: z.unknown(),
   atDefault: z.boolean(),
-  input: SettingInputSchema
+  input: SettingInputSchema,
+  /** The env var that sets it, named beside a locked row; `null` when none does. */
+  env: z.string().trim().nullable()
 })
 
 /** `GET /admin/api/settings`. */
@@ -436,6 +438,8 @@ export const SettingsSchema = z.looseObject({
   pendingRestart: z.int(),
   owners: z.array(z.string().trim()),
   adminAddress: z.string().trim(),
+  adminEnabled: z.boolean(),
+  githubUrl: z.string().trim(),
   configFile: z.record(z.string(), z.unknown()).nullable()
 })
 /** The Settings page's data. */

@@ -148,7 +148,7 @@ export function ProxyAuthActions(props: {
           if (!on || window.confirm(REPLACE_QUESTION)) generate.mutate()
         }}
       >
-        Generate new token
+        {on ? 'Generate new token' : 'Turn on'}
       </button>
       {on ? (
         <button

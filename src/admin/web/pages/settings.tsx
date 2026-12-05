@@ -1,37 +1,25 @@
 /**
  * The Settings page (#367, phase 2): `proxy-config.json`'s settings, grouped as the console's
- * Settings view groups them. An editor changes them here; a viewer only reads them. Proxy auth
- * shows whether it is on; an editor makes a new token or turns it off in its row (#430).
- * Each setting says where its value comes from (#436): a flag or env var locks it, and one changed
- * from its default can be put back; the file itself shows at the foot, the token masked.
+ * Settings view groups them (#445): the sections, an "Edited elsewhere" block that links to the
+ * pages that edit the rest, a filter by label or key, and "off default only". An editor changes
+ * them here; a viewer only reads them. Each row is split out in `settings-rows.tsx`, the reload bar
+ * in `settings-reload-bar.tsx`, and the Admin console section in `settings-admin.tsx`.
  *
  * @packageDocumentation
  */
 
-import {
-  ApiError,
-  putSetting,
-  type Reloaded,
-  reloadProxy,
-  type Setting,
-  type Settings
-} from '@proxy/admin/web/api'
+import { ApiError, putSetting, reloadProxy, type Settings } from '@proxy/admin/web/api'
 import { Loaded } from '@proxy/admin/web/loaded'
-import { ProxyAuthActions } from '@proxy/admin/web/proxy-auth-actions'
 import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
 import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/router'
-import {
-  ChoiceControl,
-  IntControl,
-  LoginsControl,
-  ManyControl,
-  PrefixesControl,
-  SharesControl,
-  SwitchControl,
-  TextControl
-} from '@proxy/admin/web/setting-controls'
+import { AdminFacts, AdminNote } from '@proxy/admin/web/settings-admin'
+import { ELSEWHERE_FIELDS, ElsewhereSection } from '@proxy/admin/web/settings-elsewhere'
+import { matchesQuery, type SettingFilter, visibleSettings } from '@proxy/admin/web/settings-filter'
+import { SettingsFilterBar } from '@proxy/admin/web/settings-filter-bar'
+import { type ReloadState, ReloadBar } from '@proxy/admin/web/settings-reload-bar'
+import { SettingRow } from '@proxy/admin/web/settings-rows'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactElement, useEffect } from 'react'
+import { type ReactElement, useEffect, useState } from 'react'
 
 /** The sections, in the console's order, with their headings. */
 const SECTIONS = [
@@ -40,7 +28,7 @@ const SECTIONS = [
   { id: 'auth', title: 'Proxy auth' },
   { id: 'models', title: 'Models' },
   { id: 'routing', title: 'Routing' },
-  { id: 'admin', title: 'Admin UI' }
+  { id: 'admin', title: 'Admin console' }
 ] as const
 
 /** When a section's settings apply, as the page says it. */
@@ -53,301 +41,15 @@ const APPLIES = {
 const RELOAD_QUESTION =
   'Reload the proxy now? It applies every saved setting. Requests in flight finish on the old config first.'
 
+/** The config file view's indent: two spaces, narrower on the page than the file's tabs. */
+const FILE_INDENT = 2
+
 /** A change to send: the setting, the value, and whether the operator confirmed it. */
 interface Change {
   readonly key: string
   readonly value: unknown
   readonly confirm: boolean
 }
-
-/**
- * The control an editor changes a setting with.
- *
- * @param edit - the setting, and how to save it
- * @param edit.setting - the setting
- * @param edit.save - saves a new value
- * @param edit.busy - whether a save is under way
- * @returns the control
- */
-function Control(edit: {
-  readonly setting: Setting
-  readonly save: (value: unknown) => void
-  readonly busy: boolean
-}): ReactElement | null {
-  const { setting, save, busy } = edit
-  const { input } = setting
-  switch (input.kind) {
-    case 'text':
-      return <TextControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'int':
-      return <IntControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'switch':
-      return <SwitchControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'choice':
-      return <ChoiceControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'many':
-      return <ManyControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'prefixes':
-      return <PrefixesControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'shares':
-      return <SharesControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'logins':
-      return <LoginsControl setting={{ ...setting, input }} save={save} busy={busy} />
-    case 'token':
-    default:
-      // A token's actions are the row's own, given by RowEdit: no control here.
-      return null
-  }
-}
-
-/**
- * Says where a setting's value comes from: the flag or env var that holds it, the running value a
- * restart would change, and whether the file changed it from its default.
- *
- * @param tags - the setting
- * @param tags.setting - the setting
- * @returns the tags
- */
-function Provenance(tags: { readonly setting: Setting }): ReactElement {
-  const { setting } = tags
-  // A flag or env var holds it: the file's value isn't what runs, so "edited" would mislead.
-  const edited =
-    !setting.atDefault && setting.input.kind !== 'token' && setting.override === undefined
-  return (
-    <>
-      {setting.running === undefined ? null : (
-        <span className="badge badge-warning badge-sm">running {setting.running}</span>
-      )}
-      {setting.override === undefined ? null : (
-        <span
-          className="badge badge-warning badge-soft badge-sm"
-          title="It wins over the config file, so an edit here would change nothing."
-        >
-          set by {setting.override}
-        </span>
-      )}
-      {edited ? (
-        <span
-          className="badge badge-ghost badge-sm"
-          title={`The default is ${JSON.stringify(setting.defaultValue)}.`}
-        >
-          edited
-        </span>
-      ) : null}
-      {setting.source === 'default' ? (
-        <span className="text-xs text-base-content/50">default</span>
-      ) : null}
-    </>
-  )
-}
-
-/**
- * What an editor may do to a setting: its control and, when it was changed, a way back to the
- * default; or, when a flag or env var holds it, where to change it instead.
- *
- * @param edit - the setting, and how to save it
- * @param edit.setting - the setting
- * @param edit.save - saves a new value
- * @param edit.busy - whether a save is under way
- * @returns the editor's part of the row
- */
-function RowEdit(edit: {
-  readonly setting: Setting
-  readonly save: (value: unknown) => void
-  readonly busy: boolean
-}): ReactElement {
-  const { setting, save, busy } = edit
-  if (setting.override !== undefined) {
-    return (
-      <span className="text-sm text-base-content/60">
-        Locked: {setting.override} sets it, so the admin UI can't change it. Change it there, then
-        restart.
-      </span>
-    )
-  }
-  if (setting.input.kind === 'token') {
-    return (
-      <ProxyAuthActions
-        on={(setting.running ?? setting.saved) === 'on'}
-        beyondLoopback={setting.input.beyondLoopback}
-      />
-    )
-  }
-  const resettable = !setting.atDefault
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {/* Keyed by the saved value: the text, number and list controls keep a draft, which a reset
-          from outside them would otherwise leave showing the old value. */}
-      <Control key={JSON.stringify(setting.value)} setting={setting} save={save} busy={busy} />
-      {resettable ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-xs"
-          disabled={busy}
-          onClick={() => {
-            save(setting.defaultValue)
-          }}
-        >
-          Reset to default
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-/**
- * One setting: its name, value, where it comes from, its help and, for an editor, its control.
- *
- * @param row - the setting and the edit
- * @param row.setting - the setting
- * @param row.editor - whether the operator may change it
- * @param row.save - saves a new value
- * @param row.busy - whether a save is under way
- * @param row.error - why the last save of this setting was refused, if it was
- * @param row.named - whether the address names it (`#/settings/{key}`), which marks the row
- * @returns the row
- */
-function SettingRow(row: {
-  readonly setting: Setting
-  readonly editor: boolean
-  readonly save: (value: unknown) => void
-  readonly busy: boolean
-  readonly error: string | undefined
-  readonly named: boolean
-}): ReactElement {
-  const { setting } = row
-  return (
-    <div
-      id={settingRowId(setting.key)}
-      tabIndex={-1}
-      aria-current={row.named ? 'location' : undefined}
-      className="flex flex-col gap-1 rounded-field border-b border-base-300 py-3 outline-none last:border-b-0 aria-[current]:bg-primary/10 aria-[current]:px-2"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">{setting.label}</span>
-        <span className="font-mono text-sm">{setting.saved}</span>
-        <Provenance setting={setting} />
-      </div>
-      <p className="text-sm text-base-content/60">{setting.help}</p>
-      {row.editor ? <RowEdit setting={setting} save={row.save} busy={row.busy} /> : null}
-      {row.error === undefined ? null : (
-        <div role="alert" className="alert alert-error alert-soft text-sm">
-          {row.error}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** What the reload bar's reload and its result show. */
-interface ReloadState {
-  readonly busy: boolean
-  /** Why the last reload was refused, if it was. */
-  readonly failed: string | undefined
-  /** What the last reload applied, once it has. */
-  readonly done: Reloaded | undefined
-  readonly onReload: () => void
-}
-
-/**
- * The reload bar (#429): while saved settings wait for a reload, says how many and, for an editor,
- * reloads with a confirm; then says what the last reload applied, or why it refused.
- *
- * @param bar - the count, whether an editor may reload, and the reload's state
- * @param bar.pending - the saved settings not running yet
- * @param bar.editor - whether the operator may reload
- * @param bar.reload - the reload's state
- * @returns the bar
- */
-function ReloadBar(bar: {
-  readonly pending: number
-  readonly editor: boolean
-  readonly reload: ReloadState
-}): ReactElement | null {
-  const { pending, editor, reload } = bar
-  const adminMoved =
-    reload.done !== undefined && reload.done.adminAddress !== window.location.origin
-  return (
-    <div className="flex flex-col gap-2">
-      {pending === 0 ? null : (
-        <div role="alert" className="alert alert-warning alert-soft flex-wrap">
-          <span>
-            {pending} saved {pending === 1 ? 'setting waits' : 'settings wait'} for a reload.
-          </span>
-          {editor ? (
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={reload.busy}
-              onClick={reload.onReload}
-            >
-              Reload now
-            </button>
-          ) : (
-            <span className="text-sm">Only an editor may reload.</span>
-          )}
-        </div>
-      )}
-      {reload.failed === undefined ? null : (
-        <div role="alert" className="alert alert-error alert-soft text-sm">
-          {reload.failed}
-        </div>
-      )}
-      {reload.done === undefined || reload.failed !== undefined ? null : (
-        <div role="status" className="alert alert-success alert-soft text-sm">
-          <span>
-            Reloaded. Applied:{' '}
-            <span className="font-mono">
-              {reload.done.applied.length === 0 ? 'nothing new' : reload.done.applied.join(', ')}
-            </span>
-            .
-          </span>
-          {adminMoved ? (
-            <span>
-              The admin UI moved: open{' '}
-              <a className="link" href={reload.done.adminAddress}>
-                {reload.done.adminAddress}
-              </a>
-              .
-            </span>
-          ) : null}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/**
- * What the Admin UI section says beside its rows: the owners, fixed here because only the
- * environment sets them (#428), and the address the admin UI is at after a restart.
- *
- * @param note - the owners and the address
- * @param note.owners - the owners' logins
- * @param note.address - the address after a restart
- * @returns the note
- */
-function AdminNote(note: {
-  readonly owners: readonly string[]
-  readonly address: string
-}): ReactElement {
-  return (
-    <div className="flex flex-col gap-1 py-3 text-sm text-base-content/60">
-      <p>
-        Owners, from PI_SWITCHBOARD_ADMIN_OWNERS:{' '}
-        <span className="font-mono">
-          {note.owners.length === 0 ? 'none' : note.owners.join(', ')}
-        </span>
-        . They are always editors, and only the environment changes them.
-      </p>
-      <p>
-        After a reload the admin UI is at <span className="font-mono">{note.address}</span>.
-      </p>
-    </div>
-  )
-}
-
-/** The config file view's indent: two spaces, narrower on the page than the file's tabs. */
-const FILE_INDENT = 2
 
 /**
  * Shows the config file as the proxy reads it, the token masked.
@@ -379,7 +81,7 @@ function ConfigFile(view: { readonly file: Record<string, unknown> | null }): Re
 }
 
 /**
- * Shows the settings.
+ * Shows the settings: the filter, the sections, the block that links elsewhere, and the file.
  *
  * @param view - the settings and what the operator may do
  * @param view.settings - the page's data
@@ -387,6 +89,7 @@ function ConfigFile(view: { readonly file: Record<string, unknown> | null }): Re
  * @param view.save - sends a change
  * @param view.saving - the setting being saved, if one is
  * @param view.failed - the setting whose last save was refused, and why
+ * @param view.reload - the reload bar's state
  * @returns the page's content
  */
 function SettingsView(view: {
@@ -399,11 +102,18 @@ function SettingsView(view: {
 }): ReactElement {
   const { settings } = view
   const named = useHashDetail()
+  const [filter, setFilter] = useState<SettingFilter>({ query: '', offOnly: false })
   // A jump to a setting (#438) brings its row into view once it is on the page; focus scrolls to
   // it and leaves the keyboard there.
   useEffect(() => {
     if (named !== undefined) document.getElementById(settingRowId(named))?.focus()
   }, [named])
+  const visible = visibleSettings(settings.settings, filter)
+  // The fields edited elsewhere are not off their default, so "off default only" hides them.
+  const elsewhere = filter.offOnly
+    ? []
+    : ELSEWHERE_FIELDS.filter((field) => matchesQuery(field, filter.query))
+  const filtering = filter.query.trim() !== '' || filter.offOnly
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-base-content/60">
@@ -417,12 +127,31 @@ function SettingsView(view: {
         </div>
       )}
       <ReloadBar pending={settings.pendingRestart} editor={view.editor} reload={view.reload} />
+      <SettingsFilterBar
+        query={filter.query}
+        offOnly={filter.offOnly}
+        shown={visible.length + elsewhere.length}
+        total={settings.settings.length + ELSEWHERE_FIELDS.length}
+        onQuery={(query) => {
+          setFilter({ ...filter, query })
+        }}
+        onOffOnly={(offOnly) => {
+          setFilter({ ...filter, offOnly })
+        }}
+      />
       {SECTIONS.map((section) => {
-        const rows = settings.settings.filter((setting) => setting.section === section.id)
+        const rows = visible.filter((setting) => setting.section === section.id)
         if (rows.length === 0) return null
         return (
-          <section key={section.id} className="rounded-box bg-base-100 px-4 py-2">
-            <h2 className="pt-2 text-xs font-semibold tracking-wider text-base-content/60">
+          <section
+            key={section.id}
+            aria-labelledby={`section-${section.id}`}
+            className="rounded-box bg-base-100 px-4 py-2"
+          >
+            <h2
+              id={`section-${section.id}`}
+              className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
+            >
               {section.title.toUpperCase()} · {APPLIES[rows[0]?.applies ?? 'live']}
             </h2>
             {rows.map((setting) => (
@@ -439,11 +168,18 @@ function SettingsView(view: {
               />
             ))}
             {section.id === 'admin' ? (
-              <AdminNote owners={settings.owners} address={settings.adminAddress} />
+              <>
+                <AdminFacts enabled={settings.adminEnabled} githubUrl={settings.githubUrl} />
+                <AdminNote owners={settings.owners} address={settings.adminAddress} />
+              </>
             ) : null}
           </section>
         )
       })}
+      <ElsewhereSection fields={elsewhere} />
+      {filtering && visible.length === 0 && elsewhere.length === 0 ? (
+        <p className="text-sm text-base-content/60">Nothing matches the filter.</p>
+      ) : null}
       {settings.fileProblem === null ? <ConfigFile file={settings.configFile} /> : null}
     </div>
   )

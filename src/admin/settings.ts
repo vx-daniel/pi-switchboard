@@ -58,6 +58,7 @@ import {
   type Section,
   SETTING_KEYS,
   type SettingKey,
+  settingEnv,
   settingHelp,
   settingLabel,
   type SettingOverrides,
@@ -99,6 +100,8 @@ export interface SettingEntry extends SettingRow {
   /** Whether the file's value is the default. */
   readonly atDefault: boolean
   readonly input: SettingInput
+  /** The env var that sets it, which the Settings page names beside a locked row; `null` if none does. */
+  readonly env: string | null
 }
 
 /** The Settings page's data. */
@@ -114,6 +117,10 @@ export interface SettingsSnapshot {
   readonly owners: readonly string[]
   /** The address the admin UI is at after a restart, which the admin address setting names. */
   readonly adminAddress: string
+  /** Whether the admin listener is on, read-only on the page: only the config file changes it. */
+  readonly adminEnabled: boolean
+  /** The GitHub address the admin UI signs in with, read-only on the page (#428). */
+  readonly githubUrl: string
   /** The file as the proxy reads it, every field, the token masked; `null` without a usable file. */
   readonly configFile: Record<string, unknown> | null
 }
@@ -195,6 +202,7 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
   const problem = configFileProblem()
   const raw = rawConfigFile()
   const file = loadConfigFromFile()
+  const admin = resolveAdminUi(file.adminUi, process.env)
   const authInvalid = configFileAuthTokenInvalid()
   const choices = await readChoices()
   const inputContext: InputContext = {
@@ -222,13 +230,16 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
         source: settingSource(row.key, raw, server.overrides),
         defaultValue,
         atDefault: JSON.stringify(value) === JSON.stringify(defaultValue),
-        input: INPUTS[row.key](inputContext)
+        input: INPUTS[row.key](inputContext),
+        env: settingEnv(row.key)
       }
     }),
     pendingRestart: pendingRestart(rows),
     configFile: raw === undefined ? null : configFileView(file, authInvalid),
     owners: server.running.adminUi.owners,
-    adminAddress: resolveAdminUi(file.adminUi, process.env).publicUrl
+    adminAddress: admin.publicUrl,
+    adminEnabled: admin.enabled,
+    githubUrl: admin.githubUrl
   }
 }
 

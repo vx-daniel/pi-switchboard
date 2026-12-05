@@ -170,6 +170,7 @@ const LOG_LEVEL = {
   source: 'file',
   defaultValue: 'info',
   atDefault: true,
+  env: null,
   input: { kind: 'choice', options: ['info', 'debug'] }
 }
 
@@ -204,6 +205,8 @@ describe('the page rail (#438)', () => {
         pendingRestart: 1,
         owners: [],
         adminAddress: 'http://127.0.0.1:4142',
+        adminEnabled: false,
+        githubUrl: 'https://github.com',
         configFile: null
       }
     })
@@ -231,6 +234,8 @@ describe('the jump palette (#438)', () => {
         pendingRestart: 0,
         owners: [],
         adminAddress: 'http://127.0.0.1:4142',
+        adminEnabled: false,
+        githubUrl: 'https://github.com',
         configFile: null
       }
     })
@@ -282,6 +287,8 @@ describe('the jump palette (#438)', () => {
       pendingRestart: 0,
       owners: [],
       adminAddress: 'http://127.0.0.1:4142',
+      adminEnabled: false,
+      githubUrl: 'https://github.com',
       configFile: null
     }
     stubApi({ '/session': VIEWER, '/settings': settings })
