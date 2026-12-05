@@ -236,6 +236,8 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
 export interface SettingChange {
   /** The operator, an editor, for the audit line. */
   readonly login: string
+  /** The listed team that admitted them, if one did: changing it is changing their own entry. */
+  readonly team?: string | null
   readonly key: string
   readonly value: unknown
   /** Whether they confirmed listening beyond this machine with proxy auth off. */
@@ -313,6 +315,7 @@ export async function changeSetting(
   if (JSON.stringify(written.file) !== JSON.stringify(file)) {
     const refusal = adminWriteRefusal(key, file, written.file, {
       login: change.login,
+      team: change.team ?? null,
       confirmed: change.confirmed,
       env: process.env
     })
