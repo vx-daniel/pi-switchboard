@@ -66,7 +66,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Project budgets](projects.md#budgets) | — | — | `budgets` | `{}` | Project → US dollars per stats window (`today`, `week`, `all`); reported, never enforced |
 | [Lifetime](pi-extension.md#settings-panel) (pi package) | — | — | `lifetime` | `detached` | `detached` (outlives the pi session), `session` |
 | [Zed sync](pi-extension.md#zed-sync) (pi package) | — | — | `zed.providerName`, `zed.autoSync` | `"Pi Proxy"`, `false` | A name; `true`, `false` |
-| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS` | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
+| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS`, `_ADMIN_OWNERS` (environment only) | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
 | [Shared credential store](shared-credentials.md) | — | — | `credentialStore.backend`, `.table`, `.region`, `.pool`, `.label` | absent, off | `dynamodb`; a table; a region; a pool name (`default`); this proxy's label |
 | [Usage export](#usage-export) | — | — | `usageExport.otlp.endpoint`, `.headers` | absent, off | an OTLP/HTTP collector's base URL; headers sent with each post |
 

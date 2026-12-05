@@ -221,6 +221,17 @@ describe("the admin UI's own settings (#428)", () => {
     expect(await confirmed.json()).toMatchObject({ adminAddress: 'http://127.0.0.1:4150' })
   })
 
+  // Catches an admin port equal to the API's saved: at the next start the admin listener can't
+  // bind, and the proxy stops with it (#465 review).
+  test('refuses the API listener’s port for the admin listener', async () => {
+    const clash = await put('editor', 'adminPort', 4141, true)
+
+    expect(clash.status).toBe(400)
+    expect(await clash.json()).toMatchObject({
+      error: { code: 'invalid_value', message: expect.stringContaining("API listener's") }
+    })
+  })
+
   // Catches owners written from the admin UI, or shown as anything but the environment's list.
   test('shows the owners read-only and refuses any write to them', async () => {
     const owned = adminApp({
