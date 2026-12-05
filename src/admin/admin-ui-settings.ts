@@ -20,6 +20,8 @@ import type { WritableSetting } from '@proxy/config/setting-writes'
 export interface AdminWriteContext {
   /** The operator's GitHub login, as the session carries it. */
   readonly login: string
+  /** The listed team that admitted them at sign-in, or `null` when their login did (#465 review). */
+  readonly team: string | null
   /** Whether the operator confirmed the change. */
   readonly confirmed: boolean
   /** The environment the proxy runs with: its owners and sign-in secrets come from it. */
@@ -54,12 +56,13 @@ function lastEditorRefusal(after: ProxyConfig, resolved: AdminUiSettings): Refus
 }
 
 /**
- * Asks for confirmation when a list change adds or removes the operator's own login.
+ * Asks for confirmation when a list change adds or removes the operator's own entry: their login,
+ * or the team that admitted them at sign-in (#465 review), either of which can lock them out.
  *
  * @param key - the setting written
  * @param before - the config file before the write
  * @param after - the config file the write would save
- * @param context - the operator and whether they confirmed
+ * @param context - the operator, their team, and whether they confirmed
  * @returns the refusal, or `undefined` when the change needs no confirmation
  */
 function ownEntryRefusal(
@@ -71,12 +74,14 @@ function ownEntryRefusal(
   if (key !== 'adminEditors' && key !== 'adminViewers') return undefined
   const listBefore = key === 'adminEditors' ? before.adminUi.editors : before.adminUi.viewers
   const listAfter = key === 'adminEditors' ? after.adminUi.editors : after.adminUi.viewers
-  const changesOwnEntry =
-    namesLogin(listBefore, context.login) !== namesLogin(listAfter, context.login)
-  if (!changesOwnEntry || context.confirmed) return undefined
+  const own = context.team === null ? [context.login] : [context.login, context.team]
+  const changed = own.find(
+    (principal) => namesLogin(listBefore, principal) !== namesLogin(listAfter, principal)
+  )
+  if (changed === undefined || context.confirmed) return undefined
   return badRequest(
     'confirm_required',
-    `This changes your own entry (${context.login}). Confirm to save it: it applies when the server restarts, and you may then be unable to sign in.`
+    `This changes your own entry (${changed}). Confirm to save it: it applies when the server restarts, and you may then be unable to sign in.`
   )
 }
 
