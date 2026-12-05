@@ -223,15 +223,18 @@ export function pauseLogin(
   now: number = Date.now()
 ): Cooldown {
   const key = keyOf('provider', pause.login)
+  const before = cooldowns.get(key)
   const cooldown: Cooldown = {
     scope: 'provider',
     provider: pause.login,
     model: undefined,
     reason: 'paused',
     since: now,
-    until: now + pause.ms,
+    // A pause never shortens a cooldown that ends later (a weekly limit): it lasts until the
+    // later of the two (#464 review).
+    until: Math.max(now + pause.ms, before === undefined ? 0 : before.until),
     source: 'operator',
-    streak: cooldowns.get(key)?.streak ?? 0,
+    streak: before?.streak ?? 0,
     by: pause.by
   }
   cooldowns.set(key, cooldown)
