@@ -106,44 +106,67 @@ export function noPathFindings(failedLastHour: number | undefined): Finding[] {
   ]
 }
 
+/** What the untested-login advice recommends. */
+const TEST_ADVICE = 'Test it on the Accounts page: one 1-token request on its cheapest model.'
+
 /**
- * Advises testing each login not tested in {@link LOGIN_TEST_DAYS} days, or never. A login is
- * judged only when the activity file could be read.
+ * Says how long ago a login was last tested, if longer than the window or never.
+ *
+ * @param login - the login
+ * @param tests - the login tests and the time
+ * @returns `never` or `N days ago`; `undefined` when it was tested within the window or is disabled
+ */
+function staleness(login: string, tests: LoginTestsInput): string | undefined {
+  if (tests.disabled.includes(login)) return undefined
+  const testedAt = tests.lastTested.get(login)
+  if (testedAt === undefined) return 'never'
+  const since = tests.now - testedAt
+  if (since <= LOGIN_TEST_DAYS * MS_PER_DAY) return undefined
+  return `${String(Math.floor(since / MS_PER_DAY))} days ago`
+}
+
+/**
+ * Advises testing the logins not tested in {@link LOGIN_TEST_DAYS} days, or never. One login gets
+ * its own line; two or more share one, so a pool proxy's Doctor page stays readable (#462
+ * review). A login is judged only when the activity file could be read.
  *
  * @param providers - the logins the proxy has credentials for
  * @param tests - the login tests and the time, or `undefined` when they could not be read
- * @returns one advice per login never tested, or last tested longer ago than the window
+ * @returns no advice, one naming the login, or one listing them all
  */
 export function untestedLoginFindings(
   providers: readonly string[],
   tests: LoginTestsInput | undefined
 ): Finding[] {
   if (tests === undefined) return []
-  return providers.flatMap((login): Finding[] => {
-    if (tests.disabled.includes(login)) return []
-    const testedAt = tests.lastTested.get(login)
-    if (testedAt === undefined) {
-      return [
-        {
-          check: 'login-untested',
-          severity: 'advice',
-          subject: login,
-          message: `${login} was never tested.`,
-          recommendation: 'Test it on the Accounts page: one 1-token request on its cheapest model.'
-        }
-      ]
-    }
-    const since = tests.now - testedAt
-    if (since <= LOGIN_TEST_DAYS * MS_PER_DAY) return []
-    const days = Math.floor(since / MS_PER_DAY)
-    return [
-      {
-        check: 'login-untested',
-        severity: 'advice',
-        subject: login,
-        message: `${login} was last tested ${String(days)} days ago.`,
-        recommendation: 'Test it on the Accounts page: one 1-token request on its cheapest model.'
-      }
-    ]
+  const stale = providers.flatMap((login) => {
+    const ago = staleness(login, tests)
+    return ago === undefined ? [] : [{ login, ago }]
   })
+  const [only] = stale
+  if (only === undefined) return []
+  if (stale.length === 1) {
+    const message =
+      only.ago === 'never'
+        ? `${only.login} was never tested.`
+        : `${only.login} was last tested ${only.ago}.`
+    const finding: Finding = {
+      check: 'login-untested',
+      severity: 'advice',
+      subject: only.login,
+      message,
+      recommendation: TEST_ADVICE
+    }
+    return [finding]
+  }
+  const listed = stale.map(({ login, ago }) => `${login} (${ago})`)
+  return [
+    {
+      check: 'login-untested',
+      severity: 'advice',
+      message: `${String(stale.length)} logins not tested in ${String(LOGIN_TEST_DAYS)} days: ${listed.join(', ')}.`,
+      recommendation:
+        'Test them on the Accounts page: one 1-token request each, on its cheapest model.'
+    }
+  ]
 }
