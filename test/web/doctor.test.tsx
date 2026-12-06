@@ -59,7 +59,7 @@ describe('the Doctor page', () => {
     ).toEqual(['1 blocking', '1 warnings', '1 advice'])
     expect(screen.getByText('hit-rate · anthropic/claude-opus-5-5')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open exposure' }).getAttribute('href')).toBe(
-      '#/models'
+      '#/router'
     )
     expect(screen.getByRole('link', { name: 'Open hit-rate' }).getAttribute('href')).toBe('#/stats')
     expect(screen.getByText('No login was verified.')).toBeTruthy()

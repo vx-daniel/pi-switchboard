@@ -11,6 +11,7 @@ import { pkceChallenge } from '@proxy/admin/sealed'
 import { type AdminUiSettings, resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
 import { createApp } from '@proxy/server/app'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 import { describe, expect, test } from 'vite-plus/test'
 
@@ -36,7 +37,11 @@ const ENV = {
 function adminApp(options: Omit<AdminAppOptions, 'server'>): Hono {
   return createAdminApp({
     ...options,
-    server: { running: testConfig(), overrides: {}, proxyAuth: false }
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    }
   })
 }
 
@@ -188,6 +193,29 @@ describe('admin sign-in', () => {
     expect(
       Buffer.from(session.split('=')[1]?.split('.')[0] ?? '', 'base64url').toString()
     ).not.toContain(USER_TOKEN)
+  })
+
+  // Catches an owner (#428, `PI_SWITCHBOARD_ADMIN_OWNERS`) refused, or sent to GitHub's team check,
+  // when neither list names them: an owner signs in as an editor on the login alone.
+  test('signs an owner in as an editor when neither list names them', async () => {
+    const settings = resolveAdminUi(
+      { ...ADMIN_UI_DEFAULTS, enabled: true },
+      { ...ENV, PI_SWITCHBOARD_ADMIN_OWNERS: 'carol' }
+    )
+    const configured = settings.signIn
+    if (configured === undefined) throw new Error('sign-in should be configured')
+    const github = fakeGitHub({ login: 'carol', memberships: { 'my-org/ops': 403 } })
+    const app = adminApp({ settings: { ...settings, signIn: configured }, fetch: github.fetch })
+
+    const { callback } = await signIn(app)
+    const session = cookieFrom(callback, 'pi_switchboard_admin') ?? ''
+    const answer = await app.request('/admin/api/session', {
+      headers: { host: HOST, cookie: session }
+    })
+
+    expect(callback.status).toBe(302)
+    expect(await answer.json()).toEqual({ login: 'carol', role: 'editor' })
+    expect(github.log.apiCalls).not.toContain('/orgs/my-org/teams/ops/memberships/carol')
   })
 
   // Catches a team role never given, a pending invitation taken for a membership, or GitHub asked

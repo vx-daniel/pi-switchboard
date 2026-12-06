@@ -11,8 +11,8 @@ import { pageHash } from '@proxy/admin/web/router'
 /** A check's page, or a choice of one by the finding. */
 type FindingLink = string | ((finding: Finding) => string)
 
-/** The Models page: exposure, aliases and login routing. */
-const MODELS = pageHash('models')
+/** The Router page: exposure, aliases, their dry runs and login routing. */
+const ROUTER = pageHash('router')
 /** The Accounts page: the logins. */
 const ACCOUNTS = pageHash('accounts')
 /** The Stats page: traffic, cache and budgets. */
@@ -24,11 +24,11 @@ const LINKS: Readonly<Record<string, FindingLink>> = {
   'proxy-auth': pageHash('settings', 'authToken'),
   'docs-ui': pageHash('settings', 'docsUi'),
   'stats': pageHash('settings', 'stats'),
-  'exposure': MODELS,
-  'models-json': MODELS,
-  'enabled-models': MODELS,
-  'alias': MODELS,
-  'login-routing': MODELS,
+  'exposure': ROUTER,
+  'models-json': ROUTER,
+  'enabled-models': ROUTER,
+  'alias': ROUTER,
+  'login-routing': ROUTER,
   // A disabled login is re-enabled on the Accounts page; the alias's target is left as it is.
   'alias-no-login': ACCOUNTS,
   'credentials': ACCOUNTS,
@@ -36,7 +36,7 @@ const LINKS: Readonly<Record<string, FindingLink>> = {
   'login-untested': ACCOUNTS,
   // An alias's `fallbackOn` is edited with the alias; the logins' in Settings.
   'fallback-on': (finding) =>
-    finding.subject === 'routing.logins' ? pageHash('settings', 'loginFallbackOn') : MODELS,
+    finding.subject === 'routing.logins' ? pageHash('settings', 'loginFallbackOn') : ROUTER,
   // The failed requests are listed on the Requests page, filtered to the failed outcome.
   'no-path-failures': pageHash('requests', 'outcome=failed'),
   'budget': STATS,

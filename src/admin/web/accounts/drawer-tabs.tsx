@@ -1,0 +1,407 @@
+/**
+ * The tabs of a login's drawer (#442): its usage, its limits and reserve, its health with the Test
+ * button (#431), and its routing: the label, the routing switch, the order arrows, the models it
+ * serves and the aliases it is in. An editor's controls are absent for a viewer.
+ *
+ * @packageDocumentation
+ */
+
+import {
+  EndNowButton,
+  LabelField,
+  type LoginWrite,
+  OrderArrows,
+  PauseButtons,
+  RoutingSwitch
+} from '@proxy/admin/web/account-actions'
+import { PAY_AS_YOU_GO, QuotaBars } from '@proxy/admin/web/accounts/quota'
+import { testedText } from '@proxy/admin/web/accounts/table'
+import { aliasText, draftOf } from '@proxy/admin/web/alias-draft'
+import { type Account, type LoginTest, type Models } from '@proxy/admin/web/api'
+import { dayTime, duration, percent } from '@proxy/admin/web/format'
+import type { ReactElement } from 'react'
+
+/** The drawer's tabs, in order. */
+export const TABS = [
+  { id: 'usage', label: 'Usage' },
+  { id: 'limits', label: 'Limits & reserve' },
+  { id: 'health', label: 'Health' },
+  { id: 'routing', label: 'Routing' }
+] as const
+/** One tab's ID. */
+export type TabId = (typeof TABS)[number]['id']
+
+/** What a login's drawer is given. */
+export interface DrawerView {
+  readonly account: Account
+  /** Its provider's logins, first called first. */
+  readonly order: readonly string[]
+  /** The models read, when it loaded. */
+  readonly models: Models | undefined
+  readonly now: number
+  /** How an editor changes the login; absent for a viewer. */
+  readonly write: ((write: LoginWrite) => void) | undefined
+  readonly busy: boolean
+  /** Tests the login; absent for a viewer (#431). */
+  readonly onTest: ((login: string) => void) | undefined
+  /** Whether this login's test is running. */
+  readonly testing: boolean
+  /** Why the last test of it was refused, if it was. */
+  readonly testRefusal: string | undefined
+}
+
+/**
+ * A labelled fact on a drawer's tab.
+ *
+ * @param fact - what it is, and its value
+ * @param fact.label - the fact's name
+ * @param fact.children - its value
+ * @returns the row
+ */
+function Fact(fact: {
+  readonly label: string
+  readonly children: ReactElement | string
+}): ReactElement {
+  return (
+    <div className="flex justify-between gap-4 text-sm">
+      <span className="text-base-content/60">{fact.label}</span>
+      <span className="text-right">{fact.children}</span>
+    </div>
+  )
+}
+
+/**
+ * Shows a tab's section: a heading and its content.
+ *
+ * @param section - the heading and the content
+ * @param section.title - the heading
+ * @param section.children - the content
+ * @returns the section
+ */
+function Section(section: {
+  readonly title: string
+  readonly children: ReactElement
+}): ReactElement {
+  return (
+    <section className="card card-border bg-base-100">
+      <div className="card-body gap-3 p-4">
+        <h4 className="card-title text-sm">{section.title}</h4>
+        {section.children}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * Says what a login's traffic came to, from the requests in memory, with its quota windows.
+ *
+ * @param tab - the login and the time now
+ * @param tab.account - the login
+ * @param tab.now - the time now
+ * @returns the usage tab
+ */
+function UsageTab(tab: { readonly account: Account; readonly now: number }): ReactElement {
+  const { account, now } = tab
+  const traffic = account.traffic
+  const failure = traffic?.lastFailure
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Quota windows">
+        <QuotaBars account={account} now={now} />
+      </Section>
+      <Section title="Traffic through this login">
+        <div className="flex flex-col gap-2">
+          <Fact label="served / tried">
+            {traffic === null || traffic === undefined
+              ? 'no calls since the proxy started'
+              : `${String(traffic.served)} / ${String(traffic.tried)}`}
+          </Fact>
+          <Fact label="last used">
+            {traffic?.lastUsedAt === null || traffic?.lastUsedAt === undefined
+              ? 'never'
+              : dayTime(traffic.lastUsedAt)}
+          </Fact>
+          <Fact label="last failure">
+            {failure === null || failure === undefined
+              ? 'none'
+              : `${failure.failure ?? 'failed'} · ${dayTime(failure.at)}`}
+          </Fact>
+        </div>
+      </Section>
+    </div>
+  )
+}
+
+/**
+ * Says what reserve a login keeps, and whether it is below it now.
+ *
+ * @param tab - the login
+ * @param tab.account - the login
+ * @returns the limits tab
+ */
+function LimitsTab(tab: { readonly account: Account }): ReactElement {
+  const { account } = tab
+  const below = account.belowReserve
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Quota reserve">
+        <div className="flex flex-col gap-2">
+          <Fact label="routing.reserve">
+            {account.reserve === null || account.reserve === undefined
+              ? 'none'
+              : `${percent(account.reserve)} of each window kept free`}
+          </Fact>
+          {below === null ? (
+            <p className="text-sm text-base-content/60">Not below its reserve.</p>
+          ) : (
+            <div role="alert" className="alert alert-warning alert-soft text-sm">
+              {percent(below.left)} of {below.window} left, below its reserve of{' '}
+              {percent(below.reserve)}: routing calls it last
+            </div>
+          )}
+          {account.type === 'api_key' ? (
+            <p className="text-sm text-base-content/60">
+              {PAY_AS_YOU_GO}: there is no balance or dollar reserve to show.
+            </p>
+          ) : null}
+        </div>
+      </Section>
+    </div>
+  )
+}
+
+/**
+ * Shows a login's last test and, for an editor, the button that runs one (#431).
+ *
+ * @param tab - the login, and how to test it
+ * @param tab.account - the login
+ * @param tab.onTest - tests the login; absent for a viewer
+ * @param tab.testing - whether its test is running
+ * @param tab.testRefusal - why the last test was refused, if it was
+ * @returns the health tab
+ */
+function HealthTab(tab: {
+  readonly account: Account
+  readonly onTest: ((login: string) => void) | undefined
+  readonly testing: boolean
+  readonly testRefusal: string | undefined
+}): ReactElement {
+  const { account, onTest, testing, testRefusal } = tab
+  const last: LoginTest | null | undefined = account.lastTest
+  return (
+    <Section title="Last test">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {last === null || last === undefined ? (
+            <span className="text-base-content/60">not tested since the proxy started</span>
+          ) : (
+            <>
+              <span className={`badge badge-sm ${last.ok ? 'badge-success' : 'badge-error'}`}>
+                {testedText(last)}
+              </span>
+              <span className="text-base-content/60">{duration(last.durationMs)}</span>
+            </>
+          )}
+        </div>
+        {onTest === undefined ? null : (
+          <div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={testing}
+              onClick={() => {
+                onTest(account.provider)
+              }}
+            >
+              Test
+            </button>
+          </div>
+        )}
+        {testRefusal === undefined ? null : (
+          <div role="alert" className="alert alert-soft text-sm">
+            {testRefusal}
+          </div>
+        )}
+      </div>
+    </Section>
+  )
+}
+
+/**
+ * The aliases a login is one of the targets of: a model or a family of its provider. A target
+ * names the base provider (`anthropic/…`), which a `{provider}-N` login serves too, and a family
+ * is `provider/family` (#469 review).
+ *
+ * @param models - the models read
+ * @param base - the login's base provider
+ * @returns each alias's name and what it points at
+ */
+function aliasesThrough(models: Models, base: string): { name: string; text: string }[] {
+  return Object.entries(models.configured)
+    .filter(([, target]) =>
+      (draftOf(target)?.targets ?? []).some(
+        (chained) =>
+          (chained.kind === 'model' ? chained.model : chained.family).split('/')[0] === base
+      )
+    )
+    .map(([name, target]) => ({ name, text: aliasText(target) }))
+}
+
+/**
+ * The models a login serves, or a note that they have not loaded or that none is served.
+ *
+ * @param props - the models read and the login
+ * @param props.models - the models read, when it loaded
+ * @param props.login - the login
+ * @returns the list
+ */
+function ServedModels(props: {
+  readonly models: Models | undefined
+  readonly login: string
+}): ReactElement {
+  const { models, login } = props
+  if (models === undefined) {
+    return <p className="text-sm text-base-content/60">The models have not loaded.</p>
+  }
+  const served = models.models.filter((model) => model.provider === login)
+  if (served.length === 0) {
+    return <p className="text-sm text-base-content/60">No exposed model is served by this login.</p>
+  }
+  return (
+    <ul className="flex flex-col gap-1 font-mono text-xs">
+      {served.map((model) => (
+        <li key={model.id}>{model.id}</li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * Shows a login's routing: its label, the routing switch and order arrows (for an editor), the
+ * models it serves and the aliases it is in.
+ *
+ * @param tab - the login and how to change it
+ * @param tab.account - the login
+ * @param tab.order - its provider's logins, first called first
+ * @param tab.models - the models read, when it loaded
+ * @param tab.write - how an editor changes it; absent for a viewer
+ * @param tab.busy - whether a change is running
+ * @returns the routing tab
+ */
+function RoutingTab(tab: {
+  readonly account: Account
+  readonly order: readonly string[]
+  readonly models: Models | undefined
+  readonly write: ((write: LoginWrite) => void) | undefined
+  readonly busy: boolean
+}): ReactElement {
+  const { account, order, models, write, busy } = tab
+  const aliases = models === undefined ? [] : aliasesThrough(models, account.base)
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Label">
+        {write === undefined ? (
+          <p className="text-sm">{account.label ?? 'no label'}</p>
+        ) : (
+          <LabelField account={account} write={write} busy={busy} />
+        )}
+      </Section>
+      <Section title="Routing">
+        <div className="flex flex-col gap-2">
+          {write === undefined ? (
+            <p className="text-sm">
+              {account.place?.disabled === true
+                ? 'Off: routing never calls this login'
+                : 'Routed through this login'}
+            </p>
+          ) : (
+            <RoutingSwitch account={account} write={write} busy={busy} />
+          )}
+          <Fact label="order">
+            <span className="flex items-center gap-2">
+              {order
+                .map((login) => (login === account.provider ? `${login} (this login)` : login))
+                .join(' → ')}
+              {write === undefined ? null : (
+                <OrderArrows account={account} order={order} write={write} busy={busy} />
+              )}
+            </span>
+          </Fact>
+        </div>
+      </Section>
+      <Section title="Models it serves">
+        <ServedModels models={models} login={account.provider} />
+      </Section>
+      <Section title="Aliases it is in">
+        {aliases.length === 0 ? (
+          <p className="text-sm text-base-content/60">No configured alias names this login.</p>
+        ) : (
+          <ul className="flex flex-col gap-1 font-mono text-xs">
+            {aliases.map((alias) => (
+              <li key={alias.name}>
+                {alias.name} → {alias.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
+  )
+}
+
+/**
+ * The body of the tab that is open.
+ *
+ * @param body - the tab, and the login's view
+ * @param body.tab - the tab open
+ * @param body.view - the login's view
+ * @returns the tab's content
+ */
+export function DrawerTab(body: { readonly tab: TabId; readonly view: DrawerView }): ReactElement {
+  const { tab, view } = body
+  if (tab === 'usage') return <UsageTab account={view.account} now={view.now} />
+  if (tab === 'limits') return <LimitsTab account={view.account} />
+  if (tab === 'health') {
+    return (
+      <HealthTab
+        account={view.account}
+        onTest={view.onTest}
+        testing={view.testing}
+        testRefusal={view.testRefusal}
+      />
+    )
+  }
+  return (
+    <RoutingTab
+      account={view.account}
+      order={view.order}
+      models={view.models}
+      write={view.write}
+      busy={view.busy}
+    />
+  )
+}
+
+/**
+ * The status actions in a drawer's header: end the login's cooldowns now, and pause it, for an
+ * editor only.
+ *
+ * @param actions - the login and how to change it
+ * @returns the buttons, or nothing for a viewer
+ */
+export function StatusActions(actions: {
+  readonly account: Account
+  readonly write: ((write: LoginWrite) => void) | undefined
+  readonly busy: boolean
+}): ReactElement | null {
+  const { account, write, busy } = actions
+  if (write === undefined) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {account.cooldowns.length === 0 ? null : (
+        <EndNowButton account={account} write={write} busy={busy} />
+      )}
+      <PauseButtons account={account} write={write} busy={busy} />
+    </div>
+  )
+}

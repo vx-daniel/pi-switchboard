@@ -11,6 +11,7 @@ import { type AdminAppOptions, createAdminApp } from '@proxy/admin/app'
 import { type AdminAssets, directoryAssets } from '@proxy/admin/assets'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
@@ -53,7 +54,11 @@ function adminApp(pages: AdminAppOptions['assets']): Hono {
   if (signIn === undefined) throw new Error('sign-in should be configured')
   return createAdminApp({
     settings: { ...settings, signIn },
-    server: { running: testConfig(), overrides: {}, proxyAuth: false },
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    },
     assets: pages
   })
 }

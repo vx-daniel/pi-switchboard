@@ -36,7 +36,8 @@ import {
 import {
   appliesOnRestart,
   pendingRestart,
-  SETTING_KEYS,
+  CONSOLE_SETTING_KEYS,
+  type ConsoleSettingKey,
   type SettingKey,
   settingLabel,
   type SettingOverrides,
@@ -457,7 +458,7 @@ async function askLogin(editor: SettingsEditor): Promise<string | undefined> {
 }
 
 /** Each setting's editor; proxy auth opens the auth menu instead. */
-const EDITS: Readonly<Record<Exclude<SettingKey, 'authToken'>, SettingEdit>> = {
+const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdit>> = {
   host: editHost,
   port: intEdit('port', 'Port to listen on, 1 to 65535'),
   maxBodySizeMb: intEdit('maxBodySizeMb', 'Largest request body in MB, 1 to 500'),
@@ -538,7 +539,7 @@ async function restartServer(editor: SettingsEditor): Promise<void> {
  * @param editor - the editor
  * @param key - the setting saved
  */
-async function afterRestartOnlySave(editor: SettingsEditor, key: SettingKey): Promise<void> {
+async function afterRestartOnlySave(editor: SettingsEditor, key: ConsoleSettingKey): Promise<void> {
   const override = editor.overrides[key]
   if (override !== undefined) {
     await notify(
@@ -562,7 +563,7 @@ async function afterRestartOnlySave(editor: SettingsEditor, key: SettingKey): Pr
  * @param editor - the editor
  * @param key - the setting
  */
-export async function runSetting(editor: SettingsEditor, key: SettingKey): Promise<void> {
+export async function runSetting(editor: SettingsEditor, key: ConsoleSettingKey): Promise<void> {
   if (key === 'authToken') {
     await editor.openAuth()
     await editor.refresh()
@@ -627,7 +628,7 @@ function editorFor(context: ConsoleContext): SettingsEditor {
  * @param context - the console
  */
 export function openSelectedSetting(context: ConsoleContext): void {
-  const key = SETTING_KEYS[context.state.settingsSelected]
+  const key = CONSOLE_SETTING_KEYS[context.state.settingsSelected]
   if (key === undefined) return
   inBackground(runSetting(editorFor(context), key), 'Editing settings')
 }
@@ -642,12 +643,13 @@ export function openRestart(context: ConsoleContext): void {
 }
 
 /**
- * Lists the settings as the Settings view shows them: none before the first status read.
+ * Lists every setting as the admin UI and the console share them, none before the first status
+ * read.
  *
  * @param context - the console: the file last read, the running config and auth, the overrides
- * @returns the rows
+ * @returns the rows, in the catalogue's order
  */
-export function currentSettingRows(context: ConsoleContext): SettingRow[] {
+function allSettingRows(context: ConsoleContext): SettingRow[] {
   const { status } = context.state
   if (status === undefined) return []
   return settingRows({
@@ -659,13 +661,30 @@ export function currentSettingRows(context: ConsoleContext): SettingRow[] {
   })
 }
 
+/** The last setting the console lists: the index the Settings view's selection stops at. */
+export const LAST_CONSOLE_SETTING = CONSOLE_SETTING_KEYS.length - 1
+
 /**
- * Says whether the saved settings all run, or how many wait for a restart.
+ * Lists the settings the console shows: all but the admin UI's (#428), which the console leaves to
+ * the admin UI, in the console's order.
+ *
+ * @param context - the console: the file last read, the running config and auth, the overrides
+ * @returns the rows; none before the first status read
+ */
+export function currentSettingRows(context: ConsoleContext): SettingRow[] {
+  return allSettingRows(context).filter((row) =>
+    CONSOLE_SETTING_KEYS.some((key) => key === row.key)
+  )
+}
+
+/**
+ * Says whether the saved settings all run, or how many wait for a restart. The admin UI's settings
+ * count too: a console restart restarts the admin listener with them.
  *
  * @param context - the console
  * @returns `2 to apply on restart`, or `all in effect`
  */
 export function settingsContext(context: ConsoleContext): string {
-  const pending = pendingRestart(currentSettingRows(context))
+  const pending = pendingRestart(allSettingRows(context))
   return pending === 0 ? 'all in effect' : `${String(pending)} to apply on restart`
 }

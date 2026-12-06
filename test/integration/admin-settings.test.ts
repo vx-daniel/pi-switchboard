@@ -93,7 +93,7 @@ describe('admin settings', () => {
           key: 'authToken',
           saved: 'on',
           value: null,
-          input: { kind: 'console' }
+          input: { kind: 'token', beyondLoopback: false }
         }),
         expect.objectContaining({
           key: 'port',
@@ -104,6 +104,23 @@ describe('admin settings', () => {
         expect.objectContaining({
           key: 'customModels',
           input: { kind: 'many', options: ['local/alpha'] }
+        })
+      ])
+    })
+  })
+
+  // Catches Turn off offered while the saved bind address is beyond loopback: the route refuses
+  // it, so the page must disable it too (#466 review).
+  test('marks proxy auth beyond loopback when the saved bind address is', async () => {
+    writeProxyConfig(agentDir.path, { authToken: TOKEN, port: 4141, host: '0.0.0.0' })
+
+    const response = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
+
+    expect(await response.json()).toMatchObject({
+      settings: expect.arrayContaining([
+        expect.objectContaining({
+          key: 'authToken',
+          input: { kind: 'token', beyondLoopback: true }
         })
       ])
     })
@@ -145,7 +162,7 @@ describe('admin settings', () => {
       key: 'authToken',
       body: { value: 'x' },
       status: 400,
-      code: 'console_only'
+      code: 'use_token_route'
     },
     {
       refused: 'a timeout out of range',
@@ -309,7 +326,7 @@ describe('admin settings', () => {
       expect(JSON.parse(text)).toMatchObject({
         configFile: {
           port: 4141,
-          authToken: '•••• (set in the console)',
+          authToken: '•••• (set)',
           usageExport: {
             otlp: {
               endpoint: 'http://127.0.0.1:4318/ingest?••••',

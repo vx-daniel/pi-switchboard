@@ -8,6 +8,7 @@ import { createSealer } from '@proxy/admin/sealed'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { ADMIN_UI_DEFAULTS } from '@proxy/config/admin-schema'
 import { createApp } from '@proxy/server/app'
+import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import type { Hono } from 'hono'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
@@ -42,7 +43,8 @@ beforeAll(async () => {
   writeProxyConfig(agentDir.path, {
     modelExposureMode: 'all',
     aliases: { quick: 'local/alpha' },
-    labels: { local: 'work' }
+    labels: { local: 'work' },
+    routing: { reserve: { local: 0.2 } }
   })
 })
 
@@ -64,7 +66,11 @@ function adminApp(overrides: Partial<AdminAppOptions> = {}): Hono {
   return createAdminApp({
     settings: { ...settings, signIn },
     fetch: () => Promise.reject(new Error('GitHub is not asked by the API')),
-    server: { running: testConfig(), overrides: {}, proxyAuth: false },
+    server: {
+      running: testConfig(),
+      overrides: {},
+      proxyAuth: createProxyAuthSwitch({ kind: 'off' })
+    },
     ...overrides
   })
 }
@@ -127,7 +133,7 @@ describe('admin API', () => {
     }
   )
 
-  // Catches the Accounts page missing a login, its label, or its routing place.
+  // Catches the Accounts page missing a login, its label, its routing place or its reserve share.
   test('lists each login with its label and place', async () => {
     const accounts: unknown = await (await read(adminApp(), '/accounts')).json()
 
@@ -140,6 +146,7 @@ describe('admin API', () => {
           availableModelCount: 2,
           quota: null,
           cooldowns: [],
+          reserve: 0.2,
           place: expect.objectContaining({ position: 1, first: true, disabled: false })
         }),
         expect.objectContaining({ provider: 'groq', type: 'api_key', label: null })

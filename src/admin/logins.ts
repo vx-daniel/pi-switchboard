@@ -24,12 +24,27 @@ import {
 import { loadConfigFromFile } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ModelExposureResult } from '@proxy/openai/model-exposure'
+import { pauseLogin } from '@proxy/pi/cooldowns'
 import { getCredentialStatuses } from '@proxy/pi/registry'
 import { clearCooldownsAnswer, type CooldownView } from '@proxy/server/cooldowns'
 import { HTTP_OK } from '@proxy/server/http-status'
+import { MS_PER_MINUTE } from '@proxy/utils/time'
 
 /** Logger for the changes operators make. */
 const auditLogger = proxyLogger('admin', 'audit')
+
+/** The shortest pause an editor may start, in minutes (#432). */
+const SHORTEST_PAUSE_MINUTES = 15
+/** The pause of an hour, in minutes (#432). */
+const HOUR_PAUSE_MINUTES = 60
+/** The longest pause, four hours, in minutes (#432). */
+const LONGEST_PAUSE_MINUTES = 240
+/** The pauses an editor may start, in minutes: 15, 1 hour and 4 hours (#432). */
+const PAUSE_MINUTES: readonly number[] = [
+  SHORTEST_PAUSE_MINUTES,
+  HOUR_PAUSE_MINUTES,
+  LONGEST_PAUSE_MINUTES
+]
 
 /** A change to one login: who makes it, and which login. */
 export interface LoginChange {
@@ -196,6 +211,55 @@ export async function setLoginLabel(
     target: change.login,
     before,
     after
+  })
+  return undefined
+}
+
+/** A pause of one login by an editor (#432): how long, in minutes, from {@link PAUSE_MINUTES}. */
+interface LoginPauseChange extends LoginChange {
+  /** The pause's length in minutes. */
+  readonly minutes: number
+  /** The time the pause starts, in milliseconds since the epoch. */
+  readonly now: number
+}
+
+/**
+ * Pauses a login for 15 minutes, an hour or four hours: routing passes it over for another login
+ * of the same model until the pause ends, and ending cooldowns ends it early (#432).
+ *
+ * @param change - who, which login, for how long, and when
+ * @returns why it was refused, or `undefined` when the pause started
+ */
+export async function pauseLoginFor(change: LoginPauseChange): Promise<Refusal | undefined> {
+  if (!PAUSE_MINUTES.includes(change.minutes)) {
+    return badRequest(
+      'invalid_duration',
+      `A pause lasts ${PAUSE_MINUTES.join(', ')} minutes, not ${String(change.minutes)}.`
+    )
+  }
+  const logins = await knownLogins(change.login)
+  if ('status' in logins) return logins
+  const pause = pauseLogin(
+    {
+      login: change.login,
+      ms: change.minutes * MS_PER_MINUTE,
+      by: change.operator
+    },
+    change.now
+  )
+  const until = new Date(pause.until).toISOString()
+  auditLogger.info('{operator} paused login {login} for {minutes} minutes, until {until}', {
+    operator: change.operator,
+    login: change.login,
+    minutes: change.minutes,
+    until
+  })
+  recordChange({
+    actor: change.operator,
+    surface: 'web',
+    action: 'login.pause',
+    target: change.login,
+    after: until
   })
   return undefined
 }

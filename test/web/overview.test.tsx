@@ -44,6 +44,7 @@ const OVERVIEW = {
 /** `/stats?window=today`, with one alias. */
 const USAGE = {
   window: 'today',
+  from: '2026-11-18T00:00:00.000Z',
   bucket_minutes: 60,
   aliases: [
     {
@@ -51,10 +52,12 @@ const USAGE = {
       requests: 150,
       failed: 1,
       average_ms: 1000,
+      average_first_event_ms: null,
       fallbacks: 2,
       input_tokens: 100,
       output_tokens: 50,
       cache_read_tokens: 0,
+      cache_write_tokens: 0,
       cost_usd: 0.9
     }
   ],
@@ -76,7 +79,7 @@ const LOGIN = {
   belowReserve: null,
   cooldowns: [],
   place: null,
-  traffic: { served: 7, tried: 8 }
+  traffic: { served: 7, tried: 8, lastUsedAt: null, lastFailure: null }
 }
 
 describe('the Overview (#439)', () => {
@@ -150,7 +153,9 @@ describe('a filter carried into the Requests page (#439)', () => {
       model: 'groq/qwen',
       attempt: 1,
       stream: false,
+      project: null,
       startedAt: 1000,
+      attempts: [{ model: 'groq/qwen', login: 'groq', outcome: 'served', at: 1000 }],
       outcome: 'ok',
       endedAt: 2000
     })
@@ -174,7 +179,7 @@ describe('a filter carried into the Requests page (#439)', () => {
     })
     renderApp('#/requests/alias=main')
 
-    expect(await screen.findByText('alias = main')).toBeTruthy()
-    expect(screen.getByText('1 of the 2 rows in memory')).toBeTruthy()
+    expect(((await screen.findByLabelText('Alias')) as HTMLSelectElement).value).toBe('main')
+    expect(screen.getByText('1 of 2 rows in memory')).toBeTruthy()
   })
 })

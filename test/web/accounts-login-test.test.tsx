@@ -1,30 +1,9 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { dayTime } from '@proxy/admin/web/format'
+import { fireEvent, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test'
 
+import { login, MINUTE_MS, openDrawer } from './accounts-drawer'
 import { EDITOR, renderApp, stubApi, VIEWER } from './harness'
-
-const MINUTE_MS = 60_000
-
-/**
- * One login of `groq`, as the Accounts page reads it.
- *
- * @param extra - what else it has: its last test, or its quota report
- * @returns the account
- */
-function login(extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    provider: 'groq',
-    base: 'groq',
-    type: 'api_key',
-    availableModelCount: 3,
-    label: null,
-    quota: null,
-    belowReserve: null,
-    cooldowns: [],
-    place: null,
-    ...extra
-  }
-}
 
 /** A passing test, run a little while ago. */
 const PASSED = {
@@ -40,71 +19,65 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/**
- * Finds a login's card.
- *
- * @param provider - the login
- * @returns its card
- */
-async function card(provider: string): Promise<HTMLElement> {
-  const name = await screen.findByText(provider, { selector: 'span.font-mono' })
-  const element = name.closest('.card')
-  if (!(element instanceof HTMLElement)) throw new Error(`${provider} should have a card`)
-  return element
-}
-
 describe('testing a login on the Accounts page', () => {
   // Catches a Test button offered to a viewer, whom the API would refuse.
   test('a viewer sees no Test button', async () => {
-    stubApi({ '/session': VIEWER, '/accounts': [login({ lastTest: PASSED })] })
+    stubApi({ '/session': VIEWER, '/accounts': [login('groq', { lastTest: PASSED })] })
     renderApp('#/accounts')
 
-    expect(within(await card('groq')).queryByRole('button', { name: 'Test' })).toBeNull()
+    const drawer = await openDrawer('groq', 'Health')
+    expect(within(drawer).getByText('pass', { exact: false })).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: 'Test' })).toBeNull()
   })
 
-  // Catches a test sent to some other login than the card's, or not sent at all.
-  test('an editor tests the login on its card', async () => {
+  // Catches a test sent to some other login than the drawer's, or not sent at all.
+  test('an editor tests the login whose drawer is open', async () => {
     const calls = stubApi({
       '/session': EDITOR,
-      '/accounts': [login()],
+      '/accounts': [login('groq'), login('groq-2')],
       '/logins/groq/test': PASSED
     })
     renderApp('#/accounts')
 
-    fireEvent.click(within(await card('groq')).getByRole('button', { name: 'Test' }))
+    const drawer = await openDrawer('groq', 'Health')
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Test' }))
 
     await vi.waitFor(() => {
       expect(
         calls.some((call) => call.method === 'POST' && call.path.endsWith('/logins/groq/test'))
       ).toBe(true)
     })
+    expect(
+      calls.some((call) => call.method === 'POST' && call.path.endsWith('/logins/groq-2/test'))
+    ).toBe(false)
   })
 
   // Catches a last test shown without its result, its time, or when it ran.
   test('shows the last test as a pass, its time and when it ran', async () => {
-    stubApi({ '/session': EDITOR, '/accounts': [login({ lastTest: PASSED })] })
+    stubApi({ '/session': EDITOR, '/accounts': [login('groq', { lastTest: PASSED })] })
     renderApp('#/accounts')
 
-    const shown = within(await card('groq'))
-    expect(shown.getByText('pass')).toBeTruthy()
-    expect(shown.getByText('412 ms', { exact: false })).toBeTruthy()
-    expect(shown.getByText('tested', { exact: false })).toBeTruthy()
+    const drawer = await openDrawer('groq', 'Health')
+    expect(within(drawer).getByText('pass', { exact: false })).toBeTruthy()
+    expect(within(drawer).getByText('412 ms')).toBeTruthy()
+    expect(within(drawer).getByText(`pass · ${dayTime(PASSED.testedAt)}`)).toBeTruthy()
   })
 
   // Catches a failed test shown as a pass, or without the failure class that routing names.
   test('shows a failed test with its class', async () => {
     const failed = { ...PASSED, ok: false, failure: 'auth', code: 'upstream_auth_error' }
-    stubApi({ '/session': EDITOR, '/accounts': [login({ lastTest: failed })] })
+    stubApi({ '/session': EDITOR, '/accounts': [login('groq', { lastTest: failed })] })
     renderApp('#/accounts')
 
-    expect(within(await card('groq')).getByText('fail: auth')).toBeTruthy()
+    const drawer = await openDrawer('groq', 'Health')
+    expect(within(drawer).getByText('fail: auth', { exact: false })).toBeTruthy()
   })
 
   // Catches a test refused as too soon shown as nothing: the editor sees why it did not run.
   test('shows why a test was refused', async () => {
     stubApi({
       '/session': EDITOR,
-      '/accounts': [login()],
+      '/accounts': [login('groq')],
       '/logins/groq/test': {
         status: 429,
         body: {
@@ -117,19 +90,20 @@ describe('testing a login on the Accounts page', () => {
     })
     renderApp('#/accounts')
 
-    fireEvent.click(within(await card('groq')).getByRole('button', { name: 'Test' }))
+    const drawer = await openDrawer('groq', 'Health')
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Test' }))
 
-    const alert = await within(await card('groq')).findByRole('alert')
+    const alert = await within(drawer).findByRole('alert')
     expect(alert.textContent).toContain('less than a minute ago')
   })
 
-  // Catches a quota bar without the time its report was read.
-  test('each quota bar says when it was updated', async () => {
+  // Catches a quota window shown without the time its report was read.
+  test('each quota window says when it was read', async () => {
     const observedAt = Date.now() - MINUTE_MS
     stubApi({
       '/session': EDITOR,
       '/accounts': [
-        login({
+        login('groq', {
           quota: {
             observedAt,
             windows: [{ name: '5h', used: 0.42, resetsAt: Date.now() + 2 * MINUTE_MS }]
@@ -139,6 +113,7 @@ describe('testing a login on the Accounts page', () => {
     })
     renderApp('#/accounts')
 
-    expect(within(await card('groq')).getByText('updated', { exact: false })).toBeTruthy()
+    const drawer = await openDrawer('groq', 'Usage')
+    expect(within(drawer).getByText('read 1m ago', { exact: false })).toBeTruthy()
   })
 })

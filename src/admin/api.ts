@@ -12,19 +12,24 @@
  * @packageDocumentation
  */
 
+import { ServerResponse } from 'node:http'
+
 import { addActivity, recordIfRefused, recordRefusal } from '@proxy/admin/activity-api'
+import { aliasDryRun } from '@proxy/admin/alias-dry-run'
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
-import type { Refusal } from '@proxy/admin/answers'
+import { notFound, type Refusal, type ReloadAnswer } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
 import { testLogin } from '@proxy/admin/login-test'
 import {
   endCooldowns,
   type LoginChange,
+  pauseLoginFor,
   setLoginDisabled,
   setLoginLabel,
   setLoginOrder
 } from '@proxy/admin/logins'
 import { addOverview } from '@proxy/admin/overview'
+import { issueProxyToken, turnOffProxyAuth } from '@proxy/admin/proxy-token'
 import {
   accountsSnapshot,
   type AdminServerFacts,
@@ -49,9 +54,10 @@ import {
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_UNAUTHORIZED
 } from '@proxy/server/http-status'
+import { fileConfigReader } from '@proxy/server/routes'
 import { createUsageAnswer } from '@proxy/server/usage'
 import { isStatsWindow, type StatsWindow } from '@proxy/stats/windows'
-import { errorMessage } from '@proxy/utils/guards'
+import { errorMessage, isRecord } from '@proxy/utils/guards'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import * as z from 'zod'
@@ -71,6 +77,8 @@ export interface AdminSession {
   readonly login: string
   readonly id: number
   readonly role: AdminRole
+  /** The listed team that admitted the operator at sign-in; `null` when their login did. */
+  readonly team: string | null
 }
 
 /** What the API reads with. */
@@ -86,6 +94,14 @@ export interface AdminApiDeps {
   readonly server: AdminServerFacts
   /** The time, in milliseconds since the epoch. */
   readonly now: () => number
+  /**
+   * Reloads the proxy in place (#429), for an editor; refused, and nothing changed, when the new
+   * config can't be applied.
+   *
+   * @param login - the editor who asked
+   * @returns the answer
+   */
+  readonly reload?: ((login: string) => Promise<ReloadAnswer>) | undefined
 }
 
 /** The API's Hono env: the session the middleware found. */
@@ -219,6 +235,9 @@ const DisabledBodySchema = z
 /** What labelling a login sends; an empty label removes it. */
 const LabelBodySchema = z.object({ label: z.string().trim() }).strict()
 
+/** What pausing a login sends: its length in minutes, 15, 60 or 240 (#432). */
+const PauseBodySchema = z.object({ minutes: z.number() }).strict()
+
 /** What ordering a provider's logins sends: every one of its logins, first called first. */
 const OrderBodySchema = z.object({ order: z.array(z.string().trim()).min(1) }).strict()
 
@@ -285,6 +304,7 @@ function addSettings(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     if (body === undefined) return invalidBody(context, 'Send the new value as { "value": … }.')
     const answer = await changeSetting(deps.server, {
       login: context.get('session').login,
+      team: context.get('session').team,
       key: context.req.param('key'),
       value: body.value,
       confirmed: body.confirm === true
@@ -311,12 +331,14 @@ function modelsAnswer(context: ApiContext): Promise<Response> {
 }
 
 /**
- * Adds the alias routes: an editor saves, renames or deletes an alias; each answers with the
- * Models page's data.
+ * Adds the alias routes: an editor saves, renames or deletes an alias, each answering with the
+ * Models page's data (the Router page's, #441); any reader dry-runs an alias, which calls no
+ * provider. The dry run answers with what a request naming the alias would do now.
  *
  * @param api - the API app
+ * @param deps - what the API reads with
  */
-function addAliases(api: Hono<AdminApiEnv>): void {
+function addAliases(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
   api.put('/aliases/:name', async (context) => {
     const body = await bodyOf(context, AliasBodySchema)
     if (body === undefined) {
@@ -338,12 +360,25 @@ function addAliases(api: Hono<AdminApiEnv>): void {
     if (refusal !== undefined) return context.json(refusal.body, refusal.status)
     return modelsAnswer(context)
   })
+
+  api.get('/aliases/:name/dry-run', async (context) => {
+    const name = context.req.param('name')
+    // One read of the config file and pi's settings for both (#470 review).
+    const config = await fileConfigReader()
+    const exposure = await readExposure(config)
+    if (!exposure.ok) return modelsAnswer(context)
+    if (!exposure.byAlias.has(name) && !Object.hasOwn(config.aliases, name)) {
+      const refusal = notFound('unknown_alias', `There is no alias ${name}.`)
+      return context.json(refusal.body, refusal.status)
+    }
+    return context.json(aliasDryRun(exposure, name, config, deps.now()))
+  })
 }
 
 /**
  * Adds the login routes: an editor orders a provider's logins (#433), disables or enables one,
- * labels it, or ends cooldowns. The first three answer with the Accounts page's data, the last
- * with the cooldowns it ended.
+ * labels it, pauses it (#432), tests it, or ends cooldowns. The writes answer with the Accounts
+ * page's data, except ending cooldowns, which answers with the cooldowns it ended.
  *
  * @param api - the API app
  * @param deps - what the API reads with
@@ -383,6 +418,17 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
     const body = await bodyOf(context, LabelBodySchema)
     if (body === undefined) return invalidBody(context, 'Send { "label": "…" }; empty removes it.')
     return written(context, await setLoginLabel(changeOf(context), body.label), accounts)
+  })
+
+  api.post('/logins/:login/pause', async (context) => {
+    const body = await bodyOf(context, PauseBodySchema)
+    if (body === undefined) return invalidBody(context, 'Send { "minutes": 15, 60 or 240 }.')
+    const refusal = await pauseLoginFor({
+      ...changeOf(context),
+      minutes: body.minutes,
+      now: deps.now()
+    })
+    return written(context, refusal, accounts)
   })
 
   api.post('/logins/:login/test', async (context) => {
@@ -472,6 +518,67 @@ const EDITOR_ONLY = {
 } as const
 
 /**
+ * Runs `then` once the answer to `context` is sent: a listener a reload moved away from may only
+ * be retired after its last answer, which is the reload's own (#429). A request without a socket
+ * (a test calling the app directly) has nothing to wait for.
+ *
+ * @param context - the request
+ * @param then - what to run
+ */
+function whenAnswered(context: ApiContext, then: (() => void) | undefined): void {
+  if (then === undefined) return
+  const env: unknown = context.env
+  const outgoing = isRecord(env) ? env['outgoing'] : undefined
+  if (outgoing instanceof ServerResponse) outgoing.once('finish', then)
+  else then()
+}
+
+/**
+ * Adds the reload route (#429): an editor reloads the proxy in place. The answer is the settings
+ * it applied, or the reason it refused, which changes nothing.
+ *
+ * @param api - the API app
+ * @param deps - what the API reads with
+ */
+function addReload(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  api.post('/reload', async (context) => {
+    if (deps.reload === undefined) {
+      return context.json(
+        {
+          error: {
+            code: 'reload_unavailable',
+            message: 'This admin app has no proxy process to reload.'
+          }
+        },
+        HTTP_SERVICE_UNAVAILABLE
+      )
+    }
+    const answer = await deps.reload(context.get('session').login)
+    whenAnswered(context, answer.afterAnswer)
+    return context.json(answer.body, answer.status)
+  })
+}
+
+/**
+ * Adds the proxy token routes (#430): an editor generates a new token, which the answer carries
+ * once, or turns proxy auth off. Every admin answer is `no-store` (`src/admin/app.ts`).
+ *
+ * @param api - the API app
+ * @param deps - what the API reads with
+ */
+function addProxyToken(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  api.post('/proxy-token', (context) => {
+    const answer = issueProxyToken(deps.server, context.get('session').login)
+    return context.json(answer.body, answer.status)
+  })
+
+  api.delete('/proxy-token', (context) => {
+    const answer = turnOffProxyAuth(deps.server, context.get('session').login)
+    return context.json(answer.body, answer.status)
+  })
+}
+
+/**
  * Creates the API, to mount at `/admin/api`.
  *
  * @param deps - what it reads with
@@ -519,7 +626,9 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addRequests(api, deps)
   addPages(api, deps)
   addSettings(api, deps)
-  addAliases(api)
+  addProxyToken(api, deps)
+  addReload(api, deps)
+  addAliases(api, deps)
   addLogins(api, deps)
   addBudgets(api)
   addActivity(api)

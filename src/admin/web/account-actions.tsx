@@ -1,12 +1,14 @@
 /**
  * What an editor does to a login on the Accounts page (#367, phase 2), as the console's account
  * menu does: move it earlier or later in its provider's order (#433), disable or enable it, label
- * it, and end its cooldowns. Logging in and out stay in a terminal; nothing here touches a
- * credential.
+ * it, pause it for a while (#432), and end its cooldowns. Logging in and out stay in a terminal;
+ * nothing here touches a credential. Each control is an editor's only; the drawer leaves them out
+ * for a viewer.
  *
  * @packageDocumentation
  */
 
+import { isDisabled } from '@proxy/admin/web/accounts/rows'
 import {
   type Account,
   AccountsSchema,
@@ -21,7 +23,7 @@ import { type ReactElement, useState } from 'react'
 export type LoginWrite =
   | {
       readonly kind: 'order'
-      /** The login moved, whose card shows a refusal. */
+      /** The login moved, whose row shows a refusal. */
       readonly login: string
       readonly provider: string
       /** Every login of the provider, first called first. */
@@ -34,6 +36,7 @@ export type LoginWrite =
       readonly confirm: boolean
     }
   | { readonly kind: 'label'; readonly login: string; readonly label: string }
+  | { readonly kind: 'pause'; readonly login: string; readonly minutes: number }
   | { readonly kind: 'cooldowns'; readonly login: string | undefined }
 
 /**
@@ -47,6 +50,16 @@ async function sendLogin(write: LoginWrite): Promise<Account[] | undefined> {
     const query = write.login === undefined ? '' : `?provider=${encodeURIComponent(write.login)}`
     await sendApi({ method: 'DELETE', path: `/cooldowns${query}` }, EndedCooldownsSchema)
     return undefined
+  }
+  if (write.kind === 'pause') {
+    return sendApi(
+      {
+        method: 'POST',
+        path: `/logins/${encodeURIComponent(write.login)}/pause`,
+        body: { minutes: write.minutes }
+      },
+      AccountsSchema
+    )
   }
   if (write.kind === 'order') {
     return sendApi(
@@ -143,13 +156,17 @@ export function refusalFor(
   return asksToConfirm(error, variables) ? undefined : error.message
 }
 
-/** What a login's actions are given. */
-interface AccountActionsView {
+/** What a login's controls are given. */
+export interface ControlView {
   readonly account: Account
-  /** Its provider's logins, first called first. */
-  readonly order: readonly string[]
   readonly write: (write: LoginWrite) => void
   readonly busy: boolean
+}
+
+/** What the order arrows are given: the control's view, and its provider's logins in order. */
+export interface OrderView extends ControlView {
+  /** Its provider's logins, first called first. */
+  readonly order: readonly string[]
 }
 
 /**
@@ -176,7 +193,7 @@ function moved(order: readonly string[], login: string, step: -1 | 1): string[] 
  * @param arrows - the login, its provider's order, and how to change it
  * @returns the two buttons, or nothing for a provider's only login
  */
-function OrderArrows(arrows: AccountActionsView): ReactElement | null {
+export function OrderArrows(arrows: OrderView): ReactElement | null {
   const { account, order, write, busy } = arrows
   if (order.length <= 1) return null
   const position = order.indexOf(account.provider)
@@ -192,7 +209,7 @@ function OrderArrows(arrows: AccountActionsView): ReactElement | null {
     <div className="join">
       <button
         type="button"
-        className="btn btn-xs join-item"
+        className="btn btn-sm join-item"
         aria-label={`Call ${account.provider} earlier`}
         disabled={busy || position <= 0}
         onClick={() => {
@@ -203,7 +220,7 @@ function OrderArrows(arrows: AccountActionsView): ReactElement | null {
       </button>
       <button
         type="button"
-        className="btn btn-xs join-item"
+        className="btn btn-sm join-item"
         aria-label={`Call ${account.provider} later`}
         disabled={busy || position >= order.length - 1}
         onClick={() => {
@@ -216,83 +233,122 @@ function OrderArrows(arrows: AccountActionsView): ReactElement | null {
   )
 }
 
+/** The pauses the Accounts page offers: the length in minutes, and its label (#432). */
+const PAUSES: readonly { readonly minutes: number; readonly label: string }[] = [
+  { minutes: 15, label: '15 min' },
+  { minutes: 60, label: '1 h' },
+  { minutes: 240, label: '4 h' }
+]
+
 /**
- * An editor's actions on one login.
+ * The buttons that pause a login for 15 minutes, an hour or four hours (#432).
  *
- * @param actions - the login, and how to change it
- * @returns the buttons, and the label field while it is open
+ * @param pause - the login, how to change it, and whether a change is running
+ * @returns the buttons
  */
-export function AccountActions(actions: AccountActionsView): ReactElement {
-  const { account, write } = actions
-  const { place } = account
-  const [labelling, setLabelling] = useState(false)
-  const [label, setLabel] = useState(account.label ?? '')
-  const disabled = place?.disabled === true
+export function PauseButtons(pause: ControlView): ReactElement {
+  const { account, write, busy } = pause
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1">
-        <OrderArrows {...actions} />
+    <div className="join">
+      <span className="join-item flex items-center px-2 text-xs text-base-content/60">Pause</span>
+      {PAUSES.map((choice) => (
         <button
+          key={choice.minutes}
           type="button"
-          className="btn btn-xs"
-          disabled={actions.busy}
+          className="btn btn-sm join-item"
+          aria-label={`Pause ${account.provider} for ${choice.label}`}
+          disabled={busy}
           onClick={() => {
-            write({
-              kind: 'disabled',
-              login: account.provider,
-              disabled: !disabled,
-              confirm: false
-            })
+            write({ kind: 'pause', login: account.provider, minutes: choice.minutes })
           }}
         >
-          {disabled ? 'Enable' : 'Disable'}
+          {choice.label}
         </button>
-        <button
-          type="button"
-          className="btn btn-xs"
-          onClick={() => {
-            setLabelling(!labelling)
-          }}
-        >
-          Label…
-        </button>
-        {account.cooldowns.length === 0 ? null : (
-          <button
-            type="button"
-            className="btn btn-xs"
-            disabled={actions.busy}
-            onClick={() => {
-              write({ kind: 'cooldowns', login: account.provider })
-            }}
-          >
-            End cooldowns
-          </button>
-        )}
-      </div>
-      {labelling ? (
-        <div className="flex gap-2">
-          <input
-            className="input input-xs w-48"
-            aria-label={`Label for ${account.provider}`}
-            placeholder="work, personal…"
-            value={label}
-            onChange={(event) => {
-              setLabel(event.target.value)
-            }}
-          />
-          <button
-            type="button"
-            className="btn btn-xs"
-            disabled={actions.busy}
-            onClick={() => {
-              write({ kind: 'label', login: account.provider, label })
-              setLabelling(false)
-            }}
-          >
-            Save
-          </button>
-        </div>
-      ) : null}
+      ))}
     </div>
+  )
+}
+
+/**
+ * The button that ends a login's cooldowns now, whatever the reason.
+ *
+ * @param end - the login, and how to change it
+ * @returns the button
+ */
+export function EndNowButton(end: ControlView): ReactElement {
+  const { account, write, busy } = end
+  return (
+    <button
+      type="button"
+      className="btn btn-sm"
+      disabled={busy}
+      onClick={() => {
+        write({ kind: 'cooldowns', login: account.provider })
+      }}
+    >
+      End now
+    </button>
+  )
+}
+
+/**
+ * The switch that routes through a login, or turns routing away from it: the one way to take a
+ * login out of routing (`routing.logins.disabled`).
+ *
+ * @param routing - the login, and how to change it
+ * @returns the switch, with what it does
+ */
+export function RoutingSwitch(routing: ControlView): ReactElement {
+  const { account, write, busy } = routing
+  const routed = !isDisabled(account)
+  return (
+    <label className="label cursor-pointer justify-start gap-3">
+      <input
+        type="checkbox"
+        className="toggle toggle-success"
+        checked={routed}
+        disabled={busy}
+        aria-label={`Route through ${account.provider}`}
+        onChange={() => {
+          write({ kind: 'disabled', login: account.provider, disabled: routed, confirm: false })
+        }}
+      />
+      <span className="text-sm">
+        {routed ? 'Routed through this login' : 'Off: routing never calls this login'}
+      </span>
+    </label>
+  )
+}
+
+/**
+ * The field that labels a login: what the operator calls it, shown here and in the TUI.
+ *
+ * @param field - the login, and how to change it
+ * @returns the field and its Save button
+ */
+export function LabelField(field: ControlView): ReactElement {
+  const { account, write, busy } = field
+  const [label, setLabel] = useState(account.label ?? '')
+  return (
+    <form
+      className="flex flex-wrap gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        write({ kind: 'label', login: account.provider, label })
+      }}
+    >
+      <input
+        className="input input-sm w-48"
+        aria-label={`Label for ${account.provider}`}
+        placeholder="work, personal…"
+        value={label}
+        onChange={(event) => {
+          setLabel(event.target.value)
+        }}
+      />
+      <button type="submit" className="btn btn-sm" disabled={busy}>
+        Save
+      </button>
+    </form>
   )
 }
