@@ -20,8 +20,9 @@ const MS_PER_HOUR = 3_600_000
 /** Milliseconds in a day. */
 const MS_PER_DAY = 86_400_000
 
-/** How each rolling window reads in the pace text. */
-const ROLLING_TEXT: Readonly<Record<Exclude<StatsWindow, 'today'>, string>> = {
+/** How each window reads in the pace text. */
+const PERIOD_TEXT: Readonly<Record<StatsWindow, string>> = {
+  today: 'today',
   week: 'over the last 7 days',
   all: 'over the last 30 days'
 }
@@ -103,8 +104,7 @@ export function paceOf(input: PaceInput): Pace | undefined {
  */
 export function paceText(pace: Pace | undefined, budget: number, window: StatsWindow): string {
   if (pace === undefined) return 'too early to project'
-  if (window === 'today') {
-    return `on pace for ${dollars(pace.projected)} of ${dollars(budget)} today`
-  }
-  return `${dollars(pace.projected)} of ${dollars(budget)} ${ROLLING_TEXT[window]}`
+  // The pace says whether it projects, so the text and the maths can't disagree (#471 review).
+  const amounts = `${dollars(pace.projected)} of ${dollars(budget)} ${PERIOD_TEXT[window]}`
+  return pace.projecting ? `on pace for ${amounts}` : amounts
 }
