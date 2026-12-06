@@ -176,7 +176,7 @@ export interface RequestMinute {
   /** The served model, or for a rejected request the one it named (`''` when unread). */
   readonly model: string
   readonly outcome: string
-  /** A rejected request's HTTP status; 0 for any other. */
+  /** A rejected or failed request's HTTP status; 0 for any other, and for a stream that failed. */
   readonly status: number
   readonly requests: number
   readonly durationMsTotal: number
