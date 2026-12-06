@@ -42,7 +42,11 @@ import type { ChatCompletionRequest } from '@proxy/openai/schemas'
 import { convertTools } from '@proxy/openai/tools'
 import { chatRequestRejection, logValidatedChatRequest } from '@proxy/openai/validate'
 import { getAvailableModels, getEnabledModels } from '@proxy/pi/registry'
-import { beginActiveRequest, requestOutcome } from '@proxy/server/active-requests'
+import {
+  type ActiveRequestHandle,
+  beginActiveRequest,
+  requestOutcome
+} from '@proxy/server/active-requests'
 import { decidedEffortField } from '@proxy/server/alias-effort'
 import { type AnswerFormat, chatFormat } from '@proxy/server/answer-formats'
 import {
@@ -351,6 +355,22 @@ export type ChatRunner = (
 ) => Promise<Response>
 
 /**
+ * Settles a chat request's record once its dispatch returned: failed unless it answered `2xx`,
+ * with the status it answered, which the stats keep for a failed one (`no-path-failures`, #462).
+ *
+ * @param active - the request's record
+ * @param answered - the dispatch's answer, or `undefined` when it threw
+ * @param signal - the client's disconnect signal
+ */
+function settleChat(
+  active: ActiveRequestHandle,
+  answered: Response | undefined,
+  signal: AbortSignal
+): void {
+  active.settled(requestOutcome(answered?.ok !== true, signal), Date.now(), answered?.status)
+}
+
+/**
  * Runs a validated chat request: resolves the model or alias, checks upstream auth, inlines remote
  * images, builds the pi context, then runs it on the model or the alias's fallback chain
  * (`chat-dispatch.ts`, #67), answering in the shape's format.
@@ -448,8 +468,8 @@ async function runChat(
   // The client's disconnect only. The dispatch reads it to tell a client that left from an
   // upstream failure; the upstream timeout gets its own signal in pi/complete.ts.
   const signal = context.get('abortController').signal
-  // A dispatch that throws ends the request as failed.
-  let failed = true
+  // A dispatch that throws ends the request as failed, with no status.
+  let answered: Response | undefined
   try {
     const response = await dispatchChat(context, {
       requestId,
@@ -467,10 +487,10 @@ async function runChat(
       defaultReasoningEffort: config.defaultReasoningEffort,
       active
     })
-    failed = !response.ok
+    answered = response
     return response
   } finally {
-    active.settled(requestOutcome(failed, signal))
+    settleChat(active, answered, signal)
   }
 }
 
