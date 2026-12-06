@@ -1,14 +1,17 @@
 /**
- * The Overview's cards (#439) besides the traffic: what needs attention, each login's quota
+ * The Overview's panels (#439) besides the traffic: what needs attention, each login's quota
  * windows, the budgets, the latest changes, the proxy's facts, and the first steps for a proxy
  * with no login yet.
  *
  * @packageDocumentation
  */
 
-import type { Finding, StatsWindow } from '@proxy/admin/web/api'
+import type { Account, Finding, StatsWindow, Status } from '@proxy/admin/web/api'
+import { baseUrlOf } from '@proxy/admin/web/connect-snippets'
 import { findingLink } from '@proxy/admin/web/finding-links'
 import { compactDuration, dayTime, dollars, percent } from '@proxy/admin/web/format'
+import { Icon, type IconName } from '@proxy/admin/web/icons'
+import { CopyButton, Hint, Panel, Pill } from '@proxy/admin/web/kit'
 import { barColor } from '@proxy/admin/web/pages/stats-projects'
 import { useAccounts, useActivity, useDoctor, useStatus, useUsage } from '@proxy/admin/web/queries'
 import { pageHash } from '@proxy/admin/web/router'
@@ -24,46 +27,59 @@ const HIGH_USE = 0.8
 const FULL = 100
 
 /**
- * One of the Overview's cards: a title, a line under it, a link to the full page, and its body.
+ * A panel head's link button, to the page that holds the full list.
  *
- * @param card - what it shows
- * @param card.title - its title
- * @param card.note - the line under it
- * @param card.more - the full page's link, if it has one
- * @param card.children - its body
- * @returns the card
+ * @param link - where it leads and what it says
+ * @param link.href - the page's hash
+ * @param link.label - the button's words
+ * @returns the button
  */
-function Card(card: {
-  readonly title: string
-  readonly note?: string
-  readonly more?: { readonly href: string; readonly label: string }
-  readonly children: ReactNode
-}): ReactElement {
+function ActionLink(link: { readonly href: string; readonly label: string }): ReactElement {
   return (
-    <section aria-label={card.title} className="flex flex-col gap-2 rounded-box bg-base-100 p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">{card.title}</h2>
-          {card.note === undefined ? null : (
-            <p className="text-xs text-base-content/60">{card.note}</p>
-          )}
-        </div>
-        {card.more === undefined ? null : (
-          <a className="btn btn-ghost btn-xs" href={card.more.href}>
-            {card.more.label}
-          </a>
-        )}
-      </div>
-      {card.children}
-    </section>
+    <a className="btn btn-sm border-line bg-raise" href={link.href}>
+      {link.label}
+    </a>
   )
 }
 
-/** Each severity's dot. */
-const SEVERITY_DOTS: Readonly<Record<Finding['severity'], string>> = {
-  error: 'text-error',
-  warning: 'text-warning',
-  advice: 'text-info'
+/** Each finding's severity: its icon and color. */
+const SEVERITY: Readonly<Record<Finding['severity'], { icon: IconName; className: string }>> = {
+  error: { icon: 'alert', className: 'text-error' },
+  warning: { icon: 'alert-circle', className: 'text-warning' },
+  advice: { icon: 'info', className: 'text-info' }
+}
+
+/**
+ * One finding row: its severity, its words, and the page that acts on it.
+ *
+ * @param row - the finding
+ * @param row.finding - the finding
+ * @returns the row
+ */
+function AttentionRow(row: { readonly finding: Finding }): ReactElement {
+  const { finding } = row
+  const link = findingLink(finding)
+  const severity = SEVERITY[finding.severity]
+  return (
+    <li className="flex items-start gap-3 border-b border-line py-2.5 last:border-b-0">
+      <span
+        className={`grid size-7 shrink-0 place-items-center rounded-lg bg-raise ${severity.className}`}
+      >
+        <Icon name={severity.icon} className="size-4" />
+      </span>
+      <span className="grow pt-1 text-sm">{finding.message}</span>
+      {link === undefined ? null : (
+        <a
+          className="btn btn-ghost btn-sm text-primary"
+          href={link}
+          aria-label={`Open ${finding.check}`}
+        >
+          Open
+          <Icon name="arrow-r" className="size-3.5" />
+        </a>
+      )}
+    </li>
+  )
 }
 
 /**
@@ -71,7 +87,7 @@ const SEVERITY_DOTS: Readonly<Record<Finding['severity'], string>> = {
  *
  * @param card - the window
  * @param card.statsWindow - the window the doctor judges
- * @returns the card
+ * @returns the panel
  */
 export function AttentionCard(card: { readonly statsWindow: StatsWindow }): ReactElement {
   const doctor = useDoctor(card.statsWindow)
@@ -82,92 +98,129 @@ export function AttentionCard(card: { readonly statsWindow: StatsWindow }): Reac
   ]
   const more = open.length - ATTENTION_SHOWN
   return (
-    <Card
+    <Panel
+      icon="alert"
+      tone="red"
       title="Needs attention"
-      note={`${String(open.length)} open finding${open.length === 1 ? '' : 's'} · errors and warnings`}
-      more={{ href: pageHash('doctor'), label: 'Full doctor' }}
+      sub={`${String(open.length)} open finding${open.length === 1 ? '' : 's'} · errors and warnings`}
+      actions={
+        <a className="btn btn-sm border-line bg-raise" href={pageHash('doctor')}>
+          <Icon name="shield" className="size-3.5" />
+          Full doctor
+        </a>
+      }
     >
       {open.length === 0 ? (
         <p className="text-sm text-base-content/60">Nothing needs attention.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {open.slice(0, ATTENTION_SHOWN).map((finding) => {
-            const link = findingLink(finding)
-            return (
-              <li
-                key={`${finding.check}-${finding.subject ?? ''}`}
-                className="flex items-start gap-2"
-              >
-                <span
-                  className={`mt-1.5 size-2 shrink-0 rounded-full bg-current ${SEVERITY_DOTS[finding.severity]}`}
-                />
-                <span className="grow text-sm">{finding.message}</span>
-                {link === undefined ? null : (
-                  <a
-                    className="btn btn-ghost btn-xs"
-                    href={link}
-                    aria-label={`Open ${finding.check}`}
-                  >
-                    Open →
-                  </a>
-                )}
-              </li>
-            )
-          })}
+        <ul>
+          {open.slice(0, ATTENTION_SHOWN).map((finding) => (
+            <AttentionRow key={`${finding.check}-${finding.subject ?? ''}`} finding={finding} />
+          ))}
         </ul>
       )}
-      {more > 0 ? (
-        <p className="text-xs text-base-content/60">{more} more on the Doctor page.</p>
-      ) : null}
-    </Card>
+      {more > 0 ? <Hint>{`${String(more)} more on the Doctor page.`}</Hint> : null}
+    </Panel>
   )
 }
 
 /**
- * Shows each login's tightest quota window, with a link to its card.
+ * One quota window's bar: its name, how much of it is used, and the bar.
  *
- * @returns the card
+ * @param bar - the window
+ * @param bar.name - the window's name
+ * @param bar.used - the share of it used
+ * @param bar.warn - whether the bar is a warning
+ * @returns the bar
+ */
+function WindowBar(bar: {
+  readonly name: string
+  readonly used: number
+  readonly warn: boolean
+}): ReactElement {
+  return (
+    <div className="grid gap-0.5">
+      <div className="flex justify-between gap-2 text-xs text-base-content/60">
+        <span>{bar.name}</span>
+        <span className="font-mono">{percent(bar.used)} used</span>
+      </div>
+      <progress
+        className={`progress h-1.5 ${bar.warn ? 'progress-warning' : 'progress-success'}`}
+        value={Math.round(Math.min(bar.used, 1) * FULL)}
+        max={FULL}
+      />
+    </div>
+  )
+}
+
+/**
+ * One login's quota: its name, its tightest window's free share, and a bar per window.
+ *
+ * @param row - the login
+ * @param row.account - the login
+ * @returns the row
+ */
+function LoginWindows(row: { readonly account: Account }): ReactElement {
+  const { account } = row
+  const windows = account.quota?.windows ?? []
+  const fullest = windows.toSorted((left, right) => right.used - left.used)[0]
+  return (
+    <li className="grid gap-1.5 text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <a
+          className="truncate font-mono text-[12.5px] font-medium hover:text-primary hover:underline"
+          href={pageHash('accounts', account.provider)}
+        >
+          {account.provider}
+        </a>
+        <span className="font-mono text-xs whitespace-nowrap text-base-content/60">
+          {fullest === undefined
+            ? 'not reported yet'
+            : `${percent(Math.max(0, 1 - fullest.used))} free`}
+        </span>
+      </div>
+      {windows.map((window) => (
+        <WindowBar
+          key={window.name}
+          name={window.name}
+          used={window.used}
+          warn={window.used > HIGH_USE || account.belowReserve !== null}
+        />
+      ))}
+    </li>
+  )
+}
+
+/**
+ * Shows each login's quota windows, with a link to its card.
+ *
+ * @returns the panel
  */
 export function WindowsCard(): ReactElement {
   const accounts = useAccounts()
   const logins = accounts.data ?? []
   return (
-    <Card
+    <Panel
+      icon="clock"
+      tone="blue"
       title="Windows now"
-      note="each login’s fullest quota window, as its responses reported it"
-      more={{ href: pageHash('accounts'), label: 'Accounts' }}
+      sub="each login’s quota windows, as its responses reported them"
+      actions={<ActionLink href={pageHash('accounts')} label="Accounts" />}
     >
       {logins.length === 0 ? (
         <p className="text-sm text-base-content/60">No login yet.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {logins.map((account) => {
-            const fullest = (account.quota?.windows ?? []).toSorted(
-              (left, right) => right.used - left.used
-            )[0]
-            return (
-              <li key={account.provider} className="flex flex-col gap-1 text-sm">
-                <div className="flex justify-between gap-2">
-                  <span className="truncate font-mono">{account.provider}</span>
-                  <span className="text-base-content/60">
-                    {fullest === undefined
-                      ? 'not reported yet'
-                      : `${percent(fullest.used)} of ${fullest.name}`}
-                  </span>
-                </div>
-                {fullest === undefined ? null : (
-                  <progress
-                    className={`progress ${fullest.used > HIGH_USE || account.belowReserve !== null ? 'progress-warning' : 'progress-success'}`}
-                    value={Math.round(fullest.used * FULL)}
-                    max={FULL}
-                  />
-                )}
-              </li>
-            )
-          })}
+        <ul className="flex flex-col gap-3">
+          {logins.map((account) => (
+            <LoginWindows key={account.provider} account={account} />
+          ))}
         </ul>
       )}
-    </Card>
+      <Hint>
+        Bars are the provider’s own window fill, read from its usage endpoint. Open a login to test
+        or reconfigure it.
+      </Hint>
+    </Panel>
   )
 }
 
@@ -176,7 +229,7 @@ export function WindowsCard(): ReactElement {
  *
  * @param card - the window
  * @param card.statsWindow - the window the spend is over
- * @returns the card
+ * @returns the panel
  */
 export function BudgetsCard(card: { readonly statsWindow: StatsWindow }): ReactElement {
   const usage = useUsage(card.statsWindow)
@@ -184,27 +237,31 @@ export function BudgetsCard(card: { readonly statsWindow: StatsWindow }): ReactE
     project.budget_usd === null ? [] : [{ ...project, budget: project.budget_usd }]
   )
   return (
-    <Card
+    <Panel
+      icon="wallet"
+      tone="teal"
       title="Budget watch"
-      note="report-only · the proxy never refuses a request over a budget"
-      more={{ href: pageHash('stats'), label: 'All projects' }}
+      sub="report-only · the proxy never refuses a request over a budget"
+      actions={<ActionLink href={pageHash('stats')} label="All projects" />}
     >
       {budgeted.length === 0 ? (
         <p className="text-sm text-base-content/60">No project has a budget for this window.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {budgeted.map((project) => {
             const spent = project.cost_usd / project.budget
             return (
-              <li key={project.project} className="flex flex-col gap-1 text-sm">
+              <li key={project.project} className="grid gap-1.5 text-sm">
                 <div className="flex justify-between gap-2">
-                  <span className="truncate font-mono">{project.project}</span>
-                  <span className="text-base-content/60">
+                  <span className="truncate font-mono text-[12.5px] font-medium">
+                    {project.project}
+                  </span>
+                  <span className="font-mono text-xs whitespace-nowrap text-base-content/60">
                     {dollars(project.cost_usd)} of {dollars(project.budget)} est
                   </span>
                 </div>
                 <progress
-                  className={`progress ${barColor(spent)}`}
+                  className={`progress h-1.5 ${barColor(spent)}`}
                   value={Math.min(FULL, Math.round(spent * FULL))}
                   max={FULL}
                 />
@@ -213,33 +270,36 @@ export function BudgetsCard(card: { readonly statsWindow: StatsWindow }): ReactE
           })}
         </ul>
       )}
-    </Card>
+    </Panel>
   )
 }
 
 /**
  * Lists the latest changes from the record of changes.
  *
- * @returns the card
+ * @returns the panel
  */
 export function RecentChangesCard(): ReactElement {
   const activity = useActivity()
   const entries = (activity.data?.pages[0]?.entries ?? []).slice(0, CHANGES_SHOWN)
   return (
-    <Card
+    <Panel
+      icon="history"
+      tone="slate"
       title="Recent changes"
-      note="who changed what, and when"
-      more={{ href: pageHash('activity'), label: 'Full log' }}
+      sub="who changed routing, and when"
+      actions={<ActionLink href={pageHash('activity')} label="Full log" />}
     >
       {entries.length === 0 ? (
         <p className="text-sm text-base-content/60">No changes recorded yet.</p>
       ) : (
-        <ul className="flex flex-col gap-2 text-sm">
+        <ul className="flex flex-col text-sm">
           {entries.map((change) => (
-            <li key={change.id} className="flex flex-col">
+            <li key={change.id} className="grid gap-0.5 border-b border-line py-2 last:border-b-0">
               <span>
-                {change.actor}{' '}
+                {change.actor}
                 <span className="text-base-content/60">
+                  {' '}
                   · {change.action} {change.target} · {dayTime(change.at)}
                 </span>
               </span>
@@ -252,46 +312,112 @@ export function RecentChangesCard(): ReactElement {
           ))}
         </ul>
       )}
-    </Card>
+    </Panel>
   )
 }
 
 /**
- * Shows the proxy's facts: where it listens, proxy auth, uptime and the models exposed.
+ * One proxy fact: its name, and its value with a copy button when it has one.
  *
- * @returns the card
+ * @param fact - the name, the value and what to copy
+ * @param fact.label - the fact's name
+ * @param fact.copy - the text the copy button copies, if any
+ * @param fact.children - the value
+ * @returns the row
  */
-export function ProxyCard(): ReactElement {
-  const status = useStatus()
-  const data = status.data
+function Fact(fact: {
+  readonly label: string
+  readonly copy?: string
+  readonly children: ReactNode
+}): ReactElement {
   return (
-    <Card title="Proxy" note="this page never holds the proxy token">
-      {data === undefined ? null : (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-base-content/60">listens on</dt>
-          <dd className="font-mono">{data.address}</dd>
-          <dt className="text-base-content/60">proxy auth</dt>
-          <dd>{data.proxyAuth === 'token' ? 'token required' : 'off'}</dd>
-          <dt className="text-base-content/60">uptime</dt>
-          <dd>{compactDuration(data.uptimeMs)}</dd>
-          <dt className="text-base-content/60">models</dt>
-          <dd>
-            {String(data.exposed)} exposed of {data.available} available
-          </dd>
-          <dt className="text-base-content/60">version</dt>
-          <dd>{data.version}</dd>
-        </dl>
-      )}
-    </Card>
+    <div className="flex items-center justify-between gap-3 border-b border-line py-2 text-[12.5px] last:border-b-0">
+      <dt className="text-base-content/60">{fact.label}</dt>
+      <dd className="flex min-w-0 items-center gap-1.5 text-right font-mono text-xs">
+        {fact.children}
+        {fact.copy === undefined ? null : (
+          <CopyButton text={fact.copy} label={fact.label} compact />
+        )}
+      </dd>
+    </div>
   )
 }
 
+/**
+ * The proxy's facts: its base URL, where it listens, proxy auth, uptime and the models exposed.
+ *
+ * @param card - the proxy's status
+ * @param card.status - the status
+ * @returns the facts
+ */
+function ProxyFacts(card: { readonly status: Status }): ReactElement {
+  const { status } = card
+  const base = baseUrlOf(status.address, window.location.hostname)
+  return (
+    <>
+      <dl>
+        <Fact label="base URL" copy={base}>
+          {base}
+        </Fact>
+        <Fact label="listens on">{status.address}</Fact>
+        <Fact label="uptime">{compactDuration(status.uptimeMs)}</Fact>
+        <Fact label="proxy auth">
+          {status.proxyAuth === 'token' ? (
+            <Pill kind="info" dot>
+              token required
+            </Pill>
+          ) : (
+            <Pill kind="warn" dot>
+              off
+            </Pill>
+          )}
+        </Fact>
+        <Fact label="models exposed">{`${String(status.exposed)} of ${String(status.available)}`}</Fact>
+        <Fact label="version">{status.version}</Fact>
+      </dl>
+      <Hint>
+        Client configs, model IDs and the token flow are on{' '}
+        <a className="link link-hover text-primary" href={pageHash('connect')}>
+          Connect
+        </a>
+        .
+      </Hint>
+    </>
+  )
+}
+
+/**
+ * Shows the proxy's facts. The admin listener's page never holds the proxy token.
+ *
+ * @returns the panel
+ */
+export function ProxyCard(): ReactElement {
+  const status = useStatus()
+  return (
+    <Panel
+      icon="server"
+      tone="blue"
+      title="Proxy"
+      sub="admin listener · this page never holds the proxy token"
+    >
+      {status.data === undefined ? null : <ProxyFacts status={status.data} />}
+    </Panel>
+  )
+}
+
+/** One first step: its title, how to do it, and the page that does it. */
+interface FirstStep {
+  readonly title: string
+  readonly how: string
+  readonly href: string
+}
+
 /** The first steps, for a proxy with no login. */
-const FIRST_STEPS = [
+const FIRST_STEPS: readonly FirstStep[] = [
   {
     title: 'Add a login',
     how: 'In a terminal: pi-switchboard tui, then n',
-    href: pageHash('logins')
+    href: pageHash('connect')
   },
   {
     title: 'Check it',
@@ -304,16 +430,21 @@ const FIRST_STEPS = [
     how: 'Any OpenAI client: the base URL and a model ID',
     href: pageHash('settings')
   }
-] as const
+]
 
 /**
  * The first steps, shown instead of the Overview while the proxy has no login.
  *
- * @returns the card
+ * @returns the panel
  */
 export function FirstRun(): ReactElement {
   return (
-    <Card title="First run" note="No login yet: four steps to a first routed request">
+    <Panel
+      icon="globe"
+      tone="blue"
+      title="First run"
+      sub="No login yet: four steps to a first routed request"
+    >
       <ol className="flex flex-col gap-3">
         {FIRST_STEPS.map((step, place) => (
           <li key={step.title} className="flex items-start gap-3">
@@ -322,12 +453,13 @@ export function FirstRun(): ReactElement {
               <span className="font-semibold">{step.title}</span>
               <span className="text-sm text-base-content/60">{step.how}</span>
             </div>
-            <a className="btn btn-ghost btn-xs" href={step.href}>
-              Open →
+            <a className="btn btn-ghost btn-sm text-primary" href={step.href}>
+              Open
+              <Icon name="arrow-r" className="size-3.5" />
             </a>
           </li>
         ))}
       </ol>
-    </Card>
+    </Panel>
   )
 }

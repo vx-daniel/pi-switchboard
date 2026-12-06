@@ -1,41 +1,46 @@
 /**
- * The Settings page (#367, phase 2): `proxy-config.json`'s settings, grouped as the console's
- * Settings view groups them (#445): the sections, an "Edited elsewhere" block that links to the
- * pages that edit the rest, a filter by label or key, and "off default only". An editor changes
- * them here; a viewer only reads them. Each row is split out in `settings-rows.tsx`, the reload bar
- * in `settings-reload-bar.tsx`, and the Admin console section in `settings-admin.tsx`.
+ * The Settings page (#367, phase 2, drawn after the mock #445): `proxy-config.json`'s settings,
+ * grouped as the console's Settings view groups them. A sticky index of the sections sits beside
+ * them, above them the summary chips and the filter, then one panel per section, the fields edited
+ * elsewhere, and the config file. An editor changes the settings here; a viewer only reads them.
+ * Each row is in `settings-rows.tsx`, the index in `settings-index.tsx`, the reload bar in
+ * `settings-reload-bar.tsx`, and the Admin console facts in `settings-admin.tsx`.
  *
  * @packageDocumentation
  */
 
-import { ApiError, putSetting, reloadProxy, type Settings } from '@proxy/admin/web/api'
+import {
+  ApiError,
+  putSetting,
+  reloadProxy,
+  type Setting,
+  type Settings
+} from '@proxy/admin/web/api'
+import { CopyButton, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { SETTINGS_KEY, useSettings } from '@proxy/admin/web/queries'
 import { type PageView, settingRowId, useHashDetail } from '@proxy/admin/web/router'
 import { AdminFacts, AdminNote } from '@proxy/admin/web/settings-admin'
 import { ELSEWHERE_FIELDS, ElsewhereSection } from '@proxy/admin/web/settings-elsewhere'
-import { matchesQuery, type SettingFilter, visibleSettings } from '@proxy/admin/web/settings-filter'
-import { SettingsFilterBar } from '@proxy/admin/web/settings-filter-bar'
+import {
+  isChangedFromDefault,
+  isWaitingForReload,
+  matchesQuery,
+  type SettingFilter,
+  visibleSettings
+} from '@proxy/admin/web/settings-filter'
+import { SettingsFilterBar, SettingsSummary } from '@proxy/admin/web/settings-filter-bar'
+import {
+  type IndexEntry,
+  jumpTo,
+  SECTIONS,
+  type SectionLook,
+  SettingsIndex
+} from '@proxy/admin/web/settings-index'
 import { type ReloadState, ReloadBar } from '@proxy/admin/web/settings-reload-bar'
-import { SettingRow } from '@proxy/admin/web/settings-rows'
+import { isEditedRow, SettingRow } from '@proxy/admin/web/settings-rows'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useEffect, useState } from 'react'
-
-/** The sections, in the console's order, with their headings. */
-const SECTIONS = [
-  { id: 'server', title: 'Server' },
-  { id: 'features', title: 'Features' },
-  { id: 'auth', title: 'Proxy auth' },
-  { id: 'models', title: 'Models' },
-  { id: 'routing', title: 'Routing' },
-  { id: 'admin', title: 'Admin console' }
-] as const
-
-/** When a section's settings apply, as the page says it. */
-const APPLIES = {
-  live: 'applies to the next request',
-  restart: 'applies on a reload'
-} as const
 
 /** Asked before the proxy reloads: what it does to requests in flight. */
 const RELOAD_QUESTION =
@@ -44,6 +49,9 @@ const RELOAD_QUESTION =
 /** The config file view's indent: two spaces, narrower on the page than the file's tabs. */
 const FILE_INDENT = 2
 
+/** The sections that hold settings: every section but the one that lists fields edited elsewhere. */
+const SETTING_SECTIONS = SECTIONS.filter((look) => look.id !== 'elsewhere')
+
 /** A change to send: the setting, the value, and whether the operator confirmed it. */
 interface Change {
   readonly key: string
@@ -51,37 +59,165 @@ interface Change {
   readonly confirm: boolean
 }
 
+/** What every settings section needs to draw its rows. */
+interface RowsView {
+  /** Whether the operator may change them. */
+  readonly editor: boolean
+  /** The setting being saved, if one is. */
+  readonly saving: string | undefined
+  /** The setting whose last save was refused, and why. */
+  readonly failed: { readonly key: string; readonly message: string } | undefined
+  /** The setting the address names, if one is. */
+  readonly named: string | undefined
+  /** Sends a change. */
+  readonly save: (change: Change) => void
+}
+
 /**
- * Shows the config file as the proxy reads it, the token masked.
+ * Shows the config file as the proxy reads it, the token masked, with a copy button.
  *
  * @param view - the file
  * @param view.file - its fields; `null` without a usable file
- * @returns the section
+ * @returns the panel
  */
 function ConfigFile(view: { readonly file: Record<string, unknown> | null }): ReactElement {
+  const text = view.file === null ? null : JSON.stringify(view.file, null, FILE_INDENT)
   return (
-    <section aria-labelledby="config-file" className="rounded-box bg-base-100 px-4 py-2">
-      <h2
-        id="config-file"
-        className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
+    <div role="region" aria-label="Config file" id="settings-file" className="scroll-mt-4">
+      <Panel
+        icon="file"
+        tone="slate"
+        title="Config file"
+        sub="what these settings write to proxy-config.json · every field, the token masked"
+        actions={text === null ? undefined : <CopyButton text={text} label="config file" />}
       >
-        CONFIG FILE · AS THE PROXY READS IT, THE TOKEN MASKED
-      </h2>
-      {view.file === null ? (
-        <p className="py-2 text-sm text-base-content/60">
-          There is no usable config file: pi-switchboard runs on its defaults.
-        </p>
-      ) : (
-        <pre className="overflow-x-auto py-2 font-mono text-xs">
-          {JSON.stringify(view.file, null, FILE_INDENT)}
-        </pre>
-      )}
-    </section>
+        {text === null ? (
+          <p className="text-sm text-base-content/60">
+            There is no usable config file: pi-switchboard runs on its defaults.
+          </p>
+        ) : (
+          <pre className="max-h-[420px] overflow-auto rounded-box border border-line bg-base-200 p-3 font-mono text-xs">
+            {text}
+          </pre>
+        )}
+      </Panel>
+    </div>
   )
 }
 
 /**
- * Shows the settings: the filter, the sections, the block that links elsewhere, and the file.
+ * The section's tags in its panel's head: when its settings apply, and how many it shows.
+ *
+ * @param tags - the section's application and its row count
+ * @param tags.applies - whether its settings apply on a reload or on the next request
+ * @param tags.count - how many settings the page shows in it
+ * @returns the tags
+ */
+function SectionTags(tags: {
+  readonly applies: 'restart' | 'live'
+  readonly count: number
+}): ReactElement {
+  return (
+    <>
+      <span className="badge badge-outline badge-sm font-mono">
+        {tags.applies === 'restart' ? 'restart' : 'next request'}
+      </span>
+      <span className="badge badge-sm font-mono">{tags.count}</span>
+    </>
+  )
+}
+
+/**
+ * One section: its panel, with a row per setting the filter keeps, and for the Admin console its
+ * facts and note.
+ *
+ * @param section - the section, its rows, the settings and what the rows do
+ * @param section.look - the section
+ * @param section.rows - the settings the filter keeps in it
+ * @param section.settings - the page's data
+ * @param section.view - what the rows need
+ * @returns the section
+ */
+function SettingsSection(section: {
+  readonly look: SectionLook
+  readonly rows: readonly Setting[]
+  readonly settings: Settings
+  readonly view: RowsView
+}): ReactElement {
+  const { look, rows, settings, view } = section
+  return (
+    <div id={`settings-${look.id}`} className="scroll-mt-4">
+      <Panel
+        icon={look.icon}
+        tone={look.tone}
+        title={look.title}
+        sub={look.sub}
+        actions={<SectionTags applies={look.applies} count={rows.length} />}
+      >
+        {rows.map((setting) => (
+          <SettingRow
+            key={setting.key}
+            setting={setting}
+            tone={look.tone}
+            icon={look.icon}
+            editor={view.editor}
+            busy={view.saving === setting.key}
+            error={view.failed?.key === setting.key ? view.failed.message : undefined}
+            named={view.named === setting.key}
+            save={(value) => {
+              view.save({ key: setting.key, value, confirm: false })
+            }}
+          />
+        ))}
+        {look.id === 'admin' ? (
+          <>
+            <AdminFacts enabled={settings.adminEnabled} githubUrl={settings.githubUrl} />
+            <AdminNote owners={settings.owners} address={settings.adminAddress} />
+          </>
+        ) : null}
+      </Panel>
+    </div>
+  )
+}
+
+/**
+ * The index's entries: each section's count, its waiting and edited settings, and whether the
+ * filter keeps any of it.
+ *
+ * @param settings - the page's data
+ * @param visible - the settings the filter keeps
+ * @param elsewhere - how many fields edited elsewhere the filter keeps
+ * @returns one entry per section, in order
+ */
+function indexEntries(
+  settings: Settings,
+  visible: readonly Setting[],
+  elsewhere: number
+): IndexEntry[] {
+  return SECTIONS.map((look) => {
+    if (look.id === 'elsewhere') {
+      return {
+        look,
+        count: ELSEWHERE_FIELDS.length,
+        waiting: 0,
+        edited: 0,
+        shown: elsewhere > 0
+      }
+    }
+    const all = settings.settings.filter((setting) => setting.section === look.id)
+    return {
+      look,
+      count: all.length,
+      waiting: all.filter(isWaitingForReload).length,
+      edited: all.filter(isEditedRow).length,
+      shown: visible.some((setting) => setting.section === look.id)
+    }
+  })
+}
+
+/**
+ * Shows the settings: the summary, the filter, the sections with their index, the block that links
+ * elsewhere, and the file.
  *
  * @param view - the settings and what the operator may do
  * @param view.settings - the page's data
@@ -114,6 +250,13 @@ function SettingsView(view: {
     ? []
     : ELSEWHERE_FIELDS.filter((field) => matchesQuery(field, filter.query))
   const filtering = filter.query.trim() !== '' || filter.offOnly
+  const rows: RowsView = {
+    editor: view.editor,
+    saving: view.saving,
+    failed: view.failed,
+    named,
+    save: view.save
+  }
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-base-content/60">
@@ -127,6 +270,12 @@ function SettingsView(view: {
         </div>
       )}
       <ReloadBar pending={settings.pendingRestart} editor={view.editor} reload={view.reload} />
+      <SettingsSummary
+        total={settings.settings.length + ELSEWHERE_FIELDS.length}
+        off={settings.settings.filter(isChangedFromDefault).length}
+        restart={settings.pendingRestart}
+        env={settings.settings.filter((setting) => setting.override !== undefined).length}
+      />
       <SettingsFilterBar
         query={filter.query}
         offOnly={filter.offOnly}
@@ -139,48 +288,31 @@ function SettingsView(view: {
           setFilter({ ...filter, offOnly })
         }}
       />
-      {SECTIONS.map((section) => {
-        const rows = visible.filter((setting) => setting.section === section.id)
-        if (rows.length === 0) return null
-        return (
-          <section
-            key={section.id}
-            aria-labelledby={`section-${section.id}`}
-            className="rounded-box bg-base-100 px-4 py-2"
-          >
-            <h2
-              id={`section-${section.id}`}
-              className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
-            >
-              {section.title.toUpperCase()} · {APPLIES[rows[0]?.applies ?? 'live']}
-            </h2>
-            {rows.map((setting) => (
-              <SettingRow
-                key={setting.key}
-                setting={setting}
-                editor={view.editor}
-                busy={view.saving === setting.key}
-                error={view.failed?.key === setting.key ? view.failed.message : undefined}
-                named={named === setting.key}
-                save={(value) => {
-                  view.save({ key: setting.key, value, confirm: false })
-                }}
+      <div className="grid items-start gap-4 md:grid-cols-[184px_minmax(0,1fr)]">
+        <SettingsIndex
+          entries={indexEntries(settings, visible, elsewhere.length)}
+          onJump={jumpTo}
+        />
+        <div className="flex min-w-0 flex-col gap-7">
+          {SETTING_SECTIONS.map((look) => {
+            const sectionRows = visible.filter((setting) => setting.section === look.id)
+            return sectionRows.length === 0 ? null : (
+              <SettingsSection
+                key={look.id}
+                look={look}
+                rows={sectionRows}
+                settings={settings}
+                view={rows}
               />
-            ))}
-            {section.id === 'admin' ? (
-              <>
-                <AdminFacts enabled={settings.adminEnabled} githubUrl={settings.githubUrl} />
-                <AdminNote owners={settings.owners} address={settings.adminAddress} />
-              </>
-            ) : null}
-          </section>
-        )
-      })}
-      <ElsewhereSection fields={elsewhere} />
-      {filtering && visible.length === 0 && elsewhere.length === 0 ? (
-        <p className="text-sm text-base-content/60">Nothing matches the filter.</p>
-      ) : null}
-      {settings.fileProblem === null ? <ConfigFile file={settings.configFile} /> : null}
+            )
+          })}
+          <ElsewhereSection fields={elsewhere} />
+          {filtering && visible.length === 0 && elsewhere.length === 0 ? (
+            <p className="text-sm text-base-content/60">Nothing matches the filter.</p>
+          ) : null}
+          {settings.fileProblem === null ? <ConfigFile file={settings.configFile} /> : null}
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vite-plus/test'
 
 import { openedSources, renderApp, stubApi, stubEventSource, VIEWER } from './harness'
@@ -143,6 +143,18 @@ const TWO = {
   events: []
 }
 
+/**
+ * The requests table: the page's first table, above the proxy log's.
+ *
+ * @param tables - the tables on the page, in order
+ * @returns the requests table
+ */
+function requestsTable(tables: readonly HTMLElement[]): HTMLElement {
+  const [table] = tables
+  if (table === undefined) throw new Error('the requests table is not shown')
+  return table
+}
+
 describe('the Requests page', () => {
   // Catches a request shown without the chat behind it (alias, model, fallback, outcome).
   test('shows each request with its chat, and the events among them', async () => {
@@ -152,13 +164,13 @@ describe('the Requests page', () => {
     renderApp('#/requests')
 
     const page = within(await screen.findByRole('main'))
-    const table = within(await page.findByRole('table'))
+    const table = within(requestsTable(await page.findAllByRole('table')))
     expect(await table.findByText('/v1/chat/completions', { exact: false })).toBeTruthy()
     expect(table.getByText('quick')).toBeTruthy()
     expect(table.getByText('anthropic/claude-haiku-5-5')).toBeTruthy()
-    expect(table.getByText('attempt 2')).toBeTruthy()
+    expect(table.getByText('attempt 2', { exact: false })).toBeTruthy()
     expect(table.getByText('1.5 s')).toBeTruthy()
-    expect(table.getByText('Listening on http://127.0.0.1:4141')).toBeTruthy()
+    expect(page.getByText('Listening on http://127.0.0.1:4141')).toBeTruthy()
   })
 
   // Catches the page not following the stream, so a new request shows only after a reload.
@@ -166,8 +178,11 @@ describe('the Requests page', () => {
     stubEventSource()
     stubApi({ '/session': VIEWER, '/requests': SNAPSHOT })
     renderApp('#/requests')
-    await within(await screen.findByRole('table')).findByText('quick')
+    await within(requestsTable(await screen.findAllByRole('table'))).findByText('quick')
 
+    await waitFor(() => {
+      expect(openedSources).not.toHaveLength(0)
+    })
     const [source] = openedSources
     act(() => {
       source?.emit('requests', {
@@ -196,7 +211,7 @@ describe('the Requests page', () => {
     stubEventSource()
     stubApi({ '/session': VIEWER, '/requests': SNAPSHOT })
     const rendered = renderApp('#/requests')
-    await within(await screen.findByRole('table')).findByText('quick')
+    await within(requestsTable(await screen.findAllByRole('table'))).findByText('quick')
 
     rendered.unmount()
 
@@ -219,7 +234,7 @@ describe('the Requests page', () => {
     expect(detail.getByText('anthropic/claude-haiku-5-5 · anthropic-2')).toBeTruthy()
     expect(detail.getByText('rate_limit', { exact: false })).toBeTruthy()
     expect(detail.getByText('served', { exact: false })).toBeTruthy()
-    expect(detail.getByText('effort low')).toBeTruthy()
+    expect(detail.getByText('reasoning: low')).toBeTruthy()
     expect(detail.getByText('Message content is not recorded', { exact: false })).toBeTruthy()
   })
 
@@ -255,12 +270,12 @@ describe('the Requests page', () => {
 
     fireEvent.change(await screen.findByLabelText(field), { target: { value } })
 
-    const table = within(page.getByRole('table'))
+    const table = within(requestsTable(page.getAllByRole('table')))
     expect(table.getByText(keeps)).toBeTruthy()
     expect(
       table.queryByText(keeps === 'openai/gpt-5' ? 'anthropic/claude-haiku-5-5' : 'openai/gpt-5')
     ).toBeNull()
-    expect(page.getByText('1 of 2 rows in memory')).toBeTruthy()
+    expect(page.getByText('1 of 2 in memory')).toBeTruthy()
   })
 
   // Catches the text search matching only one field, or case-sensitively: it looks in the model,
@@ -273,7 +288,7 @@ describe('the Requests page', () => {
 
     fireEvent.change(await screen.findByLabelText('Search requests'), { target: { value: 'GPT' } })
 
-    const table = within(page.getByRole('table'))
+    const table = within(requestsTable(page.getAllByRole('table')))
     expect(table.getByText('openai/gpt-5')).toBeTruthy()
     expect(table.queryByText('anthropic/claude-haiku-5-5')).toBeNull()
   })
@@ -306,7 +321,7 @@ describe('the Requests page', () => {
     const page = within(await screen.findByRole('main'))
 
     expect(((await screen.findByLabelText(field)) as HTMLSelectElement).value).toBe(selected)
-    expect(within(page.getByRole('table')).getByText(keeps)).toBeTruthy()
-    expect(page.getByText('1 of 2 rows in memory')).toBeTruthy()
+    expect(within(requestsTable(page.getAllByRole('table'))).getByText(keeps)).toBeTruthy()
+    expect(page.getByText('1 of 2 in memory')).toBeTruthy()
   })
 })

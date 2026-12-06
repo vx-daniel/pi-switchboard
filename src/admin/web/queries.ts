@@ -58,7 +58,7 @@ const CLOCK_MS = 1000
 
 /**
  * Reads the requests, then follows `/admin/api/requests/stream`, which sends them again on each
- * change. Call it once, in the shell; the pages read the same query.
+ * change. The Requests page calls it while it is open; other pages read the same query.
  *
  * @returns the requests query
  */
@@ -84,7 +84,7 @@ export function useFollowedRequests(): UseQueryResult<Requests> {
  *
  * @returns the requests query
  */
-export function useRequests(): UseQueryResult<Requests> {
+function useRequests(): UseQueryResult<Requests> {
   return useQuery({ queryKey: REQUESTS_KEY, queryFn: () => readApi('/requests', RequestsSchema) })
 }
 

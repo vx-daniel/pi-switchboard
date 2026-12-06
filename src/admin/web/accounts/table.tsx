@@ -1,14 +1,16 @@
 /**
- * The Accounts table (#442): one row per login, with its status as routing sees it, its place in
- * its provider's order, its quota windows, its traffic, its last error and its last test. A
- * column header sorts by that column; a login's name opens its drawer.
+ * The Logins table (#442): one row per login, with its status as routing sees it, its place in its
+ * provider's order, its quota windows, its traffic, its last error with when it was last verified,
+ * and its actions menu. A column heading sorts by that column; a login's name opens its drawer.
  *
  * @packageDocumentation
  */
 
+import { type RowActions, RowMenu } from '@proxy/admin/web/account-actions'
 import { QuotaCell } from '@proxy/admin/web/accounts/quota'
 import {
-  type LoginStatus,
+  displayName,
+  identityLine,
   orderText,
   type SortKey,
   type SortState,
@@ -16,33 +18,40 @@ import {
   statusOf
 } from '@proxy/admin/web/accounts/rows'
 import type { Account, LoginTest } from '@proxy/admin/web/api'
-import { dayTime } from '@proxy/admin/web/format'
-import type { ReactElement } from 'react'
+import { DataTable } from '@proxy/admin/web/data-table'
+import { compactDuration, dayTime } from '@proxy/admin/web/format'
+import { Pill, type PillKind } from '@proxy/admin/web/kit'
+import type { ReactElement, ReactNode } from 'react'
 
-/** How each status is colored. */
-const STATUS_BADGE: Readonly<Record<StatusKind, string>> = {
-  ok: 'badge-success',
-  cooling: 'badge-warning',
-  paused: 'badge-info',
-  disabled: 'badge-ghost'
+/** How each status's pill is colored. */
+const PILL_KIND: Readonly<Record<StatusKind, PillKind>> = {
+  ok: 'ok',
+  below: 'warn',
+  cooling: 'bad',
+  paused: 'info',
+  disabled: 'mute'
 }
 
-/** A column heading: its label, and the sort key it sorts by (none for the quota windows). */
+/** A column: its label, the sort key it sorts by (none for a column that does not sort), and whether it holds figures. */
 interface Column {
   readonly label: string
   readonly key: SortKey | undefined
+  readonly numeric?: boolean
 }
 
 /** The columns, in the table's order. */
 const COLUMNS: readonly Column[] = [
   { label: 'Account', key: 'account' },
   { label: 'Status', key: 'status' },
-  { label: 'Order', key: 'order' },
+  { label: 'Order', key: 'order', numeric: true },
   { label: 'Quota windows', key: undefined },
-  { label: 'Served / tried', key: 'served' },
+  { label: 'Served / tried', key: 'served', numeric: true },
   { label: 'Last error', key: 'lastError' },
-  { label: 'Last tested', key: 'tested' }
+  { label: 'Actions', key: undefined }
 ]
+
+/** The columns that hold figures, right-aligned by index. */
+const NUMERIC_COLUMNS = COLUMNS.flatMap((column, index) => (column.numeric === true ? [index] : []))
 
 /**
  * Says how a login's last test went, and when.
@@ -56,74 +65,73 @@ export function testedText(test: LoginTest): string {
 }
 
 /**
- * Says which way a column is sorted, for its `aria-sort`.
+ * A login's status pill: its word, with a dot when it is healthy.
  *
- * @param sort - the sort, when this column is the one sorted
- * @returns the value `aria-sort` takes
+ * @param pill - the login
+ * @param pill.account - the login
+ * @returns the pill
  */
-function ariaSort(sort: SortState | undefined): 'ascending' | 'descending' | 'none' {
-  if (sort === undefined) return 'none'
-  return sort.direction === 'asc' ? 'ascending' : 'descending'
-}
-
-/**
- * Shows a column's heading: a button that sorts by it, with the arrow of the sort, or plain text
- * for a column that does not sort.
- *
- * @param heading - the column, the sort now, and how to sort
- * @param heading.column - the column
- * @param heading.sort - the sort now
- * @param heading.onSort - sorts by a column
- * @returns the heading cell
- */
-function Heading(heading: {
-  readonly column: Column
-  readonly sort: SortState | undefined
-  readonly onSort: (key: SortKey) => void
-}): ReactElement {
-  const { column, sort, onSort } = heading
-  if (column.key === undefined) return <th>{column.label}</th>
-  const key = column.key
-  const sorted = sort?.key === key ? sort : undefined
-  const arrows = { asc: ' ▲', desc: ' ▼' }
-  const arrow = sorted === undefined ? '' : arrows[sorted.direction]
+export function StatusPill(pill: { readonly account: Account }): ReactElement {
+  const status = statusOf(pill.account)
   return (
-    <th aria-sort={ariaSort(sorted)}>
-      <button
-        type="button"
-        className="font-semibold whitespace-nowrap"
-        onClick={() => {
-          onSort(key)
-        }}
-      >
-        {column.label}
-        {arrow}
-      </button>
-    </th>
+    <Pill kind={PILL_KIND[status.kind]} dot={status.kind === 'ok'} title={status.detail ?? ''}>
+      {status.text}
+    </Pill>
   )
 }
 
 /**
- * Shows a login's status: its text, and a badge when it is below its reserve.
+ * Shows a login's status: its pill, and under it the cooldown's time, or the reserve it is below.
  *
- * @param status - the status
- * @param status.status - the login's status
- * @param status.below - whether it is below its reserve
+ * @param cell - the login
+ * @param cell.account - the login
  * @returns the status cell's content
  */
-function StatusBadge(status: {
-  readonly status: LoginStatus
-  readonly below: boolean
-}): ReactElement {
-  const { status: shown, below } = status
+function StatusCell(cell: { readonly account: Account }): ReactElement {
+  const status = statusOf(cell.account)
   return (
-    <div className="flex flex-col items-start gap-1">
-      <span className={`badge badge-sm h-auto whitespace-nowrap ${STATUS_BADGE[shown.kind]}`}>
-        {shown.text}
+    <div className="flex max-w-[190px] flex-col items-start gap-1">
+      <StatusPill account={cell.account} />
+      {status.detail === undefined ? null : (
+        <span className="max-w-full truncate text-xs text-base-content/60" title={status.detail}>
+          {status.detail}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Shows a login's last error, with when it was last verified under it.
+ *
+ * @param cell - the login and the time now
+ * @param cell.account - the login
+ * @param cell.now - the time now
+ * @returns the last error cell's content
+ */
+function LastErrorCell(cell: { readonly account: Account; readonly now: number }): ReactElement {
+  const { account, now } = cell
+  const failure = account.traffic?.lastFailure
+  const test = account.lastTest
+  const verified =
+    test === null || test === undefined
+      ? 'not tested'
+      : `${test.ok ? 'verified' : 'test failed'} ${compactDuration(now - test.testedAt)} ago`
+  return (
+    <div className="flex max-w-[220px] flex-col gap-0.5">
+      {failure === null || failure === undefined ? (
+        <span className="text-xs text-base-content/60">none</span>
+      ) : (
+        <span className="truncate font-mono text-xs text-error">
+          {`${failure.failure ?? 'failed'} · ${compactDuration(now - failure.at)} ago`}
+        </span>
+      )}
+      <span
+        className="truncate text-[11.5px] text-base-content/60"
+        title={test === null || test === undefined ? undefined : testedText(test)}
+      >
+        {verified}
       </span>
-      {below ? (
-        <span className="badge badge-warning badge-soft badge-sm">below reserve</span>
-      ) : null}
     </div>
   )
 }
@@ -131,11 +139,12 @@ function StatusBadge(status: {
 /**
  * Shows one login's row.
  *
- * @param row - the login, the time now, whether it is open, and how to open it
+ * @param row - the login, the time now, whether it is open, how to open it, and its actions
  * @param row.account - the login
  * @param row.now - the time now
  * @param row.open - whether its drawer is open
  * @param row.onOpen - opens its drawer
+ * @param row.actions - what its actions menu can do
  * @returns the row
  */
 function AccountRow(row: {
@@ -143,66 +152,106 @@ function AccountRow(row: {
   readonly now: number
   readonly open: boolean
   readonly onOpen: (provider: string) => void
+  readonly actions: RowActions
 }): ReactElement {
-  const { account, now, open, onOpen } = row
+  const { account, now, open, onOpen, actions } = row
   const traffic = account.traffic
-  const failure = traffic?.lastFailure
+  const name = displayName(account)
+  const openDrawer = (): void => {
+    onOpen(account.provider)
+  }
   return (
-    <tr className={open ? 'active' : undefined}>
-      <td>
+    <tr className={`hover:bg-hover ${open ? 'bg-raise' : ''}`}>
+      <td className="max-w-[230px]">
         <button
           type="button"
-          className="btn btn-ghost btn-sm justify-start font-mono"
+          className="block max-w-full truncate text-left text-[13.5px] font-semibold hover:text-primary"
+          title={name}
           aria-expanded={open}
-          onClick={() => {
-            onOpen(account.provider)
-          }}
+          onClick={openDrawer}
         >
-          {account.provider}
+          {name}
         </button>
-        <div className="flex flex-wrap gap-1 pl-3 text-xs text-base-content/60">
-          {account.label === null ? null : (
-            <span className="badge badge-outline">{account.label}</span>
-          )}
-          <span>{account.type === 'oauth' ? 'subscription' : 'API key'}</span>
+        <div className="mt-0.5 truncate font-mono text-[11.5px] text-base-content/60">
+          {identityLine(account)}
         </div>
       </td>
       <td>
-        <StatusBadge status={statusOf(account)} below={account.belowReserve !== null} />
+        <StatusCell account={account} />
       </td>
-      <td className="font-mono text-xs">{orderText(account)}</td>
+      <td className="text-right font-mono whitespace-nowrap">
+        {orderText(account)}
+        <div className="text-xs text-base-content/60">{account.base}</div>
+      </td>
       <td>
         <QuotaCell account={account} now={now} />
       </td>
-      <td className="font-mono text-xs">
+      <td className="text-right font-mono whitespace-nowrap">
         {traffic === null || traffic === undefined
           ? '—'
           : `${String(traffic.served)} / ${String(traffic.tried)}`}
+        <div className="text-xs text-base-content/60">
+          {traffic?.lastUsedAt === null || traffic?.lastUsedAt === undefined
+            ? ''
+            : `${compactDuration(now - traffic.lastUsedAt)} ago`}
+        </div>
       </td>
-      <td className="text-xs">
-        {failure === null || failure === undefined
-          ? 'none'
-          : `${failure.failure ?? 'failed'} · ${dayTime(failure.at)}`}
+      <td>
+        <LastErrorCell account={account} now={now} />
       </td>
-      <td className="text-xs">
-        {account.lastTest === null || account.lastTest === undefined
-          ? 'never'
-          : testedText(account.lastTest)}
+      <td className="text-right">
+        <RowMenu account={account} onOpen={openDrawer} actions={actions} />
       </td>
     </tr>
   )
 }
 
 /**
+ * A column's heading: a button that sorts by it, showing the arrow of the sort, or the plain label
+ * for a column that does not sort. The button takes the heading's own type, so it reads as one.
+ *
+ * @param heading - the column, the sort now, and how to sort
+ * @param heading.column - the column
+ * @param heading.sort - the sort now
+ * @param heading.onSort - sorts by a column
+ * @returns the heading's content
+ */
+function headingOf(heading: {
+  readonly column: Column
+  readonly sort: SortState | undefined
+  readonly onSort: (key: SortKey) => void
+}): ReactNode {
+  const { column, sort, onSort } = heading
+  if (column.key === undefined) return column.label
+  const key = column.key
+  const sorted = sort?.key === key ? sort : undefined
+  const arrows = { asc: ' ▲', desc: ' ▼' }
+  const arrow = sorted === undefined ? '' : arrows[sorted.direction]
+  return (
+    <button
+      type="button"
+      className="font-[inherit] text-[inherit] tracking-[inherit] uppercase whitespace-nowrap hover:text-base-content"
+      onClick={() => {
+        onSort(key)
+      }}
+    >
+      {column.label}
+      {arrow}
+    </button>
+  )
+}
+
+/**
  * The table.
  *
- * @param table - the rows, the sort, the time now, the open login, and how to sort and open
+ * @param table - the rows, the sort, the time now, the open login, and how to sort, open and act
  * @param table.rows - the logins to show, in order
  * @param table.sort - the sort now
  * @param table.onSort - sorts by a column
  * @param table.now - the time now
  * @param table.open - the login whose drawer is open
  * @param table.onOpen - opens a login's drawer
+ * @param table.actions - what each row's actions menu can do
  * @returns the table, or a note when no login is left
  */
 export function AccountsTable(table: {
@@ -212,33 +261,37 @@ export function AccountsTable(table: {
   readonly now: number
   readonly open: string | undefined
   readonly onOpen: (provider: string) => void
+  readonly actions: RowActions
 }): ReactElement {
-  const { rows, sort, onSort, now, open, onOpen } = table
+  const { rows, sort, onSort, now, open, onOpen, actions } = table
   if (rows.length === 0) {
-    return <p className="p-4 text-base-content/60">No login matches this filter.</p>
+    return (
+      <p className="py-6 text-center text-sm text-base-content/60">No login matches this filter.</p>
+    )
   }
+  const headings = COLUMNS.map((column) => headingOf({ column, sort, onSort }))
+  const direction: 'ascending' | 'descending' =
+    sort?.direction === 'desc' ? 'descending' : 'ascending'
+  const sorted =
+    sort === undefined
+      ? undefined
+      : { column: COLUMNS.findIndex((column) => column.key === sort.key), direction }
   return (
-    <div className="overflow-x-auto">
-      <table className="table table-sm">
-        <thead>
-          <tr>
-            {COLUMNS.map((column) => (
-              <Heading key={column.label} column={column} sort={sort} onSort={onSort} />
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((account) => (
-            <AccountRow
-              key={account.provider}
-              account={account}
-              now={now}
-              open={open === account.provider}
-              onOpen={onOpen}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      headings={headings}
+      numeric={NUMERIC_COLUMNS}
+      {...(sorted === undefined ? {} : { sort: sorted })}
+    >
+      {rows.map((account) => (
+        <AccountRow
+          key={account.provider}
+          account={account}
+          now={now}
+          open={open === account.provider}
+          onOpen={onOpen}
+          actions={actions}
+        />
+      ))}
+    </DataTable>
   )
 }

@@ -1,16 +1,15 @@
 /**
  * The Router page's dry run per alias (#441): what a request naming the alias would do now. Each
  * target's logins in routing order, each eligible or with why routing would pass it over, and the
- * login a request would call first. The server applies routing's own rules (`src/admin/alias-dry-run.ts`);
- * this page only shows them.
+ * login a request would call first. The server applies routing's own rules
+ * (`src/admin/alias-dry-run.ts`); this page only shows them, inside each alias's panel.
  *
  * @packageDocumentation
  */
 
 import type { AliasDryRun } from '@proxy/admin/web/api'
 import { hourMinute } from '@proxy/admin/web/format'
-import { Loaded } from '@proxy/admin/web/loaded'
-import { useAliasDryRun } from '@proxy/admin/web/queries'
+import { Hint } from '@proxy/admin/web/kit'
 import type { ReactElement } from 'react'
 
 /** Milliseconds in a second: the dry run reports a skip's end in Unix seconds. */
@@ -26,8 +25,8 @@ const REASONS: Readonly<Record<string, string>> = {
   disabled: 'disabled in routing'
 }
 
-/** One login of one target, as the dry run gives it. */
-type DryRunRow = AliasDryRun['targets'][number]['rows'][number]
+/** One target of an alias, as the dry run gives it: its model, its effort and its logins. */
+export type DryRunTarget = AliasDryRun['targets'][number]
 
 /**
  * Words why a login is skipped.
@@ -51,45 +50,61 @@ export function coolingText(reason: string, untilMs: number): string {
 }
 
 /**
- * Shows one login of a target: eligible, or why it is skipped.
+ * Words a login's state in a dry run: eligible, or why routing passes it over and until when.
  *
- * @param line - the row
- * @param line.row - the login, as the dry run judges it
- * @returns the line
+ * @param row - the login, as the dry run judges it
+ * @returns `eligible`, or the reason and the time it ends
  */
-function RowLine(line: { readonly row: DryRunRow }): ReactElement {
-  const { row } = line
-  if (row.eligible) {
-    return (
-      <li className="flex items-center gap-2 text-sm">
-        <span className="font-mono text-xs">{row.login}</span>
-        <span className="badge badge-success badge-sm">eligible</span>
-      </li>
-    )
-  }
+function stateText(row: DryRunTarget['rows'][number]): string {
+  if (row.eligible) return 'eligible'
   const reason = row.reason ?? ''
-  const text =
-    row.until === null ? reasonLabel(reason) : coolingText(reason, row.until * MS_PER_SECOND)
+  return row.until === null ? reasonLabel(reason) : coolingText(reason, row.until * MS_PER_SECOND)
+}
+
+/**
+ * Shows a target's logins in routing order in a dashed box: the first is called first, the others
+ * are its fallbacks, each with its state on the right.
+ *
+ * @param logins - the target's logins
+ * @param logins.rows - the logins, as the dry run judges them
+ * @returns the box
+ */
+export function TargetLogins(logins: { readonly rows: DryRunTarget['rows'] }): ReactElement {
   return (
-    <li className="flex items-center gap-2 text-sm">
-      <span className="font-mono text-xs">{row.login}</span>
-      <span className="badge badge-warning badge-sm">{text}</span>
-    </li>
+    <ul className="flex flex-col rounded-field border border-dashed border-line">
+      {logins.rows.map((row, place) => (
+        <li
+          key={row.login}
+          className="flex items-center gap-2 border-b border-line px-3 py-2 text-[13px] last:border-b-0"
+        >
+          <span className="font-mono text-xs">{row.login}</span>
+          <span className="text-xs text-base-content/60">
+            {place === 0 ? '· first login' : `· login fallback #${String(place)}`}
+          </span>
+          <span
+            className={`ml-auto text-xs font-semibold ${row.eligible ? 'text-success' : 'text-warning'}`}
+          >
+            {stateText(row)}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 /**
- * Shows an alias's dry run.
+ * Shows what a dry run says beyond the logins: the login a request would call first (or that no
+ * target is exposed), the diagnostics that left a target out, and that the dry run calls no provider.
  *
  * @param view - the dry run
  * @param view.run - what a request naming the alias would do now
- * @returns the dry run
+ * @returns the notes
  */
-function DryRunBody(view: { readonly run: AliasDryRun }): ReactElement {
+export function DryRunNotes(view: { readonly run: AliasDryRun }): ReactElement {
   const { run } = view
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm">
+    <>
+      <p className="text-[13px]">
         {run.next === null ? (
           'No target is exposed: a request would fail.'
         ) : (
@@ -99,43 +114,15 @@ function DryRunBody(view: { readonly run: AliasDryRun }): ReactElement {
           </>
         )}
       </p>
-      {run.targets.map((target) => (
-        <div key={target.position} className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-mono text-xs">{target.position + 1}</span>
-            <span className="font-mono text-xs">{target.model}</span>
-            {target.reasoningEffort === null ? null : (
-              <span className="badge badge-ghost badge-sm">effort {target.reasoningEffort}</span>
-            )}
-          </div>
-          <ul className="ml-6 flex flex-col gap-1">
-            {target.rows.map((row) => (
-              <RowLine key={row.login} row={row} />
-            ))}
-          </ul>
-        </div>
-      ))}
       {run.leftOut.map((message) => (
         <div key={message} role="alert" className="alert alert-soft text-sm">
           {message}
         </div>
       ))}
-      <p className="text-base-content/60 text-xs">
+      <Hint>
         Calls no provider. Assumes each login&apos;s credential resolves: a request checks it on the
         way.
-      </p>
-    </div>
+      </Hint>
+    </>
   )
-}
-
-/**
- * Reads and shows an alias's dry run.
- *
- * @param view - the alias
- * @param view.name - the alias, as named
- * @returns the dry run, or the proxy's reason when it can't be read
- */
-export function AliasDryRunView(view: { readonly name: string }): ReactElement {
-  const query = useAliasDryRun(view.name)
-  return <Loaded query={query}>{(run) => <DryRunBody run={run} />}</Loaded>
 }

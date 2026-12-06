@@ -11,6 +11,7 @@
 import { useLoginWrites } from '@proxy/admin/web/account-actions'
 import { type AliasDraft, draftBody } from '@proxy/admin/web/alias-draft'
 import { type Account, ApiError, type Models, ModelsSchema, sendApi } from '@proxy/admin/web/api'
+import { Icon } from '@proxy/admin/web/icons'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { type Editing, AliasesSection } from '@proxy/admin/web/pages/router-aliases'
 import { CooldownsCard } from '@proxy/admin/web/pages/router-cooldowns'
@@ -97,12 +98,15 @@ export function RouterPage(page: PageView): ReactElement {
   return (
     <Loaded query={models}>
       {(data) => (
-        <div className="flex flex-col gap-6">
-          <div role="note" className="alert alert-soft text-sm">
-            Aliases are the names clients send. Each target is tried in order; inside a target a
-            request moves between the provider&apos;s logins on the failures routing names. A dry
-            run calls no provider.
-          </div>
+        <>
+          <p role="note" className="flex items-start gap-2 text-[13px] text-base-content/70">
+            <Icon name="info" className="mt-0.5 size-4 shrink-0" />
+            <span>
+              Aliases are the names clients send. Each target is tried in order; inside a target a
+              request moves between the provider&apos;s logins on the failures routing names. A dry
+              run calls no provider.
+            </span>
+          </p>
           {data.modelsJsonError === null ? null : (
             <div role="alert" className="alert alert-warning">
               models.json: {data.modelsJsonError}
@@ -132,7 +136,20 @@ export function RouterPage(page: PageView): ReactElement {
             }}
           />
           <ModelsCatalogue models={data} />
-        </div>
+          <div className="flex items-center justify-end gap-3">
+            <span className="text-[12.5px] text-base-content/60">no providers contacted</span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                void queryClient.invalidateQueries({ queryKey: DRY_RUN_KEY })
+              }}
+            >
+              <Icon name="zap" className="size-3.5" />
+              Re-run dry run
+            </button>
+          </div>
+        </>
       )}
     </Loaded>
   )

@@ -17,7 +17,7 @@ import {
   sendApi
 } from '@proxy/admin/web/api'
 import { type UseMutationResult, useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactElement, useState } from 'react'
+import { type ReactElement, useId, useState } from 'react'
 
 /** A change to the logins. */
 export type LoginWrite =
@@ -305,7 +305,7 @@ export function RoutingSwitch(routing: ControlView): ReactElement {
     <label className="label cursor-pointer justify-start gap-3">
       <input
         type="checkbox"
-        className="toggle toggle-success"
+        className="toggle toggle-primary toggle-sm"
         checked={routed}
         disabled={busy}
         aria-label={`Route through ${account.provider}`}
@@ -338,7 +338,7 @@ export function LabelField(field: ControlView): ReactElement {
       }}
     >
       <input
-        className="input input-sm w-48"
+        className="input input-sm w-48 border-line bg-base-200"
         aria-label={`Label for ${account.provider}`}
         placeholder="work, personal…"
         value={label}
@@ -350,5 +350,261 @@ export function LabelField(field: ControlView): ReactElement {
         Save
       </button>
     </form>
+  )
+}
+
+/** What a row's actions can do: an editor's writes and the test, and each provider's order. */
+export interface RowActions {
+  /** How an editor changes a login; absent for a viewer. */
+  readonly write: ((write: LoginWrite) => void) | undefined
+  /** Whether a change is running. */
+  readonly busy: boolean
+  /** Tests a login; absent for a viewer (#431). */
+  readonly onTest: ((login: string) => void) | undefined
+  /** The logins of a provider, first called first. */
+  readonly orderOf: (base: string) => readonly string[]
+}
+
+/** What a row's menu is given: the login, how to open its drawer, and what its actions can do. */
+interface RowMenuView {
+  readonly account: Account
+  readonly onOpen: () => void
+  readonly actions: RowActions
+}
+
+/** One item of a row's menu: its label, and what it does. */
+interface MenuItem {
+  readonly key: string
+  readonly label: string
+  readonly disabled: boolean
+  readonly run: () => void
+}
+
+/**
+ * Lists a login's order item: moves it one place earlier or later in its provider's order.
+ *
+ * @param move - the login, its provider, the order, the step, and how to change it
+ * @param move.login - the login
+ * @param move.base - its provider
+ * @param move.order - its provider's logins, first called first
+ * @param move.step - `-1` to call it earlier, `1` later
+ * @param move.write - how an editor changes it
+ * @param move.busy - whether a change is running
+ * @returns the menu item
+ */
+function moveItem(move: {
+  readonly login: string
+  readonly base: string
+  readonly order: readonly string[]
+  readonly step: -1 | 1
+  readonly write: (write: LoginWrite) => void
+  readonly busy: boolean
+}): MenuItem {
+  const { login, base, order, step, write, busy } = move
+  return {
+    key: step < 0 ? 'earlier' : 'later',
+    label: step < 0 ? 'Move earlier in order' : 'Move later in order',
+    disabled: busy,
+    run: () => {
+      write({ kind: 'order', login, provider: base, order: moved(order, login, step) })
+    }
+  }
+}
+
+/**
+ * Lists a row's menu items: opening its drawer, then for an editor the test, the pauses, the end
+ * of its cooldowns, its order and its routing, as far as the login allows each.
+ *
+ * @param view - the login, how to open its drawer, and its actions
+ * @returns the items, in order
+ */
+function menuItems(view: RowMenuView): MenuItem[] {
+  const { account, onOpen, actions } = view
+  const open: MenuItem = { key: 'open', label: 'Open details', disabled: false, run: onOpen }
+  const test = testItems(account.provider, actions.onTest)
+  if (actions.write === undefined) return [open, ...test]
+  const order = actions.orderOf(account.base)
+  return [
+    open,
+    ...test,
+    ...pauseItems(account.provider, actions.write, actions.busy),
+    ...cooldownItems(account, actions.write, actions.busy),
+    ...orderItems(account, order, actions.write, actions.busy),
+    routingItem(account, actions.write, actions.busy)
+  ]
+}
+
+/**
+ * The test item, when the login can be tested (an editor's only).
+ *
+ * @param login - the login
+ * @param onTest - tests a login; absent for a viewer
+ * @returns the item, or nothing
+ */
+function testItems(login: string, onTest: ((login: string) => void) | undefined): MenuItem[] {
+  if (onTest === undefined) return []
+  return [
+    {
+      key: 'test',
+      label: 'Test credential',
+      disabled: false,
+      run: () => {
+        onTest(login)
+      }
+    }
+  ]
+}
+
+/**
+ * The pause items: one per length in PAUSES.
+ *
+ * @param login - the login
+ * @param write - how an editor changes it
+ * @param busy - whether a change is running
+ * @returns one item per pause length
+ */
+function pauseItems(login: string, write: (write: LoginWrite) => void, busy: boolean): MenuItem[] {
+  return PAUSES.map((choice) => ({
+    key: `pause-${String(choice.minutes)}`,
+    label: `Pause for ${choice.label}`,
+    disabled: busy,
+    run: () => {
+      write({ kind: 'pause', login, minutes: choice.minutes })
+    }
+  }))
+}
+
+/**
+ * The end-cooldown item, when the login is under a cooldown.
+ *
+ * @param account - the login
+ * @param write - how an editor changes it
+ * @param busy - whether a change is running
+ * @returns the item, or nothing
+ */
+function cooldownItems(
+  account: Account,
+  write: (write: LoginWrite) => void,
+  busy: boolean
+): MenuItem[] {
+  if (account.cooldowns.length === 0) return []
+  return [
+    {
+      key: 'end-cooldowns',
+      label: 'End cooldown now',
+      disabled: busy,
+      run: () => {
+        write({ kind: 'cooldowns', login: account.provider })
+      }
+    }
+  ]
+}
+
+/**
+ * The order items: move earlier, when it is not first, and later, when it is not last.
+ *
+ * @param account - the login
+ * @param order - its provider's logins, first called first
+ * @param write - how an editor changes it
+ * @param busy - whether a change is running
+ * @returns the items the login can take
+ */
+function orderItems(
+  account: Account,
+  order: readonly string[],
+  write: (write: LoginWrite) => void,
+  busy: boolean
+): MenuItem[] {
+  const position = order.indexOf(account.provider)
+  const items: MenuItem[] = []
+  if (position > 0) {
+    items.push(
+      moveItem({ login: account.provider, base: account.base, order, step: -1, write, busy })
+    )
+  }
+  if (position >= 0 && position < order.length - 1) {
+    items.push(
+      moveItem({ login: account.provider, base: account.base, order, step: 1, write, busy })
+    )
+  }
+  return items
+}
+
+/**
+ * The routing item: turns routing through the login off, or on.
+ *
+ * @param account - the login
+ * @param write - how an editor changes it
+ * @param busy - whether a change is running
+ * @returns the item
+ */
+function routingItem(
+  account: Account,
+  write: (write: LoginWrite) => void,
+  busy: boolean
+): MenuItem {
+  const disabled = isDisabled(account)
+  return {
+    key: 'routing',
+    label: disabled ? 'Enable for routing' : 'Disable for routing',
+    disabled: busy,
+    run: () => {
+      write({ kind: 'disabled', login: account.provider, disabled: !disabled, confirm: false })
+    }
+  }
+}
+
+/**
+ * The row's actions menu: the login's drawer, and for an editor its tests, pauses, cooldown, order
+ * and routing. The menu is a popover in the top layer, so the table's scroll box never clips it;
+ * it closes on a choice, on an outside click or on Escape.
+ *
+ * @param view - the login, how to open its drawer, and its actions
+ * @returns the trigger and the menu
+ */
+export function RowMenu(view: RowMenuView): ReactElement {
+  const { account } = view
+  const token = useId().replace(/\W/gu, '')
+  const popoverId = `row-menu-${token}`
+  const anchorName = `--${popoverId}`
+  return (
+    <>
+      <button
+        type="button"
+        popoverTarget={popoverId}
+        className="btn btn-ghost btn-xs btn-square text-base"
+        style={{ anchorName }}
+        aria-label={`Actions for ${account.provider}`}
+        aria-haspopup="menu"
+      >
+        …
+      </button>
+      <ul
+        id={popoverId}
+        popover="auto"
+        role="menu"
+        aria-label={`Actions for ${account.provider}`}
+        className="menu dropdown z-30 w-60 rounded-box border border-line bg-base-300 p-1.5 shadow-xl"
+        style={{ positionAnchor: anchorName, positionArea: 'bottom span-left' }}
+      >
+        <li className="menu-title font-mono text-xs">{account.provider}</li>
+        {menuItems(view).map((menuItem) => (
+          <li key={menuItem.key}>
+            <button
+              type="button"
+              role="menuitem"
+              popoverTarget={popoverId}
+              popoverTargetAction="hide"
+              disabled={menuItem.disabled}
+              onClick={() => {
+                menuItem.run()
+              }}
+            >
+              {menuItem.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

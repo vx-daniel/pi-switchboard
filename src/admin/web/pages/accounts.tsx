@@ -1,25 +1,36 @@
 /**
- * The Accounts page (#367, #442): each login pi has a credential for, in a table with its status as
- * routing sees it, its order, its quota windows, its traffic, its last error and its last test. A
- * row opens the login's drawer (kept in the hash), where its usage, reserve, health and routing
- * are. It never shows a credential, and logging in stays in a terminal (the Logins page).
+ * The Accounts page (#367, #442): each login pi has a credential for, in one Logins panel with its
+ * status as routing sees it, its order, its quota windows, its traffic, its last error and its
+ * actions menu. A row opens the login's drawer (kept in the hash), where its usage, reserve, health
+ * and routing are. It never shows a credential, and a login is never added over the web.
  *
  * @packageDocumentation
  */
 
-import { type LoginWrite, refusalFor, useLoginWrites } from '@proxy/admin/web/account-actions'
+import {
+  type LoginWrite,
+  type RowActions,
+  refusalFor,
+  useLoginWrites
+} from '@proxy/admin/web/account-actions'
 import { AccountDrawer } from '@proxy/admin/web/accounts/drawer'
 import {
+  chipCounts,
   filterRows,
+  isEligible,
+  NO_FILTER,
   nextSort,
   orderOf,
+  providersOf,
   type RowFilter,
   type SortKey,
   type SortState,
   sortRows
 } from '@proxy/admin/web/accounts/rows'
 import { AccountsTable } from '@proxy/admin/web/accounts/table'
+import { LoginsToolbar } from '@proxy/admin/web/accounts/toolbar'
 import type { Account } from '@proxy/admin/web/api'
+import { Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { testRefusalFor, useLoginTest } from '@proxy/admin/web/login-test'
 import { useAccounts, useModels, useNow } from '@proxy/admin/web/queries'
@@ -33,7 +44,7 @@ interface AccountsViewProps {
 }
 
 /**
- * The table, its filters and the drawer of the login the hash names.
+ * The Logins panel and the drawer of the login the hash names.
  *
  * @param props - the logins, and who is signed in
  * @param props.accounts - the logins, in pi's order
@@ -48,7 +59,7 @@ function AccountsView(props: AccountsViewProps): ReactElement {
   const writes = useLoginWrites()
   const tests = useLoginTest()
   const [sort, setSort] = useState<SortState | undefined>(undefined)
-  const [filter, setFilter] = useState<RowFilter>({ text: '', hideDisabled: false })
+  const [filter, setFilter] = useState<RowFilter>(NO_FILTER)
   const rows = sortRows(filterRows(accounts, filter), sort)
   const opened = accounts.find((account) => account.provider === detail)
   const write = page.editor
@@ -61,57 +72,61 @@ function AccountsView(props: AccountsViewProps): ReactElement {
         tests.mutate(login)
       }
     : undefined
+  const actions: RowActions = {
+    write,
+    busy: writes.isPending,
+    onTest,
+    orderOf: (base) => orderOf(accounts, base)
+  }
   const anyCooldown = accounts.some((account) => account.cooldowns.length > 0)
+  const eligible = accounts.filter(isEligible).length
+  const openRow = (provider: string): void => {
+    window.location.hash = pageHash('accounts', provider)
+  }
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          className="input input-sm w-64"
-          aria-label="Filter logins"
-          placeholder="Filter by name, label or status"
-          value={filter.text}
-          onChange={(event) => {
-            setFilter({ ...filter, text: event.target.value })
-          }}
+    <>
+      <Panel
+        icon="users"
+        tone="green"
+        title="Logins"
+        sub={`${String(accounts.length)} provider credentials · ${String(eligible)} routing-eligible · every change here is audited and takes effect on the next request`}
+        actions={
+          write !== undefined && anyCooldown ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={writes.isPending}
+              onClick={() => {
+                write({ kind: 'cooldowns', login: undefined })
+              }}
+            >
+              End all cooldowns
+            </button>
+          ) : undefined
+        }
+      >
+        <LoginsToolbar
+          filter={filter}
+          counts={chipCounts(accounts)}
+          providers={providersOf(accounts)}
+          onFilter={setFilter}
         />
-        <label className="label cursor-pointer gap-2">
-          <input
-            type="checkbox"
-            className="checkbox checkbox-sm"
-            checked={filter.hideDisabled}
-            onChange={(event) => {
-              setFilter({ ...filter, hideDisabled: event.target.checked })
-            }}
-          />
-          <span className="text-sm">Hide disabled</span>
-        </label>
-        <div className="flex-1" />
-        {write !== undefined && anyCooldown ? (
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={writes.isPending}
-            onClick={() => {
-              write({ kind: 'cooldowns', login: undefined })
-            }}
-          >
-            End all cooldowns
-          </button>
-        ) : null}
-      </div>
-      <AccountsTable
-        rows={rows}
-        sort={sort}
-        onSort={(key: SortKey) => {
-          setSort(nextSort(sort, key))
-        }}
-        now={now}
-        open={opened?.provider}
-        onOpen={(provider) => {
-          window.location.hash = pageHash('accounts', provider)
-        }}
-      />
+        <AccountsTable
+          rows={rows}
+          sort={sort}
+          onSort={(key: SortKey) => {
+            setSort(nextSort(sort, key))
+          }}
+          now={now}
+          open={opened?.provider}
+          onOpen={openRow}
+          actions={actions}
+        />
+      </Panel>
+      <Hint>
+        Select a row to see its usage, limits, health and routing. Tokens, keys and OAuth payloads
+        are never shown or sent to this page.
+      </Hint>
       {opened === undefined ? null : (
         <AccountDrawer
           key={opened.provider}
@@ -130,7 +145,7 @@ function AccountsView(props: AccountsViewProps): ReactElement {
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -146,7 +161,9 @@ export function AccountsPage(page: PageView): ReactElement {
     <Loaded query={query}>
       {(accounts) =>
         accounts.length === 0 ? (
-          <p className="p-4 text-base-content/60">No logins yet: see the Logins page.</p>
+          <p className="p-4 text-base-content/60">
+            No logins yet. A login is added in a terminal, never over the web.
+          </p>
         ) : (
           <AccountsView accounts={accounts} page={page} />
         )

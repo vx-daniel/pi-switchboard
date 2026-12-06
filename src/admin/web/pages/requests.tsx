@@ -1,39 +1,43 @@
 /**
- * The Requests page (#367): the proxy's requests and lifecycle events, newest first, kept current
- * by the shell's `/admin/api/requests/stream` (`useFollowedRequests`). It filters them (#440) by
- * status, alias, model, login, project and text; another page starts it with one filter, as
- * `#/requests/alias=main` (#439) does. Its export and its request detail show metadata only.
+ * The Requests page (#367): the proxy's requests, newest first, kept current by the page's own
+ * follow of `/admin/api/requests/stream` (`useFollowedRequests`), and the proxy's lifecycle events in their
+ * own log below them. The requests panel filters them (#440) by status, alias, model, login,
+ * project and text; another page starts it with one filter, as `#/requests/alias=main` (#439)
+ * does. Its export and its request detail show metadata only.
  *
  * @packageDocumentation
  */
 
 import type { Requests } from '@proxy/admin/web/api'
 import { DataTable } from '@proxy/admin/web/data-table'
-import { clock, duration } from '@proxy/admin/web/format'
+import { clock, dollars, duration } from '@proxy/admin/web/format'
+import { Icon } from '@proxy/admin/web/icons'
+import { Chip, Panel, Pill } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
-import { useRequests } from '@proxy/admin/web/queries'
-import { OUTCOME_BADGE, RequestDetail } from '@proxy/admin/web/request-detail'
+import { useFollowedRequests } from '@proxy/admin/web/queries'
+import { RequestDetail } from '@proxy/admin/web/request-detail'
 import {
   filterCount,
   filterOptions,
+  isFallback,
   presetOf,
   type RequestFilters,
   rowMatches,
+  servingLogin,
   withFilter
 } from '@proxy/admin/web/request-filter'
 import { FilterBar } from '@proxy/admin/web/request-filter-bar'
-import {
-  type EventRow,
-  type RequestRow,
-  type Row,
-  requestRows
-} from '@proxy/admin/web/request-rows'
+import { type EventRow, logRows, type RequestRow, requestRows } from '@proxy/admin/web/request-rows'
 import { requestsCsv, downloadCsv } from '@proxy/admin/web/requests-csv'
 import { useHashDetail } from '@proxy/admin/web/router'
 import { type ReactElement, useState } from 'react'
 
 /** The first status that is not a success. */
 const FIRST_FAILURE_STATUS = 400
+/** The duration column, right-aligned with the cost column. */
+const DURATION_COLUMN = 6
+/** The cost column, the table's last figure column. */
+const COST_COLUMN = 7
 /** How each event level is colored; written out whole, so Tailwind finds each class. */
 const EVENT_TONE = {
   info: 'text-base-content/60',
@@ -42,7 +46,46 @@ const EVENT_TONE = {
 } as const
 
 /**
- * Shows one HTTP request, and opens its detail when its route is clicked.
+ * Shows a request's status as the mock's pill: its code, `fb` when a fallback answered it, or
+ * the loading dots while it is in flight.
+ *
+ * @param status - the request
+ * @param status.request - the HTTP request
+ * @param status.fallback - whether the chat fell back before it was answered
+ * @returns the pill
+ */
+function StatusPill(status: {
+  readonly request: RequestRow['request']
+  readonly fallback: boolean
+}): ReactElement {
+  const { request, fallback } = status
+  if (request.status === undefined) {
+    return <span className="loading loading-dots loading-xs" aria-label="In flight" />
+  }
+  if (request.status >= FIRST_FAILURE_STATUS) {
+    return (
+      <Pill kind="bad" dot>
+        {request.status}
+      </Pill>
+    )
+  }
+  if (fallback) {
+    return (
+      <Pill kind="info" dot>
+        {request.status} fb
+      </Pill>
+    )
+  }
+  return (
+    <Pill kind="ok" dot>
+      {request.status}
+    </Pill>
+  )
+}
+
+/**
+ * Shows one HTTP request as a row of the requests table: its time, status, alias, model and the
+ * path it was sent to, login, project, duration and estimated cost. The time opens its detail.
  *
  * @param line - the row and what opens the detail
  * @param line.row - the request and the chat behind it
@@ -54,56 +97,73 @@ function RequestLine(line: {
   readonly onOpen: (key: string) => void
 }): ReactElement {
   const { request, chat, elapsedMs } = line.row
-  const failed = request.status !== undefined && request.status >= FIRST_FAILURE_STATUS
+  const login = chat === undefined ? undefined : servingLogin(chat)
+  const alias = chat?.alias ?? ''
   return (
-    <tr>
-      <td className="font-mono text-xs">{clock(line.row.at)}</td>
-      <td className="font-mono text-xs">
+    <tr className="hover:bg-raise">
+      <td className="font-mono text-[12.5px] whitespace-nowrap">
         <button
           type="button"
-          className="link link-hover text-left"
+          className="link link-hover"
           aria-haspopup="dialog"
+          aria-label={`${request.method} ${request.path}`}
           onClick={() => {
             line.onOpen(line.row.key)
           }}
         >
-          {request.method} {request.path}
+          {clock(line.row.at)}
         </button>
       </td>
       <td>
-        {request.status === undefined ? (
-          <span className="loading loading-dots loading-xs" aria-label="In flight" />
-        ) : (
-          <span className={`badge badge-sm ${failed ? 'badge-error' : 'badge-ghost'}`}>
-            {request.status}
-          </span>
-        )}
+        <StatusPill request={request} fallback={chat !== undefined && isFallback(chat)} />
       </td>
-      <td className="text-xs">{duration(elapsedMs)}</td>
-      <td className="text-xs">
-        {chat === undefined ? null : (
-          <span className="flex flex-wrap items-center gap-1">
-            {chat.alias === null ? null : (
-              <span className="badge badge-sm badge-outline">{chat.alias}</span>
-            )}
-            <span className="font-mono">{chat.model}</span>
-            {chat.attempt > 1 ? (
-              <span className="text-base-content/60">attempt {chat.attempt}</span>
-            ) : null}
-            {chat.outcome === undefined ? null : (
-              <span className={`badge badge-sm ${OUTCOME_BADGE[chat.outcome]}`}>
-                {chat.outcome}
-              </span>
-            )}
-          </span>
-        )}
+      <td>{alias === '' ? null : <Chip text={alias} copy={false} />}</td>
+      <td className="max-w-[320px]">
+        <div className="truncate font-mono text-[12.5px]">{chat?.model ?? '—'}</div>
+        <div className="truncate font-mono text-[11.5px] text-base-content/50">
+          {request.method} {request.path}
+          {chat !== undefined && chat.attempt > 1 ? ` · attempt ${String(chat.attempt)}` : ''}
+        </div>
+      </td>
+      <td className="font-mono text-[12.5px]">{login ?? '—'}</td>
+      <td className="font-mono text-[12.5px]">{chat?.project ?? '—'}</td>
+      <td className="text-right font-mono text-[12.5px] whitespace-nowrap">
+        {duration(elapsedMs)}
+      </td>
+      <td className="text-right font-mono text-[12.5px] whitespace-nowrap">
+        {chat?.usage === undefined ? '—' : dollars(chat.usage.costUsd)}
       </td>
     </tr>
   )
 }
 
 /**
- * Shows one lifecycle event.
+ * Shows the requests table's rows.
+ *
+ * @param table - the rows and what opens a request's detail
+ * @param table.rows - the request rows, newest first
+ * @param table.onOpen - called with a row's key
+ * @returns the table
+ */
+function RequestRows(table: {
+  readonly rows: readonly RequestRow[]
+  readonly onOpen: (key: string) => void
+}): ReactElement {
+  const { rows, onOpen } = table
+  return (
+    <DataTable
+      headings={['Time', 'Status', 'Alias', 'Model', 'Login', 'Project', 'Duration', 'Cost (est)']}
+      numeric={[DURATION_COLUMN, COST_COLUMN]}
+    >
+      {rows.map((row) => (
+        <RequestLine key={row.key} row={row} onOpen={onOpen} />
+      ))}
+    </DataTable>
+  )
+}
+
+/**
+ * Shows one line of the proxy log.
  *
  * @param line - the row
  * @param line.row - the event
@@ -111,40 +171,11 @@ function RequestLine(line: {
  */
 function EventLine(line: { readonly row: EventRow }): ReactElement {
   const { event } = line.row
-  const tone = EVENT_TONE[event.level]
   return (
     <tr>
-      <td className="font-mono text-xs">{clock(event.at)}</td>
-      <td colSpan={4} className={`text-xs italic ${tone}`}>
-        {event.text}
-      </td>
+      <td className="font-mono text-xs whitespace-nowrap">{clock(event.at)}</td>
+      <td className={`text-xs ${EVENT_TONE[event.level]}`}>{event.text}</td>
     </tr>
-  )
-}
-
-/**
- * Shows the table's rows.
- *
- * @param table - the rows and what opens a request's detail
- * @param table.rows - newest first
- * @param table.onOpen - called with a request row's key
- * @returns the table
- */
-function RequestRows(table: {
-  readonly rows: readonly Row[]
-  readonly onOpen: (key: string) => void
-}): ReactElement {
-  const { rows, onOpen } = table
-  return (
-    <DataTable headings={['Time', 'Request', 'Status', 'Took', 'Model']}>
-      {rows.map((row) =>
-        row.kind === 'request' ? (
-          <RequestLine key={row.key} row={row} onOpen={onOpen} />
-        ) : (
-          <EventLine key={row.key} row={row} />
-        )
-      )}
-    </DataTable>
   )
 }
 
@@ -159,16 +190,18 @@ function exportName(now: number): string {
 }
 
 /**
- * Shows the filters, the export and the requests they leave, with the one open in its detail.
+ * Shows the requests panel with its filters and export, the proxy log under it, and the request
+ * open in its detail.
  *
  * @remarks
  * The page remounts this when the hash changes (the page's key), so a filter another page links
- * to starts it set, and the operator's changes start again from there.
+ * to starts it set, and the operator's changes start again from there. The proxy log is shown
+ * while no filter is set: a filter names requests, and an event is not one.
  *
  * @param table - the snapshot and the filter the hash named
  * @param table.requests - the requests, chats and events
  * @param table.preset - the filters the hash named
- * @returns the page's body
+ * @returns the page's panels
  */
 function RequestsTable(table: {
   readonly requests: Requests
@@ -178,47 +211,72 @@ function RequestsTable(table: {
   const [openKey, setOpenKey] = useState<string | undefined>(undefined)
   const now = Date.now()
   const all = requestRows(table.requests, now)
-  const rows = all.filter((row) => rowMatches(row, filters))
-  const shownRequests = rows.filter((row): row is RequestRow => row.kind === 'request')
-  const opened = shownRequests.find((row) => row.key === openKey)
+  const shown = all.filter((row) => rowMatches(row, filters))
+  const opened = shown.find((row) => row.key === openKey)
   const activeCount = filterCount(filters)
+  const events = activeCount === 0 ? logRows(table.requests) : []
   return (
-    <div className="flex flex-col">
-      <FilterBar
-        filters={filters}
-        options={filterOptions(all, filters)}
-        shown={rows.length}
-        total={all.length}
-        activeCount={activeCount}
-        onChange={(name, value) => {
-          setFilters(withFilter(filters, name, value))
-        }}
-        onClear={() => {
-          setFilters({})
-        }}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2 text-xs text-base-content/60">
-        <span>Held in memory: nothing is persisted. Metadata only, never message content.</span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-xs"
-          disabled={shownRequests.length === 0}
-          onClick={() => {
-            downloadCsv(exportName(Date.now()), requestsCsv(shownRequests))
+    <>
+      <Panel
+        icon="clock"
+        tone="cyan"
+        title="Recent requests"
+        sub="Finished requests, held in memory · metadata only, nothing is persisted"
+        actions={
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={shown.length === 0}
+            onClick={() => {
+              downloadCsv(exportName(Date.now()), requestsCsv(shown))
+            }}
+          >
+            <Icon name="download" className="size-3.5" />
+            Export CSV
+          </button>
+        }
+      >
+        <FilterBar
+          filters={filters}
+          options={filterOptions(all, filters)}
+          shown={shown.length}
+          total={all.length}
+          activeCount={activeCount}
+          onChange={(name, value) => {
+            setFilters(withFilter(filters, name, value))
           }}
-        >
-          Export CSV
-        </button>
-      </div>
-      {rows.length === 0 ? (
-        <p className="p-4 text-base-content/60">
-          {activeCount === 0 && all.length === 0
-            ? 'No requests yet.'
-            : 'No request in memory matches.'}
-        </p>
-      ) : (
-        <RequestRows rows={rows} onOpen={setOpenKey} />
-      )}
+          onClear={() => {
+            setFilters({})
+          }}
+        />
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-base-content/60">
+            {activeCount === 0 && all.length === 0
+              ? 'No requests yet.'
+              : 'No request in memory matches.'}
+          </p>
+        ) : (
+          <RequestRows rows={shown} onOpen={setOpenKey} />
+        )}
+      </Panel>
+      <Panel
+        icon="terminal"
+        tone="slate"
+        title="Proxy log"
+        sub="Lifecycle events, newest first, held in memory; shown while no filter is set"
+      >
+        {events.length === 0 ? (
+          <p className="py-4 text-center text-sm text-base-content/60">
+            {activeCount === 0 ? 'No proxy events yet.' : 'Clear the filters to see the log.'}
+          </p>
+        ) : (
+          <DataTable headings={['Time', 'Event']}>
+            {events.map((row) => (
+              <EventLine key={row.key} row={row} />
+            ))}
+          </DataTable>
+        )}
+      </Panel>
       {opened === undefined ? null : (
         <RequestDetail
           row={opened}
@@ -227,7 +285,7 @@ function RequestsTable(table: {
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -237,7 +295,7 @@ function RequestsTable(table: {
  * @returns the page
  */
 export function RequestsPage(): ReactElement {
-  const query = useRequests()
+  const query = useFollowedRequests()
   const detail = useHashDetail()
   return (
     <Loaded query={query}>

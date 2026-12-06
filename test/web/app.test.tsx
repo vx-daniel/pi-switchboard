@@ -25,24 +25,22 @@ describe('the admin UI shell', () => {
 
     renderApp('#/requests')
 
-    expect(await screen.findByText('Signed in as alice')).toBeTruthy()
-    expect(screen.getByText('viewer')).toBeTruthy()
+    const banner = within(await screen.findByRole('banner'))
+    expect(await banner.findByText('alice')).toBeTruthy()
+    expect(banner.getByText('viewer')).toBeTruthy()
     const rail = within(screen.getByRole('navigation', { name: 'Pages' }))
-    expect(rail.getAllByRole('listitem').map((railRow) => railRow.textContent)).toEqual([
-      'Operate',
-      'Overview0',
-      'Requests1',
-      'Route',
-      'Accounts2',
-      'Router4',
-      'Understand',
-      'Stats3',
-      'Doctor6',
-      'Setup',
-      'Settings5',
-      'Logins7',
-      'Activity8',
-      'Connect9'
+    expect(
+      rail.getAllByRole('group').map((group) => [
+        group.getAttribute('aria-label'),
+        within(group)
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+      ])
+    ).toEqual([
+      ['Operate', ['Overview', 'Requests']],
+      ['Route', ['Router', 'Accounts']],
+      ['Understand', ['Stats', 'Doctor']],
+      ['Setup', ['Connect', 'Activity', 'Settings']]
     ])
     expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()
@@ -88,15 +86,13 @@ describe('the admin UI shell', () => {
       .toEqual({ method: 'POST', path: '/admin/auth/sign-out' })
   })
 
-  // Catches the Logins page offering a way to log in over the web, or not the terminal command.
-  test('the Logins page gives the terminal commands', async () => {
+  // Catches an old Logins bookmark landing on the Overview, not on Connect, where the login
+  // commands are now.
+  test('an old Logins address opens Connect', async () => {
     stubApi({ '/session': VIEWER })
 
     renderApp('#/logins')
 
-    expect(
-      await screen.findByText('docker exec -it <container> pi auth login <provider>')
-    ).toBeTruthy()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connect' })).toBeTruthy()
   })
 })

@@ -1,6 +1,6 @@
 /**
  * The Connect page (#446): the base URL a client calls, the model and alias IDs it may name, the
- * settings for Zed, Cursor, the OpenAI SDK and pi, and how a login reaches a remote proxy. It never
+ * settings for Zed, Cursor, the OpenAI SDK and pi, and how a login reaches the proxy. It never
  * shows the proxy token: a snippet names the variable the operator sets.
  *
  * @packageDocumentation
@@ -19,95 +19,113 @@ import {
   zedSnippet
 } from '@proxy/admin/web/connect-snippets'
 import { Icon } from '@proxy/admin/web/icons'
+import { Chip, CopyButton, Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
-import { useModels, useStatus } from '@proxy/admin/web/queries'
-import { type ReactElement, type ReactNode, useState } from 'react'
+import { useModels, useSettings, useStatus } from '@proxy/admin/web/queries'
+import type { ReactElement, ReactNode } from 'react'
 
-/** What a copy button shows after it was pressed. */
-type CopyNote = 'idle' | 'copied' | 'failed'
+/** What the login command names until the proxy's directory is read. */
+const UNKNOWN_AGENT_DIR = "<the proxy's directory>"
 
 /**
- * Copies text to the clipboard.
+ * Reads the directory a file's path names: everything before its last `/` or Windows `\`.
  *
- * @param text - what to copy
- * @returns whether the browser let it be copied
+ * @param path - the file's path
+ * @returns the directory, or `''` for a file at the root or a bare name, which name none
  */
-async function copyText(text: string): Promise<CopyNote> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return 'copied'
-  } catch {
-    return 'failed'
-  }
+function directoryOf(path: string): string {
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return separator > 0 ? path.slice(0, separator) : ''
+}
+
+/** A character a POSIX shell reads as itself in a word; any other needs quoting. */
+const SHELL_PLAIN = /^[\w@%+=:,./-]+$/u
+
+/**
+ * Quotes a path for a POSIX shell when it holds a space or a character the shell would read,
+ * such as a macOS or Windows home with a space in it.
+ *
+ * @param path - the path
+ * @returns the path as is, or in single quotes with any single quote in it escaped
+ */
+function shellWord(path: string): string {
+  return SHELL_PLAIN.test(path) ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`
 }
 
 /**
- * A button that copies text, and says whether it did.
+ * Lists each way a login reaches the proxy: where it is made, the command, and what follows.
  *
- * @param copy - what to copy, and the name the button is given to assistive technology
- * @param copy.text - the text
- * @param copy.label - what the text is, for the button's name
- * @returns the button
+ * @param agentDir - the proxy's directory, as the command names it
+ * @returns the ways, in order
  */
-function CopyButton(copy: { readonly text: string; readonly label: string }): ReactElement {
-  const [note, setNote] = useState<CopyNote>('idle')
-  const labels: Record<CopyNote, string> = { idle: 'Copy', copied: 'Copied', failed: 'Copy failed' }
+function loginWays(agentDir: string): readonly {
+  readonly where: string
+  readonly command: string
+  readonly note: string
+}[] {
+  return [
+    {
+      where: "On the proxy's machine",
+      command: `PI_CODING_AGENT_DIR=${agentDir} pi auth login <provider>`,
+      note: 'In a POSIX shell (on Windows, Git Bash or WSL): pi, pointed at the proxy’s directory for one command (pi 1.5.1 and later). The proxy serves the login after it restarts.'
+    },
+    {
+      where: "In the proxy's console",
+      command: 'pi-switchboard tui',
+      note: 'Accounts, then n. A login made in the console is served at once.'
+    },
+    {
+      where: 'In Docker',
+      command: 'docker exec -it <container> pi auth login <provider>',
+      note: "The image points pi at the proxy's directory, in the login volume. Restart the container after, so the proxy serves the login."
+    }
+  ]
+}
+
+/**
+ * A code block: mono text on the panel's inset, scrolling sideways when a line is long.
+ *
+ * @param block - the code
+ * @param block.code - its text
+ * @returns the block
+ */
+function CodeBlock(block: { readonly code: string }): ReactElement {
   return (
-    <button
-      type="button"
-      className="btn btn-ghost btn-xs"
-      aria-label={`Copy ${copy.label}`}
-      onClick={() => {
-        void copyText(copy.text).then(setNote)
-      }}
-    >
-      <Icon name="copy" className="size-3.5" />
-      {labels[note]}
-    </button>
+    <pre className="max-h-72 overflow-auto rounded-field border border-line bg-base-200 p-3 font-mono text-xs leading-relaxed">
+      {block.code}
+    </pre>
   )
 }
 
 /**
- * A card with a title, a line about it, and its content.
+ * A client's card: its name, a line about it and Copy on the head, then its snippet.
  *
  * @param card - the card
- * @param card.title - the heading
- * @param card.summary - the line under the heading
- * @param card.children - the content
+ * @param card.title - the client's name
+ * @param card.sub - the line under the name
+ * @param card.code - the snippet
+ * @param card.label - what the snippet is, for the copy button's name
+ * @param card.children - a note under the snippet, if any
  * @returns the card
  */
-function Card(card: {
+function ClientCard(card: {
   readonly title: string
-  readonly summary: string
-  readonly children: ReactNode
+  readonly sub: string
+  readonly code: string
+  readonly label: string
+  readonly children?: ReactNode
 }): ReactElement {
   return (
-    <section className="card bg-base-200 flex flex-col gap-3 p-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">{card.title}</h2>
-        <p className="text-base-content/70 text-sm">{card.summary}</p>
-      </div>
+    <Panel
+      icon="link"
+      tone="blue"
+      title={card.title}
+      sub={card.sub}
+      actions={<CopyButton text={card.code} label={card.label} />}
+    >
+      <CodeBlock code={card.code} />
       {card.children}
-    </section>
-  )
-}
-
-/**
- * A snippet with a copy button over it.
- *
- * @param snippet - the snippet
- * @param snippet.code - its text
- * @param snippet.label - what it is, for the copy button's name
- * @returns the code block
- */
-function Snippet(snippet: { readonly code: string; readonly label: string }): ReactElement {
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <CopyButton text={snippet.code} label={snippet.label} />
-      <pre className="rounded-box bg-base-300 w-full overflow-x-auto p-3 font-mono text-xs">
-        {snippet.code}
-      </pre>
-    </div>
+    </Panel>
   )
 }
 
@@ -127,118 +145,219 @@ function connectModelOf(exposed: Exposed): ConnectModel {
 }
 
 /**
+ * The Base URL panel: the URL clients call, with Copy, and what proxy auth asks of them.
+ *
+ * @param panel - the URL and the auth state
+ * @param panel.base - the base URL
+ * @param panel.tokenRequired - whether proxy auth is on
+ * @returns the panel
+ */
+function BaseUrlPanel(panel: {
+  readonly base: string
+  readonly tokenRequired: boolean
+}): ReactElement {
+  return (
+    <Panel
+      icon="link"
+      tone="blue"
+      title="Base URL"
+      sub={`OpenAI-compatible · proxy auth ${panel.tokenRequired ? 'required' : 'off'}`}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="font-mono text-sm break-all">{panel.base}</code>
+        <CopyButton text={panel.base} label="base URL" />
+      </div>
+      <p className="mt-2.5 flex items-start gap-1.5 text-[12.5px] text-base-content/60">
+        <Icon name="shield" className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          {panel.tokenRequired
+            ? `Every request must carry the proxy token; the snippets read it from ${TOKEN_VARIABLE}. This page never shows the token: make or change it from Settings, under Proxy auth.`
+            : 'Proxy auth is off: the API listener takes requests without a token, and the snippets use a placeholder key. Turn it on in Settings before you open the port to other machines.'}
+        </span>
+      </p>
+      {window.location.protocol === 'https:' ? (
+        <p role="note" className="mt-2 text-[12.5px] text-warning">
+          This page is served over https, but the API listener speaks plain http on its own port: a
+          client outside this machine usually reaches it through your reverse proxy, at the address
+          that proxy serves, not the one above.
+        </p>
+      ) : null}
+      <Hint>
+        The API listener&apos;s address, with /v1. The proxy knows no public address for its API, so
+        on another host or behind a reverse proxy use that address instead.
+      </Hint>
+    </Panel>
+  )
+}
+
+/**
+ * The Model & alias IDs panel: every ID a client may send, each a chip that copies.
+ *
+ * @param panel - the IDs
+ * @param panel.ids - the aliases, then the models
+ * @returns the panel
+ */
+function IdsPanel(panel: { readonly ids: readonly string[] }): ReactElement {
+  return (
+    <Panel
+      icon="tag"
+      tone="blue"
+      title="Model & alias IDs"
+      sub="send these as the model name; an alias routes to the models it names"
+    >
+      {panel.ids.length === 0 ? (
+        <p className="text-[12.5px] text-base-content/60">
+          No models are exposed. See the Router and Accounts pages.
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5">
+          {panel.ids.map((modelId) => (
+            <li key={modelId} className="min-w-0">
+              <Chip text={modelId} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+/**
+ * The client cards, two per row: Zed, Cursor, the OpenAI SDK in Python and JavaScript, and pi.
+ *
+ * @param cards - what the snippets are written for
+ * @param cards.base - the base URL
+ * @param cards.models - the aliases and models, for the snippets
+ * @param cards.tokenRequired - whether proxy auth is on
+ * @returns the grid of cards
+ */
+function ClientCards(cards: {
+  readonly base: string
+  readonly models: readonly ConnectModel[]
+  readonly tokenRequired: boolean
+}): ReactElement {
+  const { base, models, tokenRequired } = cards
+  const ids = models.map((model) => model.id)
+  const firstId = ids[0] ?? 'your-model-id'
+  const tokenNote = tokenRequired
+    ? `Set ${TOKEN_VARIABLE} to your proxy token.`
+    : 'Proxy auth is off, so the snippet uses a placeholder key.'
+  const steps = cursorSteps(base, ids, tokenRequired)
+    .map((step, index) => `${index + 1}. ${step}`)
+    .join('\n')
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <ClientCard
+        title="Zed"
+        sub={`Zed's settings.json, under language_models. Zed reads the key from ${ZED_KEY_VARIABLE} or its keychain. ${tokenNote}`}
+        code={zedSnippet(base, models)}
+        label="Zed settings"
+      />
+      <ClientCard
+        title="Cursor"
+        sub="No settings file: Cursor's Models settings hold the key and the base URL."
+        code={steps}
+        label="Cursor steps"
+      >
+        <p className="mt-2.5 flex items-start gap-1.5 text-[12.5px] text-warning">
+          <Icon name="alert" className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Cursor sends its requests from its own servers, so this proxy must be reachable from the
+            internet. An address on this machine or the LAN will not work with Cursor.
+          </span>
+        </p>
+      </ClientCard>
+      <ClientCard
+        title="OpenAI SDK (Python)"
+        sub={`base_url and api_key on the OpenAI client. ${tokenNote}`}
+        code={openaiPythonSnippet(base, firstId, tokenRequired)}
+        label="Python snippet"
+      />
+      <ClientCard
+        title="OpenAI SDK (JavaScript)"
+        sub={`baseURL and apiKey on the OpenAI client. ${tokenNote}`}
+        code={openaiJsSnippet(base, firstId, tokenRequired)}
+        label="JavaScript snippet"
+      />
+      <ClientCard
+        title="pi"
+        sub="A models.json provider entry, in the pi that runs outside the proxy. Not in the proxy's own directory: it would call itself."
+        code={piModelsSnippet(base, ids, tokenRequired)}
+        label="pi models.json entry"
+      />
+    </div>
+  )
+}
+
+/**
+ * The Logins panel: how a login reaches the proxy, which is never through this page. The command
+ * names the proxy's own directory: the one its config file is in, since `proxy-config.json`
+ * always sits directly in it (`switchboardAgentDir`, docs/configuration.md "Where the files
+ * are"), once the settings are read.
+ *
+ * @returns the panel
+ */
+function LoginsPanel(): ReactElement {
+  const settings = useSettings()
+  const configDir = directoryOf(settings.data?.path ?? '')
+  // A config file at the root (or a bare name) leaves no directory to name: the placeholder
+  // says so rather than a command that points pi at nothing.
+  const agentDir = configDir === '' ? UNKNOWN_AGENT_DIR : shellWord(configDir)
+  return (
+    <Panel
+      icon="key"
+      tone="blue"
+      title="Logins"
+      sub="A login is added in a terminal on the proxy's machine, never here: this page cannot see, add or change a credential."
+    >
+      <ul className="flex flex-col divide-y divide-line">
+        {loginWays(agentDir).map((way) => (
+          <li
+            key={way.where}
+            className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[180px_minmax(0,1fr)]"
+          >
+            <h3 className="text-[13px] font-semibold">{way.where}</h3>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <CodeBlock code={way.command} />
+                </div>
+                <CopyButton text={way.command} label={`${way.where} command`} />
+              </div>
+              <p className="text-[12.5px] text-base-content/60">{way.note}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Hint>
+        A proxy on another machine can serve the logins of the shared credential store instead: sign
+        in once on any proxy of the pool, with pi-switchboard tui, then n. See
+        docs/shared-credentials.md and docs/logins.md.
+      </Hint>
+    </Panel>
+  )
+}
+
+/**
  * Shows the Connect page once its status and models have loaded.
  *
  * @param view - the status and the models
  * @param view.status - the proxy's status
  * @param view.models - the exposed models and aliases
- * @returns the page
+ * @returns the page's blocks
  */
 function ConnectView(view: { readonly status: Status; readonly models: Models }): ReactElement {
   const { status, models } = view
   const base = baseUrlOf(status.address, window.location.hostname)
   const tokenRequired = status.proxyAuth === 'token'
-  const ids = [...models.models, ...models.aliases].map(connectModelOf)
-  const idList = ids.map((model) => model.id)
-  const firstId = idList[0] ?? 'your-model-id'
-  const tokenNote = tokenRequired
-    ? `Set ${TOKEN_VARIABLE} to your proxy token. The token is never shown here; make or change it from Settings, under Proxy auth.`
-    : 'Proxy auth is off, so the snippets use a placeholder key.'
-
+  const exposed = [...models.aliases, ...models.models].map(connectModelOf)
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
-      <Card
-        title="Base URL"
-        summary="Where clients send requests: the API listener's address, with /v1. The proxy knows no public address for its API, so on another host or behind a reverse proxy use that address instead."
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="font-mono text-sm break-all">{base}</code>
-          <CopyButton text={base} label="base URL" />
-          <span className={tokenRequired ? 'badge badge-warning' : 'badge badge-ghost'}>
-            {tokenRequired ? 'Proxy token required' : 'No token: proxy auth is off'}
-          </span>
-        </div>
-        {window.location.protocol === 'https:' ? (
-          <p role="note" className="text-sm text-warning">
-            This page is served over https, but the API listener speaks plain http on its own port:
-            a client outside this machine usually reaches it through your reverse proxy, at the
-            address that proxy serves, not the one above.
-          </p>
-        ) : null}
-      </Card>
-
-      <Card
-        title="Model and alias IDs"
-        summary="Send one of these as the model name. Aliases route to the models they name."
-      >
-        {idList.length === 0 ? (
-          <p className="text-sm">No models are exposed. See the Router and Logins pages.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {idList.map((modelId) => (
-              <li key={modelId} className="flex items-center gap-1">
-                <code className="badge badge-outline font-mono h-auto whitespace-nowrap py-2">
-                  {modelId}
-                </code>
-                <CopyButton text={modelId} label={modelId} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <Card
-        title="Zed"
-        summary={`Paste into Zed's settings.json on the machine that runs Zed, under language_models. Zed reads the key from ${ZED_KEY_VARIABLE} or from its keychain (Settings → LLM Providers). ${tokenNote}`}
-      >
-        <Snippet code={zedSnippet(base, ids)} label="Zed settings" />
-      </Card>
-
-      <Card
-        title="Cursor"
-        summary="Cursor has no settings file for this: its Models settings hold the key and the base URL."
-      >
-        <ol className="list-decimal space-y-1 pl-5 text-sm">
-          {cursorSteps(base, idList, tokenRequired).map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-        <p className="text-warning text-sm">
-          Cursor sends its requests from its own servers, so this proxy must be reachable from the
-          internet. An address on this machine or the LAN will not work with Cursor.
-        </p>
-      </Card>
-
-      <Card
-        title="OpenAI SDK (Python)"
-        summary={`base_url and api_key on the OpenAI client. ${tokenNote}`}
-      >
-        <Snippet code={openaiPythonSnippet(base, firstId, tokenRequired)} label="Python snippet" />
-      </Card>
-
-      <Card
-        title="OpenAI SDK (JavaScript)"
-        summary={`baseURL and apiKey on the OpenAI client. ${tokenNote}`}
-      >
-        <Snippet code={openaiJsSnippet(base, firstId, tokenRequired)} label="JavaScript snippet" />
-      </Card>
-
-      <Card
-        title="pi"
-        summary="A models.json provider entry for the proxy, in the pi that runs outside the proxy. Not in the proxy's own agent directory: it would call itself."
-      >
-        <Snippet code={piModelsSnippet(base, idList, tokenRequired)} label="pi models.json entry" />
-      </Card>
-
-      <Card
-        title="Logins on a remote proxy"
-        summary="A proxy on another machine serves the logins of the shared credential store, not its own auth.json. Sign in from any proxy on the pool: run pi-switchboard tui there, then n. A proxy moves its own logins into the store from its console, with m."
-      >
-        <p className="text-sm">
-          See docs/shared-credentials.md (Signing in, Moving your logins in) and docs/logins.md.
-        </p>
-      </Card>
-    </div>
+    <>
+      <BaseUrlPanel base={base} tokenRequired={tokenRequired} />
+      <IdsPanel ids={exposed.map((model) => model.id)} />
+      <ClientCards base={base} models={exposed} tokenRequired={tokenRequired} />
+      <LoginsPanel />
+    </>
   )
 }
 

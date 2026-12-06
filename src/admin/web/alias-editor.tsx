@@ -1,5 +1,5 @@
 /**
- * The Models page's alias editor (#367, phase 2): an alias's name, its targets in order (each an
+ * The Router page's alias editor (#367, phase 2): an alias's name, its targets in order (each an
  * exposed model or a family, with the effort it runs at), and the failures that move a request to
  * the next target. It offers what the console's editor offers: exposed models, families with an
  * exposed member, and only the efforts the target's model runs at. The proxy checks the same.
@@ -284,8 +284,8 @@ export function AliasEditor(editor: AliasEditorView): ReactElement {
   const [targets, setTargets] = useState<readonly DraftTarget[]>(editor.draft.targets)
   const [fallbackOn, setFallbackOn] = useState<readonly string[]>(editor.draft.fallbackOn)
   return (
-    <div className="card card-border bg-base-100">
-      <div className="card-body gap-3">
+    <div className="rounded-box border border-line bg-base-200 p-3.5">
+      <div className="flex flex-col gap-3">
         <label className="flex items-center gap-2">
           <span className="w-24 text-sm">Name</span>
           <input
@@ -331,7 +331,10 @@ export function AliasEditor(editor: AliasEditorView): ReactElement {
           <legend className="fieldset-legend">Move to the next target on</legend>
           <div className="flex flex-wrap gap-3">
             {options.failures.map((failure) => (
-              <label key={failure} className="flex items-center gap-1 text-sm">
+              <label
+                key={failure}
+                className="flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs has-[:checked]:border-primary/50 has-[:checked]:bg-primary/15"
+              >
                 <input
                   type="checkbox"
                   className="checkbox checkbox-xs"
@@ -354,7 +357,7 @@ export function AliasEditor(editor: AliasEditorView): ReactElement {
             {editor.error}
           </div>
         )}
-        <div className="card-actions">
+        <div className="flex justify-end gap-2">
           <button
             type="button"
             className="btn btn-sm btn-primary"

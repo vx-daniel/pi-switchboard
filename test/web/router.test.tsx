@@ -118,13 +118,14 @@ describe('the Router page', () => {
     expect(await screen.findByText('claude-opus-5-5')).toBeTruthy()
     expect(screen.getByText('2 of 5 available')).toBeTruthy()
     expect(screen.getAllByText('200K')).toHaveLength(2)
-    expect(screen.getByText('anthropic/claude-haiku-5-5')).toBeTruthy()
-    expect(
-      screen.getByText(
-        'anthropic/claude-opus pinned to anthropic/claude-opus-5 → openai-codex/gpt-6-sol on rate_limit'
-      )
-    ).toBeTruthy()
-    expect(screen.getByText('newest anthropic/claude-opus')).toBeTruthy()
+    const quick = await cardOf('quick')
+    expect(within(quick).getByText('anthropic/claude-haiku-5-5')).toBeTruthy()
+    const coding = await cardOf('coding')
+    expect(within(coding).getByText('anthropic/claude-opus')).toBeTruthy()
+    expect(within(coding).getByText('pinned to anthropic/claude-opus-5')).toBeTruthy()
+    expect(within(coding).getByText('openai-codex/gpt-6-sol')).toBeTruthy()
+    expect(within(coding).getByText('rate limit')).toBeTruthy()
+    expect(within(await cardOf('opus-latest')).getByText('newest')).toBeTruthy()
     expect(screen.getAllByText('left out')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
     expect(screen.queryByRole('button', { name: '+ New alias' })).toBeNull()

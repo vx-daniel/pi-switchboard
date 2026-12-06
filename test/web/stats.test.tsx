@@ -128,8 +128,7 @@ describe('the Stats page', () => {
     renderApp('#/stats')
 
     expect(await screen.findByText('anthropic/claude-opus-5-5')).toBeTruthy()
-    expect(screen.getByText('100K')).toBeTruthy()
-    expect(screen.getAllByText('$1.25')).toHaveLength(2)
+    expect(screen.getByText('Today · 40 requests · 2 failed · $1.25 est.')).toBeTruthy()
     expect(screen.getByText('2.3 s')).toBeTruthy()
     expect(screen.getByText('2 rate_limit')).toBeTruthy()
     expect(screen.getByText('1 rejected with 401')).toBeTruthy()
@@ -174,7 +173,7 @@ describe('the Stats page', () => {
       '10K',
       '2K',
       '3',
-      '$1.25 est.'
+      '$1.25 est'
     ])
   })
 
@@ -193,12 +192,12 @@ describe('the Stats page', () => {
     await screen.findByText('By alias')
 
     const byAlias = tableAt(1)
-    expect(cellsOf(byAlias, 'main')).toEqual(['main', '30', '1', '$0.90'])
+    expect(cellsOf(byAlias, 'main')).toEqual(['main', '30', '1', '$0.90 est'])
     expect(cellsOf(byAlias, 'named a model directly')).toEqual([
       '(named a model directly)',
       '10',
       '0',
-      '$0.35'
+      '$0.35 est'
     ])
   })
 

@@ -1,12 +1,10 @@
 /**
- * The Requests page's rows (#367): the HTTP requests and the proxy's lifecycle events in one
- * list, newest first, each request with the chat behind it, as the console's Requests view shows
- * them.
+ * The Requests page's rows (#367): the HTTP requests, each with the chat behind it, for the
+ * requests panel, and the proxy's lifecycle events for the proxy log panel; each list newest first.
  *
  * @remarks
- * Requests and events share one order (`sequence`, from the proxy's one counter), so merging by it
- * keeps them in the order things happened. A chat is matched to its HTTP request by request ID:
- * the one in flight when there is one, otherwise the newest that finished.
+ * A chat is matched to its HTTP request by request ID: the one in flight when there is one,
+ * otherwise the newest that finished.
  *
  * @packageDocumentation
  */
@@ -33,7 +31,7 @@ export interface EventRow {
   readonly event: ProxyEvent
 }
 
-/** One row of the Requests table. */
+/** One row of the Requests page: a request, or a line of the proxy log. */
 export type Row = RequestRow | EventRow
 
 /**
@@ -51,33 +49,39 @@ function chatsById(requests: Requests): ReadonlyMap<string, Chat> {
 }
 
 /**
- * Builds the table's rows from a snapshot.
+ * Builds the requests panel's rows from a snapshot.
  *
  * @param requests - the snapshot
  * @param now - the time now, for requests still in flight
- * @returns the rows, newest first
+ * @returns the HTTP requests, newest first
  */
-export function requestRows(requests: Requests, now: number): Row[] {
+export function requestRows(requests: Requests, now: number): RequestRow[] {
   const chats = chatsById(requests)
-  const requestRowsByOrder = requests.requests.map(
-    (request): RequestRow & { readonly sequence: number } => ({
+  return requests.requests
+    .toSorted((left, right) => right.sequence - left.sequence)
+    .map((request) => ({
       kind: 'request',
       key: `request-${String(request.sequence)}`,
-      sequence: request.sequence,
       at: request.startedAt,
       request,
       chat: chats.get(request.requestId),
       elapsedMs: (request.endedAt ?? now) - request.startedAt
-    })
-  )
-  const eventRows = requests.events.map((event): EventRow & { readonly sequence: number } => ({
-    kind: 'event',
-    key: `event-${String(event.sequence)}`,
-    sequence: event.sequence,
-    at: event.at,
-    event
-  }))
-  return [...requestRowsByOrder, ...eventRows].toSorted(
-    (left, right) => right.sequence - left.sequence
-  )
+    }))
+}
+
+/**
+ * Builds the proxy log panel's rows from a snapshot.
+ *
+ * @param requests - the snapshot
+ * @returns the lifecycle events, newest first
+ */
+export function logRows(requests: Requests): EventRow[] {
+  return requests.events
+    .toSorted((left, right) => right.sequence - left.sequence)
+    .map((event) => ({
+      kind: 'event',
+      key: `event-${String(event.sequence)}`,
+      at: event.at,
+      event
+    }))
 }

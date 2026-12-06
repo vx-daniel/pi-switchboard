@@ -243,7 +243,8 @@ describe('admin settings', () => {
 
   describe('where each setting comes from (#436)', () => {
     // Catches a source misnamed: the flag or env var that wins, the file naming a setting (in
-    // `routing` too), or the default for one it leaves out, each with the default to put back.
+    // `routing` too), or the default for one it leaves out, each with the default to put back;
+    // and a row missing the flag and env var that can set it, or naming a flag where none exists.
     test('names each setting’s source and default', async () => {
       writeProxyConfig(agentDir.path, {
         authToken: TOKEN,
@@ -257,7 +258,14 @@ describe('admin settings', () => {
 
       expect(body).toMatchObject({
         settings: expect.arrayContaining([
-          expect.objectContaining({ key: 'port', source: 'flag', override: '--port' }),
+          expect.objectContaining({
+            key: 'port',
+            source: 'flag',
+            override: '--port',
+            flag: '--port',
+            env: 'PI_SWITCHBOARD_PORT'
+          }),
+          expect.objectContaining({ key: 'consoleLog', flag: null }),
           expect.objectContaining({
             key: 'docsUi',
             source: 'env',

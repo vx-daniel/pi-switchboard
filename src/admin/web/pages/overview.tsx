@@ -1,22 +1,23 @@
 /**
  * The Overview page (#439), the landing page: is anything wrong, where traffic went, and will the
- * subscriptions last (#378 Q1). Tiles with their change against the earlier windows, the traffic,
- * where it went, what needs attention, each login's quota windows, the budgets, the latest
- * changes and the proxy's facts; with no login yet, the first steps instead.
+ * subscriptions last (#378 Q1). Eight figures with their change against the earlier windows, the
+ * traffic, where it went, what needs attention, each login's quota windows, the budgets, the
+ * latest changes and the proxy's facts; with no login yet, the first steps instead.
  *
  * @remarks
  * Every figure is a field of an API answer: `/overview` for the totals, the comparison, the
  * outcomes and the latency held in memory; `/stats` for the timeline, aliases, models and
- * projects; `/accounts`, `/doctor`, `/activity` and `/status` for the rest. A tile or a row goes
+ * projects; `/accounts`, `/doctor`, `/activity` and `/status` for the rest. A figure or a row goes
  * to the page that lists it, with its filter.
  *
  * @packageDocumentation
  */
 
-import type { Overview } from '@proxy/admin/web/api'
+import type { Overview, StatsWindow } from '@proxy/admin/web/api'
 import { duration } from '@proxy/admin/web/format'
+import { Hint, Panel, Segmented, StatTile } from '@proxy/admin/web/kit'
 import { Failure, Loading } from '@proxy/admin/web/loaded'
-import { comparedWith, tilesOf, type Tile } from '@proxy/admin/web/overview-figures'
+import { type Change, comparedWith, tilesOf, type Tile } from '@proxy/admin/web/overview-figures'
 import { BreakdownCard } from '@proxy/admin/web/pages/overview-breakdown'
 import {
   AttentionCard,
@@ -26,78 +27,117 @@ import {
   RecentChangesCard,
   WindowsCard
 } from '@proxy/admin/web/pages/overview-cards'
-import { WindowPicker } from '@proxy/admin/web/pages/stats'
 import { Timeline } from '@proxy/admin/web/pages/timeline'
 import { useAccounts, useOverview, useUsage } from '@proxy/admin/web/queries'
 import type { PageView } from '@proxy/admin/web/router'
 import type { ReactElement } from 'react'
 
-/** Each tone's color. */
-const TONES: Readonly<Record<Tile['tone'], string>> = {
+/** Each change's color: good news, bad news, or neither. */
+const VERDICT_CLASSES: Readonly<Record<Change['verdict'], string>> = {
   good: 'text-success',
   bad: 'text-error',
   neutral: 'text-base-content/60'
 }
 
+/** The window switch's options, in the order the mock gives them. */
+const WINDOW_OPTIONS: readonly { readonly value: StatsWindow; readonly label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'Week' },
+  { value: 'all', label: '30 days' }
+]
+
 /**
- * Shows the tiles.
+ * Shows one figure as a tile, with its change against the earlier windows in its foot.
  *
- * @param strip - the figures
- * @param strip.overview - the window's figures and the earlier average
- * @returns the tiles, and what their changes compare with
+ * @param figure - the tile
+ * @param figure.tile - the figure, its look and its change
+ * @returns the tile
  */
-function Tiles(strip: { readonly overview: Overview }): ReactElement {
-  const tiles = tilesOf(strip.overview)
+function FigureTile(figure: { readonly tile: Tile }): ReactElement {
+  const { tile } = figure
   return (
-    <section className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {tiles.map((tile) => (
-          <a
-            key={tile.label}
-            href={tile.href}
-            title={tile.hint}
-            className="flex flex-col gap-1 rounded-box bg-base-100 p-3 hover:bg-base-200"
-          >
-            <span className="text-xs tracking-wider text-base-content/60 uppercase">
-              {tile.label} →
-            </span>
-            <span className="font-mono text-xl">{tile.value}</span>
-            <span className={`text-xs ${TONES[tile.tone]}`}>{tile.change ?? '—'}</span>
-          </a>
-        ))}
-      </div>
-      <p className="text-xs text-base-content/60">{comparedWith(strip.overview)}</p>
-    </section>
+    <StatTile
+      label={tile.label}
+      icon={tile.icon}
+      tone={tile.tone}
+      value={tile.value}
+      unit={tile.unit}
+      look={tile.look}
+      href={tile.href}
+      title={tile.hint}
+      foot={
+        tile.change === undefined ? (
+          <span className="text-base-content/60">no earlier window</span>
+        ) : (
+          <span className={VERDICT_CLASSES[tile.change.verdict]}>{tile.change.text}</span>
+        )
+      }
+    />
   )
 }
 
 /**
- * Shows the traffic: the timeline, the counts, and p50 and p95 of the requests in memory.
+ * Shows the eight figures in one panel.
  *
- * @param card - the overview and the window
- * @param card.overview - the totals and the latency
- * @param card.statsWindow - the window, for its timeline
- * @returns the card
+ * @param strip - the figures
+ * @param strip.overview - the window's figures and the earlier average
+ * @returns the figures, in a grid of four to a row
  */
-function TrafficCard(card: {
-  readonly overview: Overview
-  readonly statsWindow: PageView['statsWindow']
-}): ReactElement {
-  const usage = useUsage(card.statsWindow)
-  const { now, latency } = card.overview
+function FiguresStrip(strip: { readonly overview: Overview }): ReactElement {
+  const tiles = tilesOf(strip.overview)
   return (
-    <section className="flex flex-col gap-2 rounded-box bg-base-100 p-4">
-      <h2 className="font-semibold">Traffic</h2>
-      <p className="text-sm text-base-content/60">
-        {now === null
-          ? 'No stats'
-          : `${String(now.requests)} requests · ${String(now.failed)} failed`}
-        {latency === null
-          ? ''
-          : ` · request duration p50 ${duration(latency.p50Ms)} · p95 ${duration(latency.p95Ms)} (over the ${String(latency.count)} requests still in memory)`}
-      </p>
+    <div className="grid grid-cols-2 gap-2.5 rounded-box border border-line bg-base-300 p-3 md:grid-cols-4">
+      {tiles.map((tile) => (
+        <FigureTile key={tile.label} tile={tile} />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The traffic's line under its title: the counts, and p50 and p95 of the requests in memory.
+ *
+ * @param overview - the totals and the latency
+ * @returns the line
+ */
+function trafficLine(overview: Overview): string {
+  const { now, latency } = overview
+  const counts =
+    now === null ? 'No stats' : `${String(now.requests)} requests · ${String(now.failed)} failed`
+  return latency === null
+    ? counts
+    : `${counts} · request duration p50 ${duration(latency.p50Ms)} · p95 ${duration(latency.p95Ms)} (over the ${String(latency.count)} requests still in memory)`
+}
+
+/**
+ * Shows the traffic: the timeline with the window switch, the counts, and what the changes compare
+ * with.
+ *
+ * @param card - the overview and the page's window
+ * @param card.overview - the totals and the latency
+ * @param card.view - the window, and how to pick another
+ * @returns the panel
+ */
+function TrafficCard(card: { readonly overview: Overview; readonly view: PageView }): ReactElement {
+  const usage = useUsage(card.view.statsWindow)
+  return (
+    <Panel
+      icon="activity"
+      tone="cyan"
+      title="Traffic"
+      sub={trafficLine(card.overview)}
+      actions={
+        <Segmented
+          label="Overview window"
+          options={WINDOW_OPTIONS}
+          value={card.view.statsWindow}
+          onPick={card.view.onPickWindow}
+        />
+      }
+    >
       {usage.data === undefined ? null : <Timeline timeline={usage.data.timeline} />}
-    </section>
+      <Hint>{comparedWith(card.overview)}</Hint>
+    </Panel>
   )
 }
 
@@ -137,23 +177,22 @@ export function OverviewPage(view: PageView): ReactElement {
   if (overview.isPending) return <Loading />
   if (overview.isError) return <Failure error={overview.error} />
   return (
-    <div className="flex flex-col gap-4">
-      <WindowPicker window={view.statsWindow} onPick={view.onPickWindow} />
+    <>
       <StatsNote overview={overview.data} />
-      <Tiles overview={overview.data} />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[3fr_2fr]">
-        <div className="flex flex-col gap-4">
-          <TrafficCard overview={overview.data} statsWindow={view.statsWindow} />
+      <FiguresStrip overview={overview.data} />
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2.05fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <TrafficCard overview={overview.data} view={view} />
           <BreakdownCard overview={overview.data} statsWindow={view.statsWindow} />
           <AttentionCard statsWindow={view.statsWindow} />
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <WindowsCard />
           <BudgetsCard statsWindow={view.statsWindow} />
           <RecentChangesCard />
           <ProxyCard />
         </div>
       </div>
-    </div>
+    </>
   )
 }
