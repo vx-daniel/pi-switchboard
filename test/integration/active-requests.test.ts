@@ -495,6 +495,18 @@ describe('requests the proxy turns away (#214)', () => {
     expect(before?.requestId).not.toBe(latest?.requestId)
   })
 
+  // Catches a failed request kept without the status it was answered, which the stats need to
+  // count requests with no path through (#462 review).
+  test('keeps the status a failed request was answered with', async () => {
+    const limited = await send('alpha/limited-mock', { stream: false })
+    await limited.text()
+
+    expect(finishedRequests()[0]).toEqual(
+      expect.objectContaining({ outcome: 'failed', status: limited.status })
+    )
+    expect(limited.status).toBeGreaterThanOrEqual(429)
+  })
+
   // Catches requests to other routes counted as chat requests.
   test('leaves other routes out', async () => {
     const latest = finishedRequests()[0]

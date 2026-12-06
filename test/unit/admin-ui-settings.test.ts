@@ -56,4 +56,28 @@ describe("the admin UI's own-entry confirm", () => {
       })
     ).toBeUndefined()
   })
+
+  // Catches the clash check comparing against the file's API port when a flag or env var holds
+  // another: the next start binds the held one, so that is the port to keep clear (#465 review).
+  test('refuses the admin port a flag or env var holds for the API', () => {
+    const before = DEFAULT_CONFIG
+    const after: ProxyConfig = {
+      ...DEFAULT_CONFIG,
+      adminUi: { ...DEFAULT_CONFIG.adminUi, port: 9000, editors: ['alice'] }
+    }
+    // Sign-in configured, so the start checks pass and only the port can refuse.
+    const env = {
+      PI_SWITCHBOARD_GITHUB_CLIENT_ID: 'notarealsecret-client-id',
+      PI_SWITCHBOARD_GITHUB_CLIENT_SECRET: 'notarealsecret-client-secret',
+      PI_SWITCHBOARD_ADMIN_SESSION_KEY: 'notarealsecret-session-key-of-forty-bytes!'
+    }
+    const context = { login: 'alice', team: null, confirmed: true, env }
+
+    expect(
+      adminWriteRefusal('adminPort', before, after, { ...context, heldApiPort: 9000 })
+    ).toMatchObject({
+      body: { error: { code: 'invalid_value', message: expect.stringContaining("API listener's") } }
+    })
+    expect(adminWriteRefusal('adminPort', before, after, context)).toBeUndefined()
+  })
 })

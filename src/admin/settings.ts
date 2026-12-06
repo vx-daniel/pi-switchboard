@@ -207,7 +207,11 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
   const choices = await readChoices()
   const inputContext: InputContext = {
     ...choices,
-    beyondLoopback: !isLoopbackHost(server.running.host)
+    // The saved bind address counts too, unless a flag or env var holds the host: Turn off is
+    // refused for either, so the page disables it for either (#466 review).
+    beyondLoopback:
+      !isLoopbackHost(server.running.host) ||
+      (server.overrides.host === undefined && !isLoopbackHost(file.host))
   }
   const rows = settingRows({
     file,
@@ -328,7 +332,8 @@ export async function changeSetting(
       login: change.login,
       team: change.team ?? null,
       confirmed: change.confirmed,
-      env: process.env
+      env: process.env,
+      ...(server.overrides.port === undefined ? {} : { heldApiPort: server.running.port })
     })
     if (refusal !== undefined) return refusal
     if (!saveConfigToFile(written.file)) return notWritten()
