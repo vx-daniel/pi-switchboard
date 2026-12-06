@@ -119,7 +119,10 @@ export interface FinishedRequest extends ActiveRequest {
   readonly outcome: RequestOutcome
   /** When it ended, in milliseconds since the epoch. */
   readonly endedAt: number
-  /** The HTTP status a rejected request was answered with; `undefined` for any other. */
+  /**
+   * The HTTP status a rejected or failed request was answered with; `undefined` for any other, and
+   * for a stream that failed after its `200`.
+   */
   readonly status: number | undefined
 }
 
@@ -188,8 +191,9 @@ export interface ActiveRequestHandle {
    *
    * @param outcome - how it ended, if it did
    * @param now - the current time; `Date.now()` by default
+   * @param status - the HTTP status it was answered with, kept for a failed request (#462 review)
    */
-  settled(outcome: RequestOutcome, now?: number): void
+  settled(outcome: RequestOutcome, now?: number, status?: number): void
 }
 
 /** The requests in flight, by a key of their own: two requests can share a client's request ID. */
@@ -256,12 +260,13 @@ function keep(request: FinishedRequest): void {
  * @param key - its key
  * @param outcome - how it ended
  * @param now - when
+ * @param status - the HTTP status it was answered with, if known; kept only for a failed one
  */
-function finish(key: number, outcome: RequestOutcome, now: number): void {
+function finish(key: number, outcome: RequestOutcome, now: number, status?: number): void {
   const request = requests.get(key)
   if (request === undefined) return
   requests.delete(key)
-  keep({ ...request, outcome, endedAt: now, status: undefined })
+  keep({ ...request, outcome, endedAt: now, status: outcome === 'failed' ? status : undefined })
 }
 
 /**
@@ -346,8 +351,8 @@ export function beginActiveRequest(
     used: (call) => updateFrom((current) => ({ usage: addUsage(current.usage, call) })),
     streaming: (at = Date.now()) => update({ firstEventAt: at }),
     end: (outcome, at = Date.now()) => finish(key, outcome, at),
-    settled: (outcome, at = Date.now()) => {
-      if (requests.get(key)?.firstEventAt === undefined) finish(key, outcome, at)
+    settled: (outcome, at = Date.now(), status) => {
+      if (requests.get(key)?.firstEventAt === undefined) finish(key, outcome, at, status)
     }
   }
 }
