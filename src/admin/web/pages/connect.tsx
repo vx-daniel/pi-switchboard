@@ -27,8 +27,16 @@ import type { ReactElement, ReactNode } from 'react'
 /** What the login command names until the proxy's directory is read. */
 const UNKNOWN_AGENT_DIR = "<the proxy's directory>"
 
-/** The config file's name at the end of its path, after a `/` or a Windows `\`. */
-const CONFIG_FILE_IN_PATH = /[\\/][^\\/]*$/u
+/**
+ * Reads the directory a file's path names: everything before its last `/` or Windows `\`.
+ *
+ * @param path - the file's path
+ * @returns the directory, or `''` for a file at the root or a bare name, which name none
+ */
+function directoryOf(path: string): string {
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return separator > 0 ? path.slice(0, separator) : ''
+}
 
 /** A character a POSIX shell reads as itself in a word; any other needs quoting. */
 const SHELL_PLAIN = /^[\w@%+=:,./-]+$/u
@@ -59,7 +67,7 @@ function loginWays(agentDir: string): readonly {
     {
       where: "On the proxy's machine",
       command: `PI_CODING_AGENT_DIR=${agentDir} pi auth login <provider>`,
-      note: 'pi, pointed at the proxy’s directory for one command (pi 1.5.1 and later). The proxy serves the login after it restarts.'
+      note: 'In a POSIX shell (on Windows, Git Bash or WSL): pi, pointed at the proxy’s directory for one command (pi 1.5.1 and later). The proxy serves the login after it restarts.'
     },
     {
       where: "In the proxy's console",
@@ -291,11 +299,10 @@ function ClientCards(cards: {
  */
 function LoginsPanel(): ReactElement {
   const settings = useSettings()
-  const configPath = settings.data?.path
-  const agentDir =
-    configPath === undefined
-      ? UNKNOWN_AGENT_DIR
-      : shellWord(configPath.replace(CONFIG_FILE_IN_PATH, ''))
+  const configDir = directoryOf(settings.data?.path ?? '')
+  // A config file at the root (or a bare name) leaves no directory to name: the placeholder
+  // says so rather than a command that points pi at nothing.
+  const agentDir = configDir === '' ? UNKNOWN_AGENT_DIR : shellWord(configDir)
   return (
     <Panel
       icon="key"

@@ -1,7 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-import { renderApp, STATUS, stubApi, VIEWER } from './harness'
+import { type Call, renderApp, STATUS, stubApi, VIEWER } from './harness'
+
+/** How long a test lets an answer that has arrived reach the page, in milliseconds. */
+const SETTLE_MS = 50
 
 /** A stand-in for a token: the page must never show it, even with proxy auth on. */
 const TOKEN = 'notarealsecret-proxy-token-446'
@@ -125,15 +128,19 @@ describe('the Connect page', () => {
     expect(screen.queryByRole('textbox', { name: /password|api key|token/i })).toBeNull()
   })
 
-  // Catches a login command a shell would split at a space in the proxy's directory (a macOS or
-  // Windows home), pointing pi at the wrong place.
-  test('quotes a directory with a space in the login command', async () => {
-    stubApi({
+  /**
+   * Renders the Connect page with the proxy's config file at a path.
+   *
+   * @param path - where the settings answer says the config file is
+   * @returns every request the page made
+   */
+  function openConnectWithConfigAt(path: string): Call[] {
+    const calls = stubApi({
       '/session': VIEWER,
       '/status': STATUS,
       '/models': MODELS,
       '/settings': {
-        path: "/Users/ann o'neil/.pi-switchboard/proxy-config.json",
+        path,
         fileProblem: null,
         settings: [],
         pendingRestart: 0,
@@ -145,6 +152,13 @@ describe('the Connect page', () => {
       }
     })
     renderApp('#/connect')
+    return calls
+  }
+
+  // Catches a login command a shell would split at a space in the proxy's directory (a macOS or
+  // Windows home), pointing pi at the wrong place.
+  test('quotes a directory with a space in the login command', async () => {
+    openConnectWithConfigAt("/Users/ann o'neil/.pi-switchboard/proxy-config.json")
 
     expect(
       await screen.findByText(
@@ -152,4 +166,27 @@ describe('the Connect page', () => {
       )
     ).toBeTruthy()
   })
+
+  // Catches a config path that names no directory (at the root, or a bare name) turned into a
+  // command pointing pi at nothing, or at the file itself.
+  test.each(['/proxy-config.json', 'proxy-config.json'])(
+    'keeps the placeholder when %s names no directory',
+    async (path) => {
+      const calls = openConnectWithConfigAt(path)
+      await screen.findByRole('heading', { name: 'Logins' })
+      // The placeholder also shows before the settings load: wait for their answer to land.
+      await waitFor(() => {
+        expect(calls.some((call) => call.path === '/admin/api/settings')).toBe(true)
+      })
+      await act(async () => {
+        // The web tests' lib predates Promise.withResolvers (es2024).
+        await new Promise((resolve) => {
+          setTimeout(resolve, SETTLE_MS)
+        })
+      })
+      expect(document.body.textContent).toContain(
+        "PI_CODING_AGENT_DIR=<the proxy's directory> pi auth login <provider>"
+      )
+    }
+  )
 })
