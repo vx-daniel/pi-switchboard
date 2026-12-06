@@ -26,6 +26,11 @@ export interface AdminWriteContext {
   readonly confirmed: boolean
   /** The environment the proxy runs with: its owners and sign-in secrets come from it. */
   readonly env: Readonly<Record<string, string | undefined>>
+  /**
+   * The API port a flag or env var holds, which the next start uses whatever the file says;
+   * `undefined` when the file's port is the one (#465 review).
+   */
+  readonly heldApiPort?: number
 }
 
 /**
@@ -91,7 +96,8 @@ function ownEntryRefusal(
  * start, #465 review), and the operator must confirm the move, which the answer names.
  *
  * @param resolved - the admin UI's settings the file resolves to
- * @param apiPort - the port the API listener would start on: its env var's, else the file's
+ * @param apiPort - the port the API listener would start on: the one a flag or env var holds, else
+ *   the file's
  * @param confirmed - whether the operator confirmed the change
  * @returns the refusal, or `undefined` when the address may be saved
  */
@@ -138,12 +144,7 @@ export function adminWriteRefusal(
   const ownEntry = ownEntryRefusal(key, before, after, context)
   if (ownEntry !== undefined) return ownEntry
   if (key === 'adminHost' || key === 'adminPort' || key === 'adminPublicUrl') {
-    const envPort = Number(context.env['PI_SWITCHBOARD_PORT'])
-    return addressRefusal(
-      resolved,
-      Number.isInteger(envPort) ? envPort : after.port,
-      context.confirmed
-    )
+    return addressRefusal(resolved, context.heldApiPort ?? after.port, context.confirmed)
   }
   return undefined
 }

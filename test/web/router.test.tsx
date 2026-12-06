@@ -307,6 +307,14 @@ describe('the Router page', () => {
     await waitFor(() => {
       expect(dryRuns()).toBeGreaterThan(before)
     })
+
+    // So does a login moved in its provider's order by another editor.
+    const afterCooldown = dryRuns()
+    groq['place'] = { position: 2, count: 2, first: false, disabled: false }
+    refocus()
+    await waitFor(() => {
+      expect(dryRuns()).toBeGreaterThan(afterCooldown)
+    })
     focusManager.setFocused(undefined)
   })
 
