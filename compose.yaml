@@ -1,7 +1,7 @@
 # pi-switchboard in a container (#60). docs/docker.md has the steps: build or pull, log in
 # through pi, start.
 #
-#   export PI_SWITCHBOARD_AUTH_TOKEN="$(openssl rand -hex 32)"
+#   export PI_SWITCHBOARD_AUTH_TOKEN="$(openssl rand -hex 32)"   # or a token in the volume
 #   docker compose build           # from this checkout; or set PI_SWITCHBOARD_VERSION and pull
 #   docker compose run --rm --no-deps --entrypoint pi proxy \
 #     --no-session --no-tools --no-extensions --offline      # then /login inside pi
@@ -27,8 +27,11 @@ services:
     stop_grace_period: 30s
     environment:
       # A local bearer secret that protects the proxy, not a provider key. The image refuses to
-      # start without one (docker/entrypoint.sh), and so does Compose.
-      PI_SWITCHBOARD_AUTH_TOKEN: '${PI_SWITCHBOARD_AUTH_TOKEN:?Export a proxy bearer token first}'
+      # start without one (docker/entrypoint.sh): this variable, or, when it is unset, authToken in
+      # the volume's proxy-config.json. Passed through only when set, like the ones below. Set, it
+      # wins over the file and the admin UI can't change it; leave it unset to rotate the token from
+      # the admin UI (docs/docker.md, "The token").
+      PI_SWITCHBOARD_AUTH_TOKEN:
       # Passed through only when set in the shell or an .env file: Compose leaves a bare key out of
       # the container when nothing sets it. A default here would always set the variable, and an
       # environment variable beats proxy-config.json, so that file's logLevel and

@@ -573,7 +573,8 @@ function addSwitchboardRoutes(
     async (context) => {
       const { provider, model } = context.req.valid('query')
       const answer = await clearCooldownsAnswer(
-        { provider: firstQueryValue(provider), model: firstQueryValue(model) },
+        // An editor's pause is ended from the admin UI or the console, where it is recorded.
+        { provider: firstQueryValue(provider), model: firstQueryValue(model), keepPauses: true },
         () => getExposure(configReader),
         Date.now()
       )

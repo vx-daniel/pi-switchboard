@@ -15,18 +15,12 @@
  * @packageDocumentation
  */
 
-import { randomBytes } from 'node:crypto'
-
 import { copyToClipboard } from '@earendil-works/pi-coding-agent'
 import type { TuiAltScreen } from '@earendil-works/pi-tui'
 import { recordConsoleChange } from '@proxy/activity/trail'
+import { generateProxyToken, saveAuthToken } from '@proxy/config/auth-token'
 import type { OverrideSource, ServerConfig } from '@proxy/config/env'
-import {
-  authOffRisk,
-  getConfigPath,
-  loadConfigFromFile,
-  saveConfigToFile
-} from '@proxy/config/schema'
+import { authOffRisk, getConfigPath } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { askLine, pickAlert, pickLabel } from '@proxy/tui/dialogs'
@@ -34,9 +28,6 @@ import { errorMessage } from '@proxy/utils/guards'
 
 /** Logger for proxy auth decisions. */
 const authLogger = proxyLogger('server', 'auth')
-
-/** Random bytes in a generated token: 256 bits, as base64url. */
-const TOKEN_BYTES = 32
 
 /** The dialogs the menu runs on: pi's selector and input, and the clipboard. */
 export interface AuthScreens {
@@ -85,22 +76,6 @@ export interface AuthTarget {
   readonly hostOriginGuard: boolean
   /** `host:port`, for the menu's title. */
   readonly address: string
-}
-
-/**
- * Saves a token as the config file's `authToken`; '' turns auth off. The rest of the file stays
- * as it is.
- *
- * @param token - the token, or '' for off
- * @returns whether the file was written
- */
-function saveAuthToken(token: string): boolean {
-  return saveConfigToFile(
-    { ...loadConfigFromFile(), authToken: token },
-    {
-      replaceInvalidAuthToken: true
-    }
-  )
 }
 
 /** The menu's actions, by label. */
@@ -312,7 +287,7 @@ async function generate(
   screens: AuthScreens,
   save: (token: string) => boolean
 ): Promise<void> {
-  const token = randomBytes(TOKEN_BYTES).toString('base64url')
+  const token = generateProxyToken()
   applyToken(target, token, save)
   await showToken(screens, token)
 }

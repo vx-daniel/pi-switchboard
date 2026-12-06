@@ -27,15 +27,19 @@ export const cooldownViewSchema = z.object({
   scope: z.enum(['provider', 'model']),
   provider: z.string().trim().meta({ description: "The login's provider ID." }),
   model: z.string().trim().nullable().meta({ description: 'The canonical ID, for a model.' }),
-  reason: z.enum(['rate_limit', 'unavailable', 'auth']).meta({
-    description: 'A 429, a 503 or 529, or a refused or unresolvable credential (#357).'
+  reason: z.enum(['rate_limit', 'unavailable', 'auth', 'paused']).meta({
+    description:
+      'A 429, a 503 or 529, a refused or unresolvable credential (#357), or an operator pause (#432).'
   }),
   until: z.string().trim().meta({ description: 'When it ends, as an ISO 8601 time.' }),
   secondsLeft: z.int().nonnegative(),
-  source: z.enum(['response', 'backoff']).meta({
+  source: z.enum(['response', 'backoff', 'operator']).meta({
     description:
       'Whether the failed response gave the time, or the default did (60 s, 180 s, then ' +
-      'doubling; a fixed 2 minutes after a refused credential).'
+      'doubling; a fixed 2 minutes after a refused credential), or an operator set it (#432).'
+  }),
+  by: z.string().trim().optional().meta({
+    description: "For a pause: the operator's GitHub login, who paused the login (#432)."
   })
 })
 
@@ -57,7 +61,8 @@ export function cooldownView(cooldown: Cooldown, now: number): CooldownView {
     reason: cooldown.reason,
     until: new Date(cooldown.until).toISOString(),
     secondsLeft: Math.max(0, Math.ceil((cooldown.until - now) / MS_PER_SECOND)),
-    source: cooldown.source
+    source: cooldown.source,
+    ...(cooldown.by === undefined ? {} : { by: cooldown.by })
   }
 }
 
@@ -126,12 +131,17 @@ async function knownLogin(
  * @param query - the query, each name by its first value
  * @param query.provider - a login's provider ID
  * @param query.model - a model's canonical or public ID
+ * @param query.keepPauses - leave an operator's pause in place, as the API listener's route does
  * @param exposure - reads the exposed models; called only to check a name no cooldown matches
  * @param now - the current time
  * @returns `200` with the cooldowns ended, or `404` for a name nothing is known by
  */
 export async function clearCooldownsAnswer(
-  query: { readonly provider: string | undefined; readonly model: string | undefined },
+  query: {
+    readonly provider: string | undefined
+    readonly model: string | undefined
+    readonly keepPauses?: boolean
+  },
   exposure: () => Promise<ModelExposureResult>,
   now: number
 ): Promise<ClearCooldownsAnswer> {
@@ -145,7 +155,10 @@ export async function clearCooldownsAnswer(
   if (model !== undefined && canonicalId === undefined) {
     return { status: HTTP_NOT_FOUND, body: modelNotFound(model) }
   }
-  const cleared = clearCooldownsFor({ provider, model: canonicalId }, now)
+  const cleared = clearCooldownsFor(
+    { provider, model: canonicalId, keepPauses: query.keepPauses === true },
+    now
+  )
   return {
     status: HTTP_OK,
     body: { object: 'list', data: cleared.map((cooldown) => cooldownView(cooldown, now)) }

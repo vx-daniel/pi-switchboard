@@ -34,14 +34,15 @@ describe('the admin UI shell', () => {
       'Requests1',
       'Route',
       'Accounts2',
-      'Models4',
+      'Router4',
       'Understand',
       'Stats3',
       'Doctor6',
       'Setup',
       'Settings5',
       'Logins7',
-      'Activity8'
+      'Activity8',
+      'Connect9'
     ])
     expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()
@@ -66,7 +67,7 @@ describe('the admin UI shell', () => {
       '/models': { status: 503, body: { error: { message: 'The exposure config is invalid' } } }
     })
 
-    renderApp('#/models')
+    renderApp('#/router')
 
     expect(await screen.findByText('The exposure config is invalid')).toBeTruthy()
   })

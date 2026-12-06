@@ -9,7 +9,7 @@
 import type { Finding, StatsWindow } from '@proxy/admin/web/api'
 import { findingLink } from '@proxy/admin/web/finding-links'
 import { compactDuration, dayTime, dollars, percent } from '@proxy/admin/web/format'
-import { barColor } from '@proxy/admin/web/pages/stats'
+import { barColor } from '@proxy/admin/web/pages/stats-projects'
 import { useAccounts, useActivity, useDoctor, useStatus, useUsage } from '@proxy/admin/web/queries'
 import { pageHash } from '@proxy/admin/web/router'
 import type { ReactElement, ReactNode } from 'react'
@@ -298,7 +298,7 @@ const FIRST_STEPS = [
     how: 'pi-switchboard doctor --verify tests the login',
     href: pageHash('doctor')
   },
-  { title: 'Expose a model', how: 'Choose what clients may name', href: pageHash('models') },
+  { title: 'Expose a model', how: 'Choose what clients may name', href: pageHash('router') },
   {
     title: 'Point a client at it',
     how: 'Any OpenAI client: the base URL and a model ID',

@@ -12,6 +12,7 @@ import {
   clearCooldowns,
   clearCooldownsFor,
   loginSubject,
+  pauseLogin,
   startCooldown
 } from '@proxy/pi/cooldowns'
 import { LATEST_DATE_MS } from '@proxy/pi/reset-time'
@@ -236,6 +237,63 @@ describe('cooldownSkip', () => {
   test('a tie goes to the earlier candidate in the chain', () => {
     startCooldown(OPUS, 'rate_limit', MINUTE, NOW)
     startCooldown(SOL, 'rate_limit', MINUTE, NOW)
+
+    expect(cooldownSkip([OPUS, SOL], 0, hops(['rate_limit']), NOW)).toBeUndefined()
+  })
+})
+
+describe('a pause (#432)', () => {
+  // Catches a pause ended by a success: the answer says nothing about why the editor paused the
+  // login, so only the operator's end-now ends it (sent after the pause started, so an ordinary
+  // cooldown would be cleared).
+  test('a success does not end it', () => {
+    pauseLogin({ login: 'anthropic', ms: 15 * MINUTE, by: 'alice' }, NOW)
+
+    clearCooldowns(loginSubject(OPUS), NOW + 1)
+
+    expect(activeCooldown(OPUS, NOW + 1)).toMatchObject({ reason: 'paused', by: 'alice' })
+  })
+
+  // Catches a rate limit that ends later than the pause replacing it, and one that ends sooner
+  // replacing the pause: the longer cooldown governs the login.
+  test('a failure that ends later replaces it; one that ends sooner does not', () => {
+    pauseLogin({ login: 'anthropic', ms: 15 * MINUTE, by: 'alice' }, NOW)
+
+    startCooldown(OPUS, 'rate_limit', MINUTE, NOW)
+    expect(activeCooldown(OPUS, NOW)).toMatchObject({ reason: 'paused' })
+
+    startCooldown(OPUS, 'rate_limit', 30 * MINUTE, NOW)
+    expect(activeCooldown(OPUS, NOW)).toMatchObject({ reason: 'rate_limit' })
+  })
+
+  // Catches a pause skipping the login for a model's other login only when the chain names a
+  // class (the pause names none), or passing a request over to another model (principle VI).
+  test('passes its login over for another login of the same model only', () => {
+    pauseLogin({ login: 'anthropic', ms: 15 * MINUTE, by: 'alice' }, NOW)
+
+    expect(cooldownSkip([OPUS, OPUS_2], 0, hops([]), NOW)).toMatchObject({ reason: 'paused' })
+    expect(cooldownSkip([OPUS, SOL], 0, hops(['rate_limit']), NOW)).toBeUndefined()
+  })
+
+  // Catches a pause that cuts a longer cooldown short: a login cooling for hours, paused for 15
+  // minutes, would be called (and refused) again once the pause ended (#464 review).
+  test('never shortens a cooldown that ends later', () => {
+    startCooldown(OPUS, 'rate_limit', 2 * 60 * MINUTE, NOW)
+
+    pauseLogin({ login: 'anthropic', ms: 15 * MINUTE, by: 'alice' }, NOW)
+
+    expect(activeCooldown(OPUS, NOW)).toMatchObject({
+      reason: 'paused',
+      until: NOW + 2 * 60 * MINUTE
+    })
+  })
+
+  // Catches a paused later candidate taken as free by a failure cooldown before it: a 429 on the
+  // first model would move the request onto the paused login, overriding the operator. With
+  // both held, the one that ends first (the 429) is called (#464 review).
+  test('is no free candidate for a failure cooldown before it', () => {
+    startCooldown(OPUS, 'rate_limit', MINUTE, NOW)
+    pauseLogin({ login: 'openai-codex', ms: 15 * MINUTE, by: 'alice' }, NOW)
 
     expect(cooldownSkip([OPUS, SOL], 0, hops(['rate_limit']), NOW)).toBeUndefined()
   })

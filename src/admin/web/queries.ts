@@ -11,9 +11,13 @@ import {
   AccountsSchema,
   ActivityPageSchema,
   type ActivitySlice,
+  type AliasDryRun,
+  AliasDryRunSchema,
   checked,
   type Doctor,
   DoctorSchema,
+  type Models,
+  ModelsSchema,
   type Overview,
   OverviewSchema,
   readApi,
@@ -41,6 +45,8 @@ import { useEffect, useState } from 'react'
 const REQUESTS_KEY = ['requests'] as const
 /** The settings query's key: a save writes the settings it answers with here. */
 export const SETTINGS_KEY = ['settings'] as const
+/** The status query's key: the status strip and the sidebar read it, and a token change refreshes it. */
+export const STATUS_KEY = ['status'] as const
 /** How often the status is read, in milliseconds, as the console reads its status. */
 const STATUS_MS = 5000
 /** How often the logins are read, in milliseconds: quotas change with each request. */
@@ -89,7 +95,7 @@ export function useRequests(): UseQueryResult<Requests> {
  */
 export function useStatus(): UseQueryResult<Status> {
   return useQuery({
-    queryKey: ['status'],
+    queryKey: STATUS_KEY,
     queryFn: () => readApi('/status', StatusSchema),
     refetchInterval: STATUS_MS
   })
@@ -105,6 +111,36 @@ export function useAccounts(): UseQueryResult<Account[]> {
     queryKey: ['accounts'],
     queryFn: () => readApi('/accounts', AccountsSchema),
     refetchInterval: ACCOUNTS_MS
+  })
+}
+
+/**
+ * Reads the models every so often: the Accounts drawer lists the models a login serves and the
+ * aliases it is in.
+ *
+ * @returns the models query
+ */
+export function useModels(): UseQueryResult<Models> {
+  return useQuery({ queryKey: ['models'], queryFn: () => readApi('/models', ModelsSchema) })
+}
+
+/** The dry runs' query key: the Router page refreshes them when the aliases or the logins change. */
+export const DRY_RUN_KEY = ['dry-run'] as const
+
+/**
+ * Reads an alias's dry run (#441). The Router page reads it again when an alias changes, and when
+ * the logins change in a way routing sees (`DRY_RUN_KEY`): a cooldown that starts or ends, a login
+ * below its reserve or disabled. Not on its own on window focus: the logins' read covers that
+ * (#470 review).
+ *
+ * @param name - the alias
+ * @returns the dry run query
+ */
+export function useAliasDryRun(name: string): UseQueryResult<AliasDryRun> {
+  return useQuery({
+    queryKey: [...DRY_RUN_KEY, name],
+    queryFn: () => readApi(`/aliases/${encodeURIComponent(name)}/dry-run`, AliasDryRunSchema),
+    refetchOnWindowFocus: false
   })
 }
 

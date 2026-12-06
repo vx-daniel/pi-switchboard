@@ -73,6 +73,7 @@ describe('the console layout', () => {
       '/session': VIEWER,
       '/stats?window=week': {
         window: 'week',
+        from: '2026-11-11T00:00:00.000Z',
         bucket_minutes: 360,
         aliases: [],
         models: [],
@@ -170,14 +171,15 @@ const LOG_LEVEL = {
   source: 'file',
   defaultValue: 'info',
   atDefault: true,
+  env: null,
   input: { kind: 'choice', options: ['info', 'debug'] }
 }
 
 describe('the page rail (#438)', () => {
   // Catches the rail not saying where to look: logins off healthy (cooling, below reserve or
-  // disabled, not a healthy one) counted on Accounts, and settings waiting for a restart marked
+  // disabled, not a healthy one) counted on Accounts, and settings waiting for a reload marked
   // on Settings.
-  test('marks the logins off healthy and the settings waiting for a restart', async () => {
+  test('marks the logins off healthy and the settings waiting for a reload', async () => {
     const login = (provider: string, change: Record<string, unknown>): Record<string, unknown> => ({
       provider,
       base: provider,
@@ -202,6 +204,10 @@ describe('the page rail (#438)', () => {
         fileProblem: null,
         settings: [LOG_LEVEL],
         pendingRestart: 1,
+        owners: [],
+        adminAddress: 'http://127.0.0.1:4142',
+        adminEnabled: false,
+        githubUrl: 'https://github.com',
         configFile: null
       }
     })
@@ -211,7 +217,7 @@ describe('the page rail (#438)', () => {
     const accounts = await screen.findByRole('link', { name: /Accounts/u })
     expect(await within(accounts).findByText('2')).toBeTruthy()
     expect(
-      await screen.findByRole('status', { name: '1 saved setting waits for a restart' })
+      await screen.findByRole('status', { name: '1 saved setting waits for a reload' })
     ).toBeTruthy()
   })
 })
@@ -227,6 +233,10 @@ describe('the jump palette (#438)', () => {
         fileProblem: null,
         settings: [LOG_LEVEL],
         pendingRestart: 0,
+        owners: [],
+        adminAddress: 'http://127.0.0.1:4142',
+        adminEnabled: false,
+        githubUrl: 'https://github.com',
         configFile: null
       }
     })
@@ -276,6 +286,10 @@ describe('the jump palette (#438)', () => {
       fileProblem: null,
       settings: [LOG_LEVEL],
       pendingRestart: 0,
+      owners: [],
+      adminAddress: 'http://127.0.0.1:4142',
+      adminEnabled: false,
+      githubUrl: 'https://github.com',
       configFile: null
     }
     stubApi({ '/session': VIEWER, '/settings': settings })

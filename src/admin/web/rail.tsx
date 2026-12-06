@@ -16,7 +16,7 @@ export interface RailMarks {
   readonly doctor: { readonly count: number; readonly errors: number }
   /** The logins off healthy: cooling down, below their reserve, or disabled. */
   readonly accounts: number
-  /** The saved settings not running yet, which a restart applies. */
+  /** The saved settings not running yet, which a reload applies. */
   readonly restart: number
 }
 
@@ -26,11 +26,12 @@ const LOOKS: Readonly<Record<PageId, { readonly icon: IconName; readonly tone: s
   requests: { icon: 'requests', tone: 'text-accent' },
   accounts: { icon: 'accounts', tone: 'text-success' },
   stats: { icon: 'stats', tone: 'text-info' },
-  models: { icon: 'models', tone: 'text-secondary' },
+  router: { icon: 'route', tone: 'text-secondary' },
   settings: { icon: 'settings', tone: 'text-base-content/70' },
   doctor: { icon: 'doctor', tone: 'text-warning' },
   activity: { icon: 'activity', tone: 'text-accent' },
-  logins: { icon: 'logins', tone: 'text-primary' }
+  logins: { icon: 'logins', tone: 'text-primary' },
+  connect: { icon: 'plug', tone: 'text-primary' }
 }
 
 /**
@@ -64,7 +65,7 @@ function Mark(mark: { readonly page: PageId; readonly marks: RailMarks }): React
     )
   }
   if (mark.page === 'settings' && restart > 0) {
-    const waiting = `${String(restart)} saved ${restart === 1 ? 'setting waits' : 'settings wait'} for a restart`
+    const waiting = `${String(restart)} saved ${restart === 1 ? 'setting waits' : 'settings wait'} for a reload`
     return (
       <span role="status" aria-label={waiting} title={waiting} className="status status-warning" />
     )

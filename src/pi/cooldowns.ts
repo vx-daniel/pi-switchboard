@@ -22,6 +22,12 @@
  *   when they started before the call was sent ({@link clearCooldowns}).
  * - **Ended by the operator** (#182): `DELETE /v1/switchboard/cooldowns` and the console's `c`
  *   ({@link clearCooldownsFor}), for a limit the operator knows has lifted.
+ * - **Started by the operator** (#432): an editor pauses a login from the admin UI for a fixed time
+ *   ({@link pauseLogin}), reason `paused`. A success does not end it; a failure's cooldown replaces
+ *   it only when that one ends later.
+ * - **Not kept across a restart.** The state is this module's memory: a new process starts with
+ *   none, a pause included. A reload within the process (#429) keeps it, unless it calls
+ *   {@link clearAllCooldowns}.
  *
  * @packageDocumentation
  */
@@ -33,8 +39,8 @@ import { MS_PER_SECOND } from '@proxy/utils/time'
 /** Logger for routing decisions. */
 const cooldownLogger = proxyLogger('server', 'chat')
 
-/** The failure classes that start a cooldown. */
-export type CooldownReason = 'rate_limit' | 'unavailable' | 'auth'
+/** The failure classes that start a cooldown, and `paused`: an operator's pause of a login (#432). */
+export type CooldownReason = 'rate_limit' | 'unavailable' | 'auth' | 'paused'
 
 /** The model a cooldown is recorded or looked up for. */
 export interface CooldownSubject {
@@ -61,7 +67,7 @@ export function loginSubject(candidate: {
 
 /** One provider's or model's cooldown. */
 export interface Cooldown {
-  /** `provider` after a 429 or a refused credential, `model` after a 503 or 529. */
+  /** `provider` after a 429, a refused credential or a pause, `model` after a 503 or 529. */
   readonly scope: 'provider' | 'model'
   readonly provider: string
   /** The canonical ID, for a model's cooldown. */
@@ -71,10 +77,15 @@ export interface Cooldown {
   readonly since: number
   /** When it ends, in milliseconds since the epoch. */
   readonly until: number
-  /** Whether the failed response gave the time (`response`) or the default gave it (`backoff`). */
-  readonly source: 'response' | 'backoff'
+  /**
+   * Whether the failed response gave the time (`response`), the default gave it (`backoff`), or an
+   * operator paused the login (`operator`, #432).
+   */
+  readonly source: 'response' | 'backoff' | 'operator'
   /** Failures in a row without a time, for the growing default; 0 after a response's time. */
   readonly streak: number
+  /** The operator who paused the login (their GitHub login), for a pause only. */
+  readonly by?: string
 }
 
 /** The first default cooldown, in milliseconds. */
@@ -128,6 +139,25 @@ function keyOf(scope: Cooldown['scope'], name: string): string {
 }
 
 /**
+ * Says whether the cooldown a login is under outlasts the one a failure would start, so the
+ * failure keeps it: a refused credential never shortens a longer cooldown (#357), and a pause
+ * outlasts a failure that ends sooner (#432).
+ *
+ * @param before - the login's cooldown now, if any
+ * @param reason - the failure's class
+ * @param until - when the failure's cooldown would end, in milliseconds since the epoch
+ * @returns whether `before` stays in force
+ */
+function keptBefore(
+  before: Cooldown | undefined,
+  reason: CooldownReason,
+  until: number
+): before is Cooldown {
+  if (before === undefined) return false
+  return (reason === 'auth' || before.reason === 'paused') && before.until >= until
+}
+
+/**
  * Starts (or extends) the cooldown a failure calls for.
  *
  * @param subject - the model that failed
@@ -146,22 +176,21 @@ export function startCooldown(
   const scope = reason === 'unavailable' ? 'model' : 'provider'
   const key = keyOf(scope, nameOf(scope, subject))
   const before = cooldowns.get(key)
-  if (reason === 'auth' && before !== undefined && before.until >= now + AUTH_COOLDOWN_MS) {
-    return before
-  }
   const fixed = reason === 'auth'
   const streak = fixed || waitMs !== undefined ? 0 : (before?.streak ?? 0) + 1
+  // A long enough streak of failures would grow the default past what a Date can hold.
+  const until = Math.min(
+    now + (fixed ? AUTH_COOLDOWN_MS : (waitMs ?? backoffMs(streak))),
+    LATEST_DATE_MS
+  )
+  if (keptBefore(before, reason, until)) return before
   const cooldown: Cooldown = {
     scope,
     provider: subject.provider,
     model: scope === 'model' ? subject.canonicalId : undefined,
     reason,
     since: now,
-    // A long enough streak of failures would grow the default past what a Date can hold.
-    until: Math.min(
-      now + (fixed ? AUTH_COOLDOWN_MS : (waitMs ?? backoffMs(streak))),
-      LATEST_DATE_MS
-    ),
+    until,
     source: waitMs === undefined || fixed ? 'backoff' : 'response',
     streak
   }
@@ -179,8 +208,48 @@ export function startCooldown(
 }
 
 /**
+ * Pauses a login at an operator's word (#432): routing passes it over for another login of the
+ * same model until the pause ends, as for any cooldown of the login.
+ *
+ * @param pause - the login, how long, and who paused it
+ * @param pause.login - the login's provider ID
+ * @param pause.ms - how long, in milliseconds
+ * @param pause.by - the operator's GitHub login
+ * @param now - the current time
+ * @returns the pause
+ */
+export function pauseLogin(
+  pause: { readonly login: string; readonly ms: number; readonly by: string },
+  now: number = Date.now()
+): Cooldown {
+  const key = keyOf('provider', pause.login)
+  const before = cooldowns.get(key)
+  const cooldown: Cooldown = {
+    scope: 'provider',
+    provider: pause.login,
+    model: undefined,
+    reason: 'paused',
+    since: now,
+    // A pause never shortens a cooldown that ends later (a weekly limit): it lasts until the
+    // later of the two (#464 review).
+    until: Math.max(now + pause.ms, before === undefined ? 0 : before.until),
+    source: 'operator',
+    streak: before?.streak ?? 0,
+    by: pause.by
+  }
+  cooldowns.set(key, cooldown)
+  endLogged.delete(key)
+  cooldownLogger.info('Pausing login {name} for {seconds} s at the word of {operator}', {
+    name: pause.login,
+    seconds: Math.ceil((cooldown.until - now) / MS_PER_SECOND),
+    operator: pause.by
+  })
+  return cooldown
+}
+
+/**
  * Clears a model's cooldowns after it answered: its provider's and its own, when they started
- * before the call was sent.
+ * before the call was sent. A pause (#432) stays: an answer says nothing about why it was paused.
  *
  * @remarks
  * A call sent before a cooldown started says nothing about the limit that started it: the
@@ -194,7 +263,7 @@ export function clearCooldowns(subject: CooldownSubject, sentAt: number): void {
   for (const scope of ['provider', 'model'] as const) {
     const key = keyOf(scope, nameOf(scope, subject))
     const cooldown = cooldowns.get(key)
-    if (cooldown === undefined || cooldown.since >= sentAt) continue
+    if (cooldown === undefined || cooldown.since >= sentAt || cooldown.reason === 'paused') continue
     cooldowns.delete(key)
     endLogged.delete(key)
     cooldownLogger.info('Cooldown of {scope} {name} cleared: {model} answered', {
@@ -263,6 +332,11 @@ export interface CooldownTarget {
   readonly provider?: string | undefined
   /** A canonical model ID: the model's own cooldown after a 503 or 529, not its logins'. */
   readonly model?: string | undefined
+  /**
+   * Leaves an operator's pause (#432) in place: the API listener's end-now, which no activity
+   * record sees, does not end what an editor started (#464 review).
+   */
+  readonly keepPauses?: boolean
 }
 
 /**
@@ -287,6 +361,7 @@ export function clearCooldownsFor(target: CooldownTarget, now: number = Date.now
   for (const key of keys) {
     const cooldown = cooldowns.get(key)
     if (cooldown === undefined) continue
+    if (target.keepPauses === true && cooldown.reason === 'paused') continue
     cooldowns.delete(key)
     endLogged.delete(key)
     if (cooldown.until <= now) continue

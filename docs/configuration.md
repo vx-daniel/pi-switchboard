@@ -66,7 +66,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Project budgets](projects.md#budgets) | — | — | `budgets` | `{}` | Project → US dollars per stats window (`today`, `week`, `all`); reported, never enforced |
 | [Lifetime](pi-extension.md#settings-panel) (pi package) | — | — | `lifetime` | `detached` | `detached` (outlives the pi session), `session` |
 | [Zed sync](pi-extension.md#zed-sync) (pi package) | — | — | `zed.providerName`, `zed.autoSync` | `"Pi Proxy"`, `false` | A name; `true`, `false` |
-| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS` | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
+| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS`, `_ADMIN_OWNERS` (environment only) | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
 | [Shared credential store](shared-credentials.md) | — | — | `credentialStore.backend`, `.table`, `.region`, `.pool`, `.label` | absent, off | `dynamodb`; a table; a region; a pool name (`default`); this proxy's label |
 | [Usage export](#usage-export) | — | — | `usageExport.otlp.endpoint`, `.headers` | absent, off | an OTLP/HTTP collector's base URL; headers sent with each post |
 
@@ -80,6 +80,7 @@ Environment variables with no flag or file key:
 | `NO_COLOR` | Any value but empty turns off the console's colors and the pretty log's |
 | `PI_CACHE_RETENTION` | pi's own: `long` asks every provider that has one for its longer prompt cache. pi reads it from the proxy's environment; `pi-switchboard doctor` reads it from its own to judge whether that pays ([Retention](caching.md#retention)) |
 | `PI_SWITCHBOARD_GITHUB_CLIENT_ID`, `PI_SWITCHBOARD_GITHUB_CLIENT_SECRET`, `PI_SWITCHBOARD_ADMIN_SESSION_KEY` (each also as `…_FILE`) | The admin UI's sign-in: its GitHub App and the key that signs its cookies ([Give it its secrets](admin-ui.md#3-give-it-its-secrets)) |
+| `PI_SWITCHBOARD_ADMIN_OWNERS` (also as `…_FILE`) | The admin UI's owners: GitHub logins, comma or space separated, always editors whatever `adminUi.editors` and `viewers` say. Environment only (no admin route changes them); with owners set, `adminUi.editors` may be empty ([owners](admin-ui.md#owners-recovery)) |
 
 ## A complete `proxy-config.json`
 

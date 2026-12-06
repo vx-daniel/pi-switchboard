@@ -18,16 +18,21 @@ import { isRecord } from '@proxy/utils/guards'
 /** Where a setting's running value comes from. */
 export type SettingSource = 'flag' | 'env' | 'file' | 'default'
 
-/** Where each setting sits in the file: top level, but for the two in `routing`. */
+/** Where each setting sits in the file: top level, but for the routing and admin UI sections. */
 const FILE_PATHS: Readonly<Partial<Record<SettingKey, readonly string[]>>> = {
   reserve: ['routing', 'reserve'],
-  loginFallbackOn: ['routing', 'logins', 'fallbackOn']
+  loginFallbackOn: ['routing', 'logins', 'fallbackOn'],
+  adminEditors: ['adminUi', 'editors'],
+  adminViewers: ['adminUi', 'viewers'],
+  adminHost: ['adminUi', 'host'],
+  adminPort: ['adminUi', 'port'],
+  adminPublicUrl: ['adminUi', 'publicUrl']
 }
 
-/** What the file view shows for a token, which never leaves the console. */
-const TOKEN_SET = '•••• (set in the console)'
+/** What the file view shows for a token: that one is set, never the token. */
+const TOKEN_SET = '•••• (set)'
 /** What the file view shows for a token that is not a string (#82). */
-const TOKEN_INVALID = '(invalid: not a string; fix it in the console)'
+const TOKEN_INVALID = '(invalid: not a string; set a new token to replace it)'
 
 /**
  * Reads the value an editor changes, as a config holds it.
@@ -40,6 +45,11 @@ export function settingValue(config: ProxyConfig, key: SettingKey): unknown {
   if (key === 'authToken') return null
   if (key === 'reserve') return config.routing.reserve
   if (key === 'loginFallbackOn') return config.routing.logins.fallbackOn
+  if (key === 'adminEditors') return config.adminUi.editors
+  if (key === 'adminViewers') return config.adminUi.viewers
+  if (key === 'adminHost') return config.adminUi.host
+  if (key === 'adminPort') return config.adminUi.port
+  if (key === 'adminPublicUrl') return config.adminUi.publicUrl
   return config[key]
 }
 

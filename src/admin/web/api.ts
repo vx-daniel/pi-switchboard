@@ -164,18 +164,32 @@ const AccountSchema = z.looseObject({
   belowReserve: z
     .looseObject({ window: z.string().trim(), left: z.number(), reserve: z.number() })
     .nullable(),
+  /** The share of each window it keeps free (`routing.reserve`), or `null` when it keeps none. */
+  reserve: z.number().nullable().optional(),
   cooldowns: z.array(
     z.looseObject({
       model: z.string().trim().optional(),
       reason: z.string().trim(),
-      until: z.number()
+      until: z.number(),
+      /** The operator who paused the login, for a `paused` cooldown (#432). */
+      by: z.string().trim().optional()
     })
   ),
   place: z
     .looseObject({ position: z.int(), count: z.int(), first: z.boolean(), disabled: z.boolean() })
     .nullable(),
   /** Its calls among the requests held in memory (#435); `null` before its first. */
-  traffic: z.looseObject({ served: z.int(), tried: z.int() }).nullable().optional(),
+  traffic: z
+    .looseObject({
+      served: z.int(),
+      tried: z.int(),
+      lastUsedAt: z.number().nullable(),
+      lastFailure: z
+        .looseObject({ at: z.number(), failure: z.string().trim().nullable() })
+        .nullable()
+    })
+    .nullable()
+    .optional(),
   /** Its latest test from the admin UI (#431); absent or `null` before one since the start. */
   lastTest: LoginTestSchema.nullable().optional()
 })
@@ -192,7 +206,16 @@ const ExposedSchema = z.looseObject({
   reasoning_efforts: z.array(z.string().trim()),
   context_window: z.int().optional(),
   max_output_tokens: z.int().optional(),
-  input: z.array(z.string().trim())
+  input: z.array(z.string().trim()),
+  /** pi's price per million tokens, in USD: what the Router page's catalogue shows (#441). */
+  cost: z
+    .looseObject({
+      input: z.number(),
+      output: z.number(),
+      cache_read: z.number(),
+      cache_write: z.number()
+    })
+    .optional()
 })
 
 /** A model an alias may name, with the efforts it runs at. */
@@ -232,21 +255,50 @@ export type Models = z.infer<typeof ModelsSchema>
 /** One exposed model or alias. */
 export type Exposed = z.infer<typeof ExposedSchema>
 
+/** One login of one target, as the dry run judges it (#441). */
+const DryRunRowSchema = z.looseObject({
+  model: z.string().trim(),
+  login: z.string().trim(),
+  eligible: z.boolean(),
+  reason: z.string().trim().nullable(),
+  until: z.int().nullable()
+})
+
+/** `GET /admin/api/aliases/{name}/dry-run`: what a request naming the alias would do now (#441). */
+export const AliasDryRunSchema = z.looseObject({
+  alias: z.string().trim(),
+  next: z.looseObject({ model: z.string().trim(), login: z.string().trim() }).nullable(),
+  targets: z.array(
+    z.looseObject({
+      position: z.int(),
+      model: z.string().trim(),
+      reasoningEffort: z.string().trim().nullable(),
+      rows: z.array(DryRunRowSchema)
+    })
+  ),
+  leftOut: z.array(z.string().trim())
+})
+/** An alias's dry run, as the Router page shows it. */
+export type AliasDryRun = z.infer<typeof AliasDryRunSchema>
+
 /** One model's or alias's numbers. */
 const UsageFieldsSchema = z.looseObject({
   requests: z.int(),
   failed: z.int(),
   average_ms: z.number().nullable(),
+  average_first_event_ms: z.number().nullable(),
   fallbacks: z.int(),
   input_tokens: z.int(),
   output_tokens: z.int(),
   cache_read_tokens: z.int(),
+  cache_write_tokens: z.int(),
   cost_usd: z.number()
 })
 
-/** `GET /admin/api/stats`. */
+/** `GET /admin/api/stats`: the usage route's body (`GET /v1/switchboard/usage`, #224). */
 export const UsageSchema = z.looseObject({
   window: z.enum(['today', 'week', 'all']),
+  from: z.string().trim(),
   bucket_minutes: z.int(),
   models: z.array(UsageFieldsSchema.extend({ model: z.string().trim() })),
   aliases: z.array(UsageFieldsSchema.extend({ alias: z.string().trim().nullable() })),
@@ -407,14 +459,15 @@ const SettingInputSchema = z.discriminatedUnion('kind', [
   z.looseObject({ kind: z.literal('many'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('prefixes'), options: z.array(z.string().trim()) }),
   z.looseObject({ kind: z.literal('shares'), options: z.array(z.string().trim()) }),
-  z.looseObject({ kind: z.literal('console') })
+  z.looseObject({ kind: z.literal('logins') }),
+  z.looseObject({ kind: z.literal('token'), beyondLoopback: z.boolean() })
 ])
 
 /** One setting. */
 const SettingSchema = z.looseObject({
   key: z.string().trim(),
   label: z.string().trim(),
-  section: z.enum(['server', 'features', 'auth', 'models', 'routing']),
+  section: z.enum(['server', 'features', 'auth', 'models', 'routing', 'admin']),
   help: z.string().trim(),
   saved: z.string().trim(),
   running: z.string().trim().optional(),
@@ -424,7 +477,9 @@ const SettingSchema = z.looseObject({
   source: z.enum(['flag', 'env', 'file', 'default']),
   defaultValue: z.unknown(),
   atDefault: z.boolean(),
-  input: SettingInputSchema
+  input: SettingInputSchema,
+  /** The env var that sets it, named beside a locked row; `null` when none does. */
+  env: z.string().trim().nullable()
 })
 
 /** `GET /admin/api/settings`. */
@@ -433,6 +488,10 @@ export const SettingsSchema = z.looseObject({
   fileProblem: z.string().trim().nullable(),
   settings: z.array(SettingSchema),
   pendingRestart: z.int(),
+  owners: z.array(z.string().trim()),
+  adminAddress: z.string().trim(),
+  adminEnabled: z.boolean(),
+  githubUrl: z.string().trim(),
   configFile: z.record(z.string(), z.unknown()).nullable()
 })
 /** The Settings page's data. */
@@ -530,6 +589,49 @@ export function putSetting(key: string, value: unknown, confirm = false): Promis
     { method: 'PUT', path: `/settings/${encodeURIComponent(key)}`, body: { value, confirm } },
     SettingsSchema
   )
+}
+
+/** The answer to a new proxy token: the token, which the page shows once and keeps nowhere. */
+const ProxyTokenSchema = z.looseObject({ token: z.string().trim().min(1) })
+
+/**
+ * Generates a new proxy token, as an editor. The old token stops working at once; the new one is
+ * in the answer, once.
+ *
+ * @returns the new token
+ */
+export function issueProxyToken(): Promise<z.infer<typeof ProxyTokenSchema>> {
+  return sendApi({ method: 'POST', path: '/proxy-token' }, ProxyTokenSchema)
+}
+
+/**
+ * Turns proxy auth off, as an editor. The proxy refuses while its API listens beyond this machine.
+ */
+export async function turnOffProxyAuth(): Promise<void> {
+  await sendApi(
+    { method: 'DELETE', path: '/proxy-token' },
+    z.looseObject({ proxyAuth: z.string().trim() })
+  )
+}
+
+/** The answer to a reload (#429): the settings it applied, and where the admin UI is now. */
+const ReloadedSchema = z.looseObject({
+  reloaded: z.literal(true),
+  applied: z.array(z.string().trim()),
+  adminAddress: z.string().trim()
+})
+
+/** What a reload applied. */
+export type Reloaded = z.infer<typeof ReloadedSchema>
+
+/**
+ * Reloads the proxy in place, as an editor (#429): it applies every saved setting, or answers why
+ * it refused and changed nothing.
+ *
+ * @returns what the reload applied
+ */
+export function reloadProxy(): Promise<Reloaded> {
+  return sendApi({ method: 'POST', path: '/reload' }, ReloadedSchema)
 }
 
 /** The answer to ending cooldowns: those it ended. */

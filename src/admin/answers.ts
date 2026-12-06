@@ -43,6 +43,24 @@ export interface Refusal {
  */
 export type WriteAnswer<Body> = { readonly status: typeof HTTP_OK; readonly body: Body } | Refusal
 
+/** What a reload applied, and where the admin UI is now (#429). */
+export interface ReloadedBody {
+  readonly reloaded: true
+  /** The settings it applied, as their keys. */
+  readonly applied: readonly string[]
+  /** The address the admin UI is at now, which differs from the old one when its port moved. */
+  readonly adminAddress: string
+}
+
+/**
+ * A reload's answer: what it applied, or why it refused and changed nothing. `afterAnswer` runs
+ * once the answer has been sent, for the listener a reload moved away from.
+ */
+export type ReloadAnswer = (
+  | { readonly status: typeof HTTP_OK; readonly body: ReloadedBody }
+  | Refusal
+) & { readonly afterAnswer?: (() => void) | undefined }
+
 /** What a write says when `proxy-config.json` could not be written; the log says why. */
 const NOT_WRITTEN_MESSAGE = 'Could not write proxy-config.json; nothing changed. The log says why.'
 

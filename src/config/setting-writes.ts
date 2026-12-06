@@ -9,20 +9,23 @@
  * only (constitution III). Listening beyond this machine with proxy auth off needs the caller's
  * confirmation, as the console asks for it.
  *
+ * The admin UI's own settings (`adminEditors`, `adminViewers`, `adminHost`, `adminPort`,
+ * `adminPublicUrl`, #428) are checked here by their schemas. The policy around them (the last
+ * editor, the operator's own entry, the address the listener moves to) is the admin UI's, in
+ * `src/admin/admin-ui-settings.ts`.
+ *
  * @packageDocumentation
  */
 
+import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
 import { isLoopbackHost, type ProxyConfig, ProxyConfigSchema } from '@proxy/config/schema'
 import type { SettingKey } from '@proxy/config/settings'
 import * as z from 'zod'
 
-/** The settings a value can change: all but proxy auth, which is the console's alone. */
+/**
+ * The settings a value can change: all but proxy auth, which is the console's alone.
+ */
 export type WritableSetting = Exclude<SettingKey, 'authToken'>
-
-/** The file's fields, whose schemas the values are checked with. */
-const FIELDS = ProxyConfigSchema.shape
-/** The routing section's fields. */
-const ROUTING = FIELDS.routing.shape
 
 /** Why a value can't be written. */
 export interface SettingRefusal {
@@ -44,6 +47,13 @@ export interface WriteContext {
   readonly confirmed: boolean
 }
 
+/** The file's fields, whose schemas the values are checked with. */
+const FIELDS = ProxyConfigSchema.shape
+/** The routing section's fields. */
+const ROUTING = FIELDS.routing.shape
+/** The admin UI section's fields. */
+const ADMIN_UI = AdminUiConfigSchema.shape
+
 /**
  * Writes a checked value into the file.
  *
@@ -63,6 +73,17 @@ function checked<T>(
     return { ok: false, code: 'invalid', message: z.prettifyError(parsed.error) }
   }
   return { ok: true, file: put(parsed.data) }
+}
+
+/**
+ * Changes some fields of the admin UI's section of the file.
+ *
+ * @param file - the file
+ * @param change - the section's fields to change
+ * @returns the file with them changed
+ */
+function withAdminUi(file: ProxyConfig, change: Partial<ProxyConfig['adminUi']>): ProxyConfig {
+  return { ...file, adminUi: { ...file.adminUi, ...change } }
 }
 
 /**
@@ -141,17 +162,26 @@ const WRITERS: Readonly<
     checked(ROUTING.logins.shape.fallbackOn, value, (fallbackOn) => ({
       ...file,
       routing: { ...file.routing, logins: { ...file.routing.logins, fallbackOn } }
-    }))
+    })),
+  adminEditors: (file, value) =>
+    checked(ADMIN_UI.editors, value, (editors) => withAdminUi(file, { editors })),
+  adminViewers: (file, value) =>
+    checked(ADMIN_UI.viewers, value, (viewers) => withAdminUi(file, { viewers })),
+  adminHost: (file, value) => checked(ADMIN_UI.host, value, (host) => withAdminUi(file, { host })),
+  adminPort: (file, value) => checked(ADMIN_UI.port, value, (port) => withAdminUi(file, { port })),
+  adminPublicUrl: (file, value) =>
+    checked(ADMIN_UI.publicUrl, value, (publicUrl) => withAdminUi(file, { publicUrl }))
 }
 
 /**
- * Says whether a setting can be changed from a value: every one but proxy auth.
+ * Says whether a setting can be changed from a value: every one with a writer, which is all but
+ * proxy auth.
  *
- * @param key - the setting
+ * @param key - the setting's name, as sent
  * @returns whether {@link writeSetting} takes it
  */
-export function isWritableSetting(key: SettingKey): key is WritableSetting {
-  return key !== 'authToken'
+export function isWritableSetting(key: string): key is WritableSetting {
+  return Object.hasOwn(WRITERS, key)
 }
 
 /**

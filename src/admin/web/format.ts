@@ -34,6 +34,11 @@ const CLOCK = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   second: '2-digit'
 })
+/** A time to the minute. */
+const HOUR_MINUTE = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit'
+})
 /** A day and a time to the minute. */
 const DAY_TIME = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -100,6 +105,16 @@ export function compactDuration(ms: number): string {
  */
 export function clock(at: number): string {
   return CLOCK.format(at)
+}
+
+/**
+ * Writes a clock time to the minute, for when a pause ends.
+ *
+ * @param at - the time, in milliseconds since the epoch
+ * @returns `14:03`
+ */
+export function hourMinute(at: number): string {
+  return HOUR_MINUTE.format(at)
 }
 
 /**

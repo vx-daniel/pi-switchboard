@@ -11,9 +11,15 @@
  * are edited beside what they name; `lifetime` and `zed` matter only to the pi package and are
  * left out.
  *
+ * The admin UI's own settings (#428, section `admin`) are listed by the admin UI alone
+ * ({@link CONSOLE_SETTING_KEYS} leaves them out): the console runs no admin listener, so its
+ * restart would apply none of them. `adminUi.enabled` and `adminUi.githubUrl` are not listed: no
+ * admin route may change them, and the console has no use for them.
+ *
  * @packageDocumentation
  */
 
+import { listenerOrigin } from '@proxy/config/admin'
 import type { CliOverrides, ServerConfig } from '@proxy/config/env'
 import { BYTES_PER_MB, type ProxyConfig } from '@proxy/config/schema'
 import { MS_PER_SECOND } from '@proxy/utils/time'
@@ -38,14 +44,39 @@ export const SETTING_KEYS = [
   'customModels',
   'providerPrefixes',
   'reserve',
-  'loginFallbackOn'
+  'loginFallbackOn',
+  'adminEditors',
+  'adminViewers',
+  'adminHost',
+  'adminPort',
+  'adminPublicUrl'
 ] as const
 
 /** One of the settings the view lists. */
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
+/** The admin UI's own settings (#428), which the console leaves out. */
+type AdminSettingKey = Extract<SettingKey, `admin${string}`>
+
+/** One of the settings the console lists: all but the admin UI's. */
+export type ConsoleSettingKey = Exclude<SettingKey, AdminSettingKey>
+
+/**
+ * Says whether a setting is one the console lists.
+ *
+ * @param key - the setting
+ * @returns whether it is not one of the admin UI's own
+ */
+function isConsoleSetting(key: SettingKey): key is ConsoleSettingKey {
+  return !key.startsWith('admin')
+}
+
+/** The settings the console lists, in its order: all but the admin UI's own (#428). */
+export const CONSOLE_SETTING_KEYS: readonly ConsoleSettingKey[] =
+  SETTING_KEYS.filter(isConsoleSetting)
+
 /** The groups of settings an editor lists them in. */
-export type Section = 'server' | 'features' | 'auth' | 'models' | 'routing'
+export type Section = 'server' | 'features' | 'auth' | 'models' | 'routing' | 'admin'
 
 /** When a change to a setting applies. */
 export type Applies = 'live' | 'restart'
@@ -56,7 +87,8 @@ const SECTIONS: Readonly<Record<Section, { readonly title: string; readonly appl
   features: { title: 'FEATURES', applies: 'restart' },
   auth: { title: 'PROXY AUTH', applies: 'live' },
   models: { title: 'MODELS', applies: 'live' },
-  routing: { title: 'ROUTING', applies: 'live' }
+  routing: { title: 'ROUTING', applies: 'live' },
+  admin: { title: 'ADMIN UI', applies: 'restart' }
 }
 
 /** What the heading says about when its settings apply. */
@@ -273,6 +305,49 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
     label: 'Login fallback',
     help: "The failures that move a request to the next login of the model's provider.",
     saved: (file) => listed(file.routing.logins.fallbackOn)
+  },
+  adminEditors: {
+    section: 'admin',
+    label: 'Editors',
+    help: 'GitHub logins and org/team names that may change settings on the admin UI. The owners are editors besides them, so with owners set the list may be empty.',
+    saved: (file) => listed(file.adminUi.editors),
+    running: (config) => listed(config.adminUi.editors),
+    env: 'PI_SWITCHBOARD_ADMIN_EDITORS'
+  },
+  adminViewers: {
+    section: 'admin',
+    label: 'Viewers',
+    help: 'GitHub logins and org/team names that may only read the admin UI.',
+    saved: (file) => listed(file.adminUi.viewers),
+    running: (config) => listed(config.adminUi.viewers),
+    env: 'PI_SWITCHBOARD_ADMIN_VIEWERS'
+  },
+  adminHost: {
+    section: 'admin',
+    label: 'Admin bind address',
+    help: 'Where the admin listener listens. Beyond this machine its address must be https.',
+    saved: (file) => file.adminUi.host,
+    running: (config) => config.adminUi.host,
+    env: 'PI_SWITCHBOARD_ADMIN_HOST'
+  },
+  adminPort: {
+    section: 'admin',
+    label: 'Admin port',
+    help: "The admin listener's TCP port, apart from the API's, 1 to 65535.",
+    saved: (file) => String(file.adminUi.port),
+    running: (config) => String(config.adminUi.port),
+    env: 'PI_SWITCHBOARD_ADMIN_PORT'
+  },
+  adminPublicUrl: {
+    section: 'admin',
+    label: 'Admin address',
+    help: "The address operators open, which GitHub returns them to after sign-in: an origin, such as https://admin.example.com. Empty: the listener's own.",
+    saved: (file) =>
+      file.adminUi.publicUrl === ''
+        ? listenerOrigin(file.adminUi.host, file.adminUi.port)
+        : new URL(file.adminUi.publicUrl).origin,
+    running: (config) => config.adminUi.publicUrl,
+    env: 'PI_SWITCHBOARD_ADMIN_URL'
   }
 }
 
@@ -366,10 +441,7 @@ function authValues(input: SettingsInput): { saved: string; running: string } {
 export function settingRows(input: SettingsInput): SettingRow[] {
   return SETTING_KEYS.map((key) => {
     const spec = SPECS[key]
-    const { saved, running } =
-      key === 'authToken'
-        ? authValues(input)
-        : { saved: spec.saved(input.file), running: spec.running?.(input.running) }
+    const { saved, running } = rowValues(input, key)
     const override = input.overrides[key]
     return {
       key,
@@ -383,15 +455,49 @@ export function settingRows(input: SettingsInput): SettingRow[] {
 }
 
 /**
+ * Reads a setting's saved and running values. An empty `adminUi.publicUrl` follows the admin
+ * listener's address, whatever holds its host and port (the file, or an env var): the address
+ * shown is the running one, and only the host and port rows wait for a reload (#465 review), so
+ * an env-held port no longer leaves this row pending forever.
+ *
+ * @param input - the config file, the running config and auth, and the overrides
+ * @param key - the setting
+ * @returns the value saved and the value running
+ */
+function rowValues(
+  input: SettingsInput,
+  key: SettingKey
+): { readonly saved: string; readonly running: string | undefined } {
+  const spec = SPECS[key]
+  if (key === 'authToken') return authValues(input)
+  if (key === 'adminPublicUrl' && input.file.adminUi.publicUrl === '') {
+    return { saved: input.running.adminUi.publicUrl, running: undefined }
+  }
+  return { saved: spec.saved(input.file), running: spec.running?.(input.running) }
+}
+
+/**
  * Counts the settings a restart would change: saved, not running, and not held by a flag or env var.
  *
  * @param rows - the rows
  * @returns how many
  */
 export function pendingRestart(rows: readonly SettingRow[]): number {
-  return rows.filter(
-    (row) => row.applies === 'restart' && row.running !== undefined && row.override === undefined
-  ).length
+  return pendingRestartKeys(rows).length
+}
+
+/**
+ * Lists the settings a restart would change: saved, not running, and not held by a flag or env var.
+ *
+ * @param rows - the rows
+ * @returns their keys, in the order of the rows
+ */
+export function pendingRestartKeys(rows: readonly SettingRow[]): SettingKey[] {
+  return rows
+    .filter(
+      (row) => row.applies === 'restart' && row.running !== undefined && row.override === undefined
+    )
+    .map((row) => row.key)
 }
 
 /**
@@ -412,6 +518,16 @@ export function appliesOnRestart(key: SettingKey): boolean {
  */
 export function settingLabel(key: SettingKey): string {
   return SPECS[key].label
+}
+
+/**
+ * Names the env var that sets a setting, for the Settings page to show beside a locked row.
+ *
+ * @param key - the setting
+ * @returns the env var, or `null` when no env var sets it
+ */
+export function settingEnv(key: SettingKey): string | null {
+  return SPECS[key].env ?? null
 }
 
 /**

@@ -71,6 +71,10 @@ const SHELL_ANSWERS: Readonly<Record<string, Answer>> = {
     fileProblem: null,
     settings: [],
     pendingRestart: 0,
+    owners: [],
+    adminAddress: 'http://127.0.0.1:4142',
+    adminEnabled: false,
+    githubUrl: 'https://github.com',
     configFile: null
   }
 }

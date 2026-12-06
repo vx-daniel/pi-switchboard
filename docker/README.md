@@ -40,7 +40,7 @@ docker run -d --name pi-switchboard --init -e PI_SWITCHBOARD_AUTH_TOKEN="$PI_SWI
 
 ## Good to know
 
-- **A bearer token is required.** The image listens on every interface inside the container, so it won't start without `PI_SWITCHBOARD_AUTH_TOKEN` (exit status `64`).
+- **A bearer token is required.** The image listens on every interface inside the container, so it won't start without a token (exit status `64`): `PI_SWITCHBOARD_AUTH_TOKEN`, or, with the variable unset, `authToken` in the volume's `proxy-config.json`, which the admin UI can then rotate.
 - **The volume holds everything:** pi's login and its token refreshes, the proxy's `proxy-config.json` and its stats, at `/home/node/.pi/agent`. Never seed it with a copy of a host `auth.json`: a token refresh would break the other copy.
 - **It runs as `node` (UID 1000)**, and the Compose file adds a read-only root filesystem, dropped capabilities and `no-new-privileges`.
 - **Health:** the image's healthcheck asks `GET /healthz`, which needs no token.
