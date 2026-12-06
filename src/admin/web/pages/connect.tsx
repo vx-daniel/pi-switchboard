@@ -21,30 +21,44 @@ import {
 import { Icon } from '@proxy/admin/web/icons'
 import { Chip, CopyButton, Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
-import { useModels, useStatus } from '@proxy/admin/web/queries'
+import { useModels, useSettings, useStatus } from '@proxy/admin/web/queries'
 import type { ReactElement, ReactNode } from 'react'
 
-/** The proxy's directory when `PI_SWITCHBOARD_AGENT_DIR` names none. */
-const DEFAULT_AGENT_DIR = '~/.pi-switchboard'
+/** What the login command names until the proxy's directory is read. */
+const UNKNOWN_AGENT_DIR = "<the proxy's directory>"
 
-/** Each way a login reaches the proxy: where it is made, the command, and what follows. */
-const LOGIN_WAYS = [
-  {
-    where: "On the proxy's machine",
-    command: `PI_CODING_AGENT_DIR=${DEFAULT_AGENT_DIR} pi auth login <provider>`,
-    note: `pi, pointed at the proxy's directory for one command (${DEFAULT_AGENT_DIR} by default, or the one PI_SWITCHBOARD_AGENT_DIR names; pi 1.5.1 and later). The proxy serves the login after it restarts.`
-  },
-  {
-    where: "In the proxy's console",
-    command: 'pi-switchboard tui',
-    note: 'Accounts, then n. A login made in the console is served at once.'
-  },
-  {
-    where: 'In Docker',
-    command: 'docker exec -it <container> pi auth login <provider>',
-    note: "The image points pi at the proxy's directory, in the login volume. Restart the container after, so the proxy serves the login."
-  }
-] as const
+/** The config file's name at the end of its path, after a `/` or a Windows `\`. */
+const CONFIG_FILE_IN_PATH = /[\\/][^\\/]*$/u
+
+/**
+ * Lists each way a login reaches the proxy: where it is made, the command, and what follows.
+ *
+ * @param agentDir - the proxy's directory, as the command names it
+ * @returns the ways, in order
+ */
+function loginWays(agentDir: string): readonly {
+  readonly where: string
+  readonly command: string
+  readonly note: string
+}[] {
+  return [
+    {
+      where: "On the proxy's machine",
+      command: `PI_CODING_AGENT_DIR=${agentDir} pi auth login <provider>`,
+      note: 'pi, pointed at the proxy’s directory for one command (pi 1.5.1 and later). The proxy serves the login after it restarts.'
+    },
+    {
+      where: "In the proxy's console",
+      command: 'pi-switchboard tui',
+      note: 'Accounts, then n. A login made in the console is served at once.'
+    },
+    {
+      where: 'In Docker',
+      command: 'docker exec -it <container> pi auth login <provider>',
+      note: "The image points pi at the proxy's directory, in the login volume. Restart the container after, so the proxy serves the login."
+    }
+  ]
+}
 
 /**
  * A code block: mono text on the panel's inset, scrolling sideways when a line is long.
@@ -254,11 +268,16 @@ function ClientCards(cards: {
 }
 
 /**
- * The Logins panel: how a login reaches the proxy, which is never through this page.
+ * The Logins panel: how a login reaches the proxy, which is never through this page. The command
+ * names the proxy's own directory, the one its config file is in, once the settings are read.
  *
  * @returns the panel
  */
 function LoginsPanel(): ReactElement {
+  const settings = useSettings()
+  const configPath = settings.data?.path
+  const agentDir =
+    configPath === undefined ? UNKNOWN_AGENT_DIR : configPath.replace(CONFIG_FILE_IN_PATH, '')
   return (
     <Panel
       icon="key"
@@ -267,7 +286,7 @@ function LoginsPanel(): ReactElement {
       sub="A login is added in a terminal on the proxy's machine, never here: this page cannot see, add or change a credential."
     >
       <ul className="flex flex-col divide-y divide-line">
-        {LOGIN_WAYS.map((way) => (
+        {loginWays(agentDir).map((way) => (
           <li
             key={way.where}
             className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[180px_minmax(0,1fr)]"

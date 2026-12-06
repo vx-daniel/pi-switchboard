@@ -2034,14 +2034,15 @@ budgets (#366)"), and an editor sets them on the Stats tab (`src/admin/budgets.t
 terminal console. React with Tailwind CSS 4 and daisyUI 5, as j5's dashboard uses
 (`Viaanix/number-5` `packages/dashboard`); TanStack Query (and `EventSource` for live requests),
 daisyUI tables, a small hash router and uPlot for the stats timeline. Built by Vite and served by
-Hono as static files from the proxy's own package: no second server, no CDN. Its pages mirror the
-console's views in its order: Requests, Accounts, Stats, Models and aliases, Settings (phase 2,
-whose writes it exists for), Doctor, then a Logins page that only shows the command to run in a
-terminal (`docker exec -it <container> pi auth login <provider>`). The screen is laid out as the
-console's (`src/admin/web/shell.tsx`): the
-status strip and its alerts, numbered tabs (Doctor's with its count), the page beside the
-QUOTA/IN FLIGHT/RECENT/SESSION sidebar, a footer of the keys (`1`–`7`, `s`, `t`/`w`/`a`), and
-Tokyo Night Storm as a daisyUI theme. The strip's and sidebar's data come from
+Hono as static files from the proxy's own package: no second server, no CDN. It is drawn as the
+redesign mock (`docs/design/admin-ui-mock.html`) in daisyUI, never the mock's own CSS: a rail of
+the pages in groups (Operate: Overview, Requests; Route: Router, Accounts; Understand: Stats,
+Doctor; Setup: Connect, Activity, Settings), each with its tone icon and an attention count; a
+top bar with the page's title, the proxy's port, proxy auth, the time and who is signed in; and
+the page in one column of panels built from `src/admin/web/kit.tsx`. The console's status strip
+and sidebar have no place in it: their facts are on Overview and Requests, and the safety alerts
+show over the page only while something is wrong. How a login is added (a terminal command,
+never the web) is on Connect. The top bar's and Overview's data come from
 `GET /admin/api/status` (`src/admin/status.ts`), from the console's own counters.
 
 **Where it runs.** On a separate admin listener (for example `:4142`), off by default and bound

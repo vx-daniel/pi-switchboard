@@ -110,12 +110,15 @@ describe('the Connect page', () => {
     expect(screen.getByText(/Override OpenAI Base URL/)).toBeTruthy()
   })
 
-  // Catches the Logins panel missing, or a login command shown without the directory it must point pi at, so a user logs in to the wrong proxy directory or cannot find how to log in at all.
+  // Catches the Logins panel missing, or a login command that points pi at another directory than
+  // the proxy's own (the one its config file is in), so a user logs in where the proxy never reads.
   test('says how a login is added, in a terminal on the proxy, with the right commands', async () => {
     await openConnect(STATUS)
     expect(screen.getByRole('heading', { name: 'Logins' })).toBeTruthy()
+    expect(
+      await screen.findByText('PI_CODING_AGENT_DIR=/agent pi auth login <provider>')
+    ).toBeTruthy()
     const page = document.body.textContent
-    expect(page).toContain('PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>')
     expect(page).toContain('pi-switchboard tui')
     expect(page).toContain('docker exec -it <container> pi auth login <provider>')
     expect(page).toContain('never here')
