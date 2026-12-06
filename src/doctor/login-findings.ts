@@ -72,7 +72,9 @@ export function aliasNoLoginFinding(
   dark: ReadonlySet<string>
 ): Finding | undefined {
   const { target } = diagnostic
-  const provider = target.slice(0, target.indexOf('/'))
+  const slash = target.indexOf('/')
+  // A family keyword with no provider in it (`latest`) names none.
+  const provider = slash === -1 ? '' : target.slice(0, slash)
   if (provider === '' || !dark.has(provider)) return undefined
   return {
     check: 'alias-no-login',
