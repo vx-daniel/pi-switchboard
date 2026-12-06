@@ -21,7 +21,10 @@ describe('the Accounts page', () => {
           availableModelCount: 12,
           label: 'work',
           // 30 s past 2h 10m, so the few milliseconds before the page renders don't round it down.
-          quota: { windows: [{ name: '5h', used: 0.42, resetsAt: now + 2 * HOUR_MS + 630_000 }] },
+          quota: {
+            observedAt: now,
+            windows: [{ name: '5h', used: 0.42, resetsAt: now + 2 * HOUR_MS + 630_000 }]
+          },
           belowReserve: { window: '7d', left: 0.1, reserve: 0.2 },
           cooldowns: [{ reason: 'rate_limit', until: now + 5 * 60_000 }],
           place: { position: 1, count: 2, first: true, disabled: false }

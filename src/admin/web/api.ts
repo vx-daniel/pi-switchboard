@@ -110,6 +110,21 @@ const QuotaWindowSchema = z.looseObject({
   resetsAt: z.number().optional()
 })
 
+/** A login's latest test (#431): when, whether it passed, the failure class and time taken. */
+export const LoginTestSchema = z.looseObject({
+  testedAt: z.number(),
+  ok: z.boolean(),
+  failure: z.string().trim().nullable(),
+  code: z.string().trim().nullable(),
+  durationMs: z.number(),
+  model: z.string().trim(),
+  /** Whether a client could name the model; `false` when the login exposes none (#461 review). */
+  exposed: z.boolean().optional()
+})
+
+/** A login's test, as `POST /admin/api/logins/{login}/test` answers it. */
+export type LoginTest = z.infer<typeof LoginTestSchema>
+
 /** One login. */
 const AccountSchema = z.looseObject({
   provider: z.string().trim(),
@@ -118,7 +133,7 @@ const AccountSchema = z.looseObject({
   source: z.string().trim().optional(),
   availableModelCount: z.int(),
   label: z.string().trim().nullable(),
-  quota: z.looseObject({ windows: z.array(QuotaWindowSchema) }).nullable(),
+  quota: z.looseObject({ observedAt: z.number(), windows: z.array(QuotaWindowSchema) }).nullable(),
   belowReserve: z
     .looseObject({ window: z.string().trim(), left: z.number(), reserve: z.number() })
     .nullable(),
@@ -133,7 +148,9 @@ const AccountSchema = z.looseObject({
     .looseObject({ position: z.int(), count: z.int(), first: z.boolean(), disabled: z.boolean() })
     .nullable(),
   /** Its calls among the requests held in memory (#435); `null` before its first. */
-  traffic: z.looseObject({ served: z.int(), tried: z.int() }).nullable().optional()
+  traffic: z.looseObject({ served: z.int(), tried: z.int() }).nullable().optional(),
+  /** Its latest test from the admin UI (#431); absent or `null` before one since the start. */
+  lastTest: LoginTestSchema.nullable().optional()
 })
 
 /** `GET /admin/api/accounts`. */
