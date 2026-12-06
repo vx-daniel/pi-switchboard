@@ -317,7 +317,8 @@ export async function changeSetting(
       login: change.login,
       team: change.team ?? null,
       confirmed: change.confirmed,
-      env: process.env
+      env: process.env,
+      ...(server.overrides.port === undefined ? {} : { heldApiPort: server.running.port })
     })
     if (refusal !== undefined) return refusal
     if (!saveConfigToFile(written.file)) return notWritten()

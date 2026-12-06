@@ -241,7 +241,7 @@ export function pauseLogin(
   endLogged.delete(key)
   cooldownLogger.info('Pausing login {name} for {seconds} s at the word of {operator}', {
     name: pause.login,
-    seconds: Math.ceil(pause.ms / MS_PER_SECOND),
+    seconds: Math.ceil((cooldown.until - now) / MS_PER_SECOND),
     operator: pause.by
   })
   return cooldown
