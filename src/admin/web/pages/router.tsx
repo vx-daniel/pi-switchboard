@@ -48,10 +48,9 @@ function sendAlias(write: AliasWrite): Promise<Models> {
 
 /**
  * Sums up what in the logins moves a dry run: each login's cooldowns (reason, model, end), its
- * place in its provider's order (another editor may move it), whether
- * it is below its reserve, and whether it is disabled. Quota percentages and traffic that move
- * nothing in routing are left out, so a read of the logins that changes only those reads no dry
- * run again.
+ * place in its provider's order (another editor may move it, #470 review), whether it is below its
+ * reserve, and whether it is disabled. Quota percentages and traffic that move nothing in routing
+ * are left out, so a read of the logins that changes only those reads no dry run again.
  *
  * @param accounts - the logins, or `undefined` before the first read
  * @returns a string that changes exactly when one of those does
