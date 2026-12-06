@@ -17,7 +17,7 @@ import { type ReactElement, useState } from 'react'
 
 /** Why turning proxy auth off is refused while the API listens beyond this machine. */
 const OFF_REASON =
-  "Proxy auth can't be turned off while the API listens beyond this machine. Bind it to localhost first."
+  "Proxy auth can't be turned off while the API listens, or is saved to listen, beyond this machine. Bind it to localhost first."
 /** Asked before a new token replaces the one in use. */
 const REPLACE_QUESTION = 'Generate a new proxy token? The old one stops working at once.'
 /** Asked before proxy auth is turned off. */
