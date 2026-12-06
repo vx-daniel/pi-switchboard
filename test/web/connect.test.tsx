@@ -124,4 +124,32 @@ describe('the Connect page', () => {
     expect(page).toContain('never here')
     expect(screen.queryByRole('textbox', { name: /password|api key|token/i })).toBeNull()
   })
+
+  // Catches a login command a shell would split at a space in the proxy's directory (a macOS or
+  // Windows home), pointing pi at the wrong place.
+  test('quotes a directory with a space in the login command', async () => {
+    stubApi({
+      '/session': VIEWER,
+      '/status': STATUS,
+      '/models': MODELS,
+      '/settings': {
+        path: "/Users/ann o'neil/.pi-switchboard/proxy-config.json",
+        fileProblem: null,
+        settings: [],
+        pendingRestart: 0,
+        owners: [],
+        adminAddress: 'http://127.0.0.1:4142',
+        adminEnabled: false,
+        githubUrl: 'https://github.com',
+        configFile: null
+      }
+    })
+    renderApp('#/connect')
+
+    expect(
+      await screen.findByText(
+        String.raw`PI_CODING_AGENT_DIR='/Users/ann o'\''neil/.pi-switchboard' pi auth login <provider>`
+      )
+    ).toBeTruthy()
+  })
 })

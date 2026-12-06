@@ -30,6 +30,20 @@ const UNKNOWN_AGENT_DIR = "<the proxy's directory>"
 /** The config file's name at the end of its path, after a `/` or a Windows `\`. */
 const CONFIG_FILE_IN_PATH = /[\\/][^\\/]*$/u
 
+/** A character a POSIX shell reads as itself in a word; any other needs quoting. */
+const SHELL_PLAIN = /^[\w@%+=:,./-]+$/u
+
+/**
+ * Quotes a path for a POSIX shell when it holds a space or a character the shell would read,
+ * such as a macOS or Windows home with a space in it.
+ *
+ * @param path - the path
+ * @returns the path as is, or in single quotes with any single quote in it escaped
+ */
+function shellWord(path: string): string {
+  return SHELL_PLAIN.test(path) ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`
+}
+
 /**
  * Lists each way a login reaches the proxy: where it is made, the command, and what follows.
  *
@@ -269,7 +283,9 @@ function ClientCards(cards: {
 
 /**
  * The Logins panel: how a login reaches the proxy, which is never through this page. The command
- * names the proxy's own directory, the one its config file is in, once the settings are read.
+ * names the proxy's own directory: the one its config file is in, since `proxy-config.json`
+ * always sits directly in it (`switchboardAgentDir`, docs/configuration.md "Where the files
+ * are"), once the settings are read.
  *
  * @returns the panel
  */
@@ -277,7 +293,9 @@ function LoginsPanel(): ReactElement {
   const settings = useSettings()
   const configPath = settings.data?.path
   const agentDir =
-    configPath === undefined ? UNKNOWN_AGENT_DIR : configPath.replace(CONFIG_FILE_IN_PATH, '')
+    configPath === undefined
+      ? UNKNOWN_AGENT_DIR
+      : shellWord(configPath.replace(CONFIG_FILE_IN_PATH, ''))
   return (
     <Panel
       icon="key"
