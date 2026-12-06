@@ -531,6 +531,16 @@ export function settingEnv(key: SettingKey): string | null {
 }
 
 /**
+ * Names the command-line flag that sets a setting, for the Settings page's provenance tags.
+ *
+ * @param key - the setting
+ * @returns the flag, such as `--port`, or `null` when no flag sets it
+ */
+export function settingFlag(key: SettingKey): string | null {
+  return SPECS[key].flag ?? null
+}
+
+/**
  * Shows a setting's value in a config file, as the Settings view shows it: for the record of
  * changes. Proxy auth shows on or off, never the token.
  *

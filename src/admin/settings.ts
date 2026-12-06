@@ -59,6 +59,7 @@ import {
   SETTING_KEYS,
   type SettingKey,
   settingEnv,
+  settingFlag,
   settingHelp,
   settingLabel,
   type SettingOverrides,
@@ -102,6 +103,8 @@ export interface SettingEntry extends SettingRow {
   readonly input: SettingInput
   /** The env var that sets it, which the Settings page names beside a locked row; `null` if none does. */
   readonly env: string | null
+  /** The command-line flag that sets it, named in the row's provenance; `null` if none does. */
+  readonly flag: string | null
 }
 
 /** The Settings page's data. */
@@ -235,7 +238,8 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
         defaultValue,
         atDefault: JSON.stringify(value) === JSON.stringify(defaultValue),
         input: INPUTS[row.key](inputContext),
-        env: settingEnv(row.key)
+        env: settingEnv(row.key),
+        flag: settingFlag(row.key)
       }
     }),
     pendingRestart: pendingRestart(rows),

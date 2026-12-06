@@ -479,7 +479,9 @@ const SettingSchema = z.looseObject({
   atDefault: z.boolean(),
   input: SettingInputSchema,
   /** The env var that sets it, named beside a locked row; `null` when none does. */
-  env: z.string().trim().nullable()
+  env: z.string().trim().nullable(),
+  /** The command-line flag that sets it, named in the row's provenance; `null` when none does. */
+  flag: z.string().trim().nullable().default(null)
 })
 
 /** `GET /admin/api/settings`. */
