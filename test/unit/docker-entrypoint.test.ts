@@ -102,18 +102,20 @@ describe('docker/entrypoint.sh', () => {
   // Catches a config file that holds no usable token taken for one: the proxy would then start
   // with auth off on every interface.
   test.each([
-    ['an empty token', JSON.stringify({ authToken: '' })],
-    ['a blank token', JSON.stringify({ authToken: '   ' })],
-    ['a token that is no string', JSON.stringify({ authToken: 42 })],
-    ['no token', JSON.stringify({ port: 4141 })],
-    ['a file that is no JSON', '{ authToken: '],
-    ['no file', undefined]
-  ])('refuses to start with the variable unset and %s', (_case, text) => {
+    ['an empty token', JSON.stringify({ authToken: '' }), 'set PI_SWITCHBOARD_AUTH_TOKEN'],
+    ['a blank token', JSON.stringify({ authToken: '   ' }), 'set PI_SWITCHBOARD_AUTH_TOKEN'],
+    ['no token', JSON.stringify({ port: 4141 }), 'set PI_SWITCHBOARD_AUTH_TOKEN'],
+    ['no file', undefined, 'set PI_SWITCHBOARD_AUTH_TOKEN'],
+    // A broken file is named as broken, not as a missing token (#474 review).
+    ['a token that is no string', JSON.stringify({ authToken: 42 }), "can't be read or parsed"],
+    ['a file that is no JSON', '{ authToken: ', "can't be read or parsed"]
+  ])('refuses to start with the variable unset and %s', (_case, text, says) => {
     writeConfig(text)
 
     const result = runEntrypoint({})
 
     expect(result.status).toBe(EXIT_NO_TOKEN)
+    expect(result.stderr).toContain(says)
     expect(result.stdout).toBe('')
   })
 

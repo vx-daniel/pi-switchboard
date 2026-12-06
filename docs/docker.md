@@ -310,7 +310,8 @@ A volume made by an image before #408 is open to other users (mode `755`), and t
 | Symptom | Cause |
 |---|---|
 | Exits at once with status `64` | No token: `PI_SWITCHBOARD_AUTH_TOKEN` unset and no `authToken` in the volume's `proxy-config.json`, or the variable set but empty |
-| Exits with status `1`, logging "Refusing to start" | Proxy auth that is set but can't be applied: an empty token, or a `proxy-config.json` that can't be read or parsed while no token is set ([Proxy authentication](configuration.md#proxy-authentication)) |
+| Exits at once with status `64`, saying `proxy-config.json` can't be read or parsed | With `PI_SWITCHBOARD_AUTH_TOKEN` unset, the volume's config file is not valid JSON, can't be read, or holds an `authToken` that is not a string: fix the file, or set the variable |
+| Exits with status `1`, logging "Refusing to start" | Proxy auth that is set but can't be applied (the image's own check catches the common cases first, above): an empty token, or a `proxy-config.json` that can't be read or parsed while no token is set ([Proxy authentication](configuration.md#proxy-authentication)) |
 | Healthy, but `/v1/models` is empty and `/healthz/models` answers `503` | No login in the volume yet, or none that exposes a model: log in, then check `GET /healthz/creds` |
 | `docker compose up` tries to build and fails | The image isn't pulled and there is no `Dockerfile`: set `PI_SWITCHBOARD_VERSION` and `docker compose pull` |
 | A browser login ends on a page that doesn't load | Expected: paste that page's URL into pi ([Logging in](#logging-in)) |
