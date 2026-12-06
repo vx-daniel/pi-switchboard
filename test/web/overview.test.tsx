@@ -94,12 +94,12 @@ describe('the Overview (#439)', () => {
     })
     renderApp('#/overview')
 
-    const requests = await screen.findByRole('link', { name: /requests →/u })
+    const requests = await screen.findByRole('link', { name: /^requests/u })
     expect(requests.textContent).toContain('▲ 100.0%')
-    const success = screen.getByRole('link', { name: /success →/u })
+    const success = screen.getByRole('link', { name: /^success/u })
     expect(within(success).getByText('▼ 1.0 pp').className).toContain('text-error')
     expect(success.getAttribute('href')).toBe('#/requests/outcome%3Dfailed')
-    const fallbacks = screen.getByRole('link', { name: /fallbacks →/u })
+    const fallbacks = screen.getByRole('link', { name: /^fallbacks used/u })
     expect(within(fallbacks).getByText('▼ 50.0%').className).toContain('text-success')
     expect(screen.getByText('Changes compare with the average of 2 earlier days.')).toBeTruthy()
     expect(
@@ -180,6 +180,6 @@ describe('a filter carried into the Requests page (#439)', () => {
     renderApp('#/requests/alias=main')
 
     expect(((await screen.findByLabelText('Alias')) as HTMLSelectElement).value).toBe('main')
-    expect(screen.getByText('1 of 2 rows in memory')).toBeTruthy()
+    expect(screen.getByText('1 of 2 in memory')).toBeTruthy()
   })
 })

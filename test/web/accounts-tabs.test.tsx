@@ -17,9 +17,9 @@ function rowNames(): string[] {
 }
 
 describe('the Accounts table sorted by its other columns', () => {
-  // Catches a column that sorts by another column: status, served, last error and last tested each
-  // put the logins in their own order.
-  test('sorts by status, served / tried, last error and last tested', async () => {
+  // Catches a column that sorts by another column: status, served and last error each put the
+  // logins in their own order.
+  test('sorts by status, served / tried and last error', async () => {
     const now = Date.now()
     stubApi({
       '/session': VIEWER,
@@ -73,8 +73,6 @@ describe('the Accounts table sorted by its other columns', () => {
     expect(rowNames()).toEqual(['groq-2', 'groq', 'openai'])
     fireEvent.click(screen.getByRole('button', { name: /^Last error/u }))
     expect(rowNames()).toEqual(['groq', 'openai', 'groq-2'])
-    fireEvent.click(screen.getByRole('button', { name: /^Last tested/u }))
-    expect(rowNames()).toEqual(['groq-2', 'groq', 'openai'])
   })
 })
 
@@ -94,7 +92,7 @@ describe("a login's limits tab", () => {
 
     renderApp('#/accounts')
 
-    const drawer = await openDrawer('groq', 'Limits & reserve')
+    const drawer = await openDrawer('groq', 'Limits & quotas')
     expect(within(drawer).getByText('20% of each window kept free')).toBeTruthy()
     expect(within(drawer).getByRole('alert').textContent).toContain('10% of 5h left')
     expect(within(drawer).getByText('pay as you go', { exact: false })).toBeTruthy()

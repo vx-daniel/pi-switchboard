@@ -9,6 +9,7 @@
 import type { Exposed, Models } from '@proxy/admin/web/api'
 import { DataTable } from '@proxy/admin/web/data-table'
 import { dollars, tokens } from '@proxy/admin/web/format'
+import { Panel } from '@proxy/admin/web/kit'
 import type { ReactElement } from 'react'
 
 /**
@@ -28,18 +29,17 @@ function priceOf(model: Exposed): string {
  *
  * @param view - the Models page's data
  * @param view.models - the data
- * @returns the catalogue
+ * @returns the panel
  */
 export function ModelsCatalogue(view: { readonly models: Models }): ReactElement {
   const { models } = view
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">
-        Models{' '}
-        <span className="text-base-content/60 text-sm">
-          {models.models.length} of {models.available} available
-        </span>
-      </h2>
+    <Panel
+      icon="layers"
+      tone="slate"
+      title="Models"
+      sub={`${models.models.length} of ${models.available} available`}
+    >
       <DataTable
         headings={[
           'Model',
@@ -69,6 +69,6 @@ export function ModelsCatalogue(view: { readonly models: Models }): ReactElement
           </tr>
         ))}
       </DataTable>
-    </section>
+    </Panel>
   )
 }

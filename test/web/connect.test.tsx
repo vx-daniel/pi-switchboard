@@ -75,7 +75,9 @@ describe('the Connect page', () => {
     await openConnect(STATUS)
     fireEvent.click(screen.getByRole('button', { name: 'Copy gpt-6-sol' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Copy gpt-6-sol' }).textContent).toBe('Copied')
+      expect(screen.getByRole('button', { name: 'Copy gpt-6-sol' }).getAttribute('title')).toBe(
+        'Copied'
+      )
     })
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('gpt-6-sol')
   })
@@ -85,16 +87,16 @@ describe('the Connect page', () => {
     await openConnect({ ...STATUS, proxyAuth: 'token', token: TOKEN })
     const page = document.body.textContent
     expect(page).not.toContain(TOKEN)
-    expect(page).toContain('Proxy token required')
-    expect(page).toContain('$PI_SWITCHBOARD_AUTH_TOKEN')
+    expect(page).toContain('Every request must carry the proxy token')
+    expect(page).toContain('PI_SWITCHBOARD_AUTH_TOKEN')
     expect(page).toContain('os.environ["PI_SWITCHBOARD_AUTH_TOKEN"]')
   })
 
   // Catches the page saying a token is required while proxy auth is off, which would send a user looking for one that does not exist.
   test('says no token is needed with proxy auth off', async () => {
     await openConnect(STATUS)
-    expect(screen.getByText('No token: proxy auth is off')).toBeTruthy()
-    expect(screen.queryByText('Proxy token required')).toBeNull()
+    expect(screen.getByText(/Proxy auth is off: the API listener/)).toBeTruthy()
+    expect(screen.queryByText(/Every request must carry the proxy token/)).toBeNull()
   })
 
   // Catches a snippet missing from the page, or the Cursor steps dropped.
@@ -106,5 +108,17 @@ describe('the Connect page', () => {
     const zed = screen.getByRole('heading', { name: 'Zed' }).closest('section')
     expect(within(zed ?? document.body).getByText(/"available_models"/)).toBeTruthy()
     expect(screen.getByText(/Override OpenAI Base URL/)).toBeTruthy()
+  })
+
+  // Catches the Logins panel missing, or a login command shown without the directory it must point pi at, so a user logs in to the wrong proxy directory or cannot find how to log in at all.
+  test('says how a login is added, in a terminal on the proxy, with the right commands', async () => {
+    await openConnect(STATUS)
+    expect(screen.getByRole('heading', { name: 'Logins' })).toBeTruthy()
+    const page = document.body.textContent
+    expect(page).toContain('PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>')
+    expect(page).toContain('pi-switchboard tui')
+    expect(page).toContain('docker exec -it <container> pi auth login <provider>')
+    expect(page).toContain('never here')
+    expect(screen.queryByRole('textbox', { name: /password|api key|token/i })).toBeNull()
   })
 })

@@ -1,7 +1,8 @@
 /**
- * A login's drawer (#442): opened by a row of the Accounts table and kept in the hash
- * (`#/accounts/{login}`). Its header has the login's status and, for an editor, the status actions
- * (end its cooldowns now, pause it for 15 minutes, an hour or four hours); its tabs hold the rest.
+ * A login's drawer (#442): opened by a row of the Logins table and kept in the hash
+ * (`#/accounts/{login}`). Its header has the login's name, its status and, for an editor, the
+ * status actions (end its cooldowns now, pause it for 15 minutes, an hour or four hours); its tabs
+ * hold the rest.
  *
  * @packageDocumentation
  */
@@ -13,26 +14,16 @@ import {
   TABS,
   type TabId
 } from '@proxy/admin/web/accounts/drawer-tabs'
-import { statusOf } from '@proxy/admin/web/accounts/rows'
-import type { Account } from '@proxy/admin/web/api'
+import { displayName, identityLine, statusOf } from '@proxy/admin/web/accounts/rows'
+import { StatusPill } from '@proxy/admin/web/accounts/table'
+import { Icon } from '@proxy/admin/web/icons'
 import { type ReactElement, useState } from 'react'
 
 /** What the drawer is given: the login's view, why its last change was refused, and how to close it. */
-export interface AccountDrawerView extends DrawerView {
+interface AccountDrawerView extends DrawerView {
   /** Why the last change to the login was refused, if it was. */
   readonly refusal: string | undefined
   readonly onClose: () => void
-}
-
-/**
- * Says what kind of login it is, and its provider when it is one of another's logins.
- *
- * @param account - the login
- * @returns `subscription`, or `API key · anthropic` for a second login of anthropic
- */
-function subtitle(account: Account): string {
-  const kind = account.type === 'oauth' ? 'subscription' : 'API key'
-  return account.base === account.provider ? kind : `${kind} · ${account.base}`
 }
 
 /**
@@ -42,36 +33,43 @@ function subtitle(account: Account): string {
  * @returns the drawer
  */
 export function AccountDrawer(view: AccountDrawerView): ReactElement {
-  const { account, onClose, refusal } = view
+  const { account, onClose, refusal, write, busy } = view
   const [tab, setTab] = useState<TabId>('usage')
+  const detail = statusOf(account).detail
   return (
     <aside
       role="dialog"
       aria-label={`${account.provider} account detail`}
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-xl flex-col gap-4 overflow-y-auto border-l border-base-300 bg-base-100 p-4 shadow-xl"
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[760px] flex-col gap-4 overflow-y-auto border-l border-line bg-base-100 p-5 shadow-2xl"
       onKeyDown={(event) => {
         if (event.key === 'Escape') onClose()
       }}
     >
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate font-mono text-base">{account.provider}</h3>
-          <p className="text-xs text-base-content/60">{subtitle(account)}</p>
+      <header className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-lg font-semibold" title={displayName(account)}>
+            {displayName(account)}
+          </h3>
+          <p className="truncate font-mono text-xs text-base-content/60">{identityLine(account)}</p>
         </div>
+        <StatusPill account={account} />
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          <Icon name="x" className="size-3.5" />
           Close
         </button>
       </header>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="badge badge-outline">{statusOf(account).text}</span>
-        <StatusActions account={account} write={view.write} busy={view.busy} />
+      <div className="flex flex-wrap items-center gap-3">
+        {detail === undefined ? null : (
+          <span className="text-sm text-base-content/60">{detail}</span>
+        )}
+        <StatusActions account={account} write={write} busy={busy} />
       </div>
       {refusal === undefined ? null : (
         <div role="alert" className="alert alert-error alert-soft text-sm">
           {refusal}
         </div>
       )}
-      <div role="tablist" className="tabs tabs-border">
+      <div role="tablist" className="tabs tabs-box w-fit">
         {TABS.map((option) => (
           <button
             key={option.id}

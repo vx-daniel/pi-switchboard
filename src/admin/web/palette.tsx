@@ -10,7 +10,7 @@
  */
 
 import type { Setting } from '@proxy/admin/web/api'
-import { Icon } from '@proxy/admin/web/icons'
+import { Icon, type IconName } from '@proxy/admin/web/icons'
 import { useSettings } from '@proxy/admin/web/queries'
 import { PAGES, pageHash, settingRowId } from '@proxy/admin/web/router'
 import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react'
@@ -23,6 +23,8 @@ interface Destination {
   readonly where: string
   /** The hash that opens it. */
   readonly hash: string
+  /** Its icon: the page's, or the settings icon for a setting. */
+  readonly icon: IconName
   /** The element it brings into view on its page, for a setting. */
   readonly element?: string
 }
@@ -42,11 +44,17 @@ const LETTERS_RANK = 600
  */
 function destinations(settings: readonly Setting[]): Destination[] {
   return [
-    ...PAGES.map((page) => ({ label: page.title, where: page.group, hash: pageHash(page.id) })),
+    ...PAGES.map((page) => ({
+      label: page.title,
+      where: page.group,
+      hash: pageHash(page.id),
+      icon: page.icon
+    })),
     ...settings.map((setting) => ({
       label: setting.label,
       where: `Settings · ${setting.key}`,
       hash: pageHash('settings', setting.key),
+      icon: 'settings' as const,
       element: settingRowId(setting.key)
     }))
   ]
@@ -133,22 +141,22 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
     event.preventDefault()
   }
   return (
-    <div className="modal modal-open items-start pt-[12vh]">
+    <div className="modal modal-open items-start pt-[11vh] backdrop-blur-sm">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Jump to a page or setting"
-        className="modal-box max-w-xl p-0"
+        className="modal-box max-w-[620px] overflow-hidden rounded-box border border-line-accent bg-base-300 p-0 shadow-2xl"
       >
-        <label className="input input-ghost w-full border-0 border-b border-base-content/10 focus-within:outline-none">
+        <label className="input input-ghost h-[52px] w-full rounded-none border-0 border-b border-line px-4 focus-within:outline-none">
           <Icon name="search" className="size-4 text-base-content/60" />
           <input
             ref={box}
             type="search"
-            className="[&::-webkit-search-cancel-button]:hidden"
+            className="text-[15px] [&::-webkit-search-cancel-button]:hidden"
             aria-label="Page or setting"
             aria-controls="jump-results"
-            placeholder="Jump to a page or a setting…"
+            placeholder="Jump to a view or a setting…"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
@@ -156,25 +164,34 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
             }}
             onKeyDown={onKey}
           />
-          <kbd className="kbd kbd-xs">Esc</kbd>
+          <kbd className="kbd kbd-xs">esc</kbd>
         </label>
         {shown.length === 0 ? (
-          <p className="p-6 text-center text-sm text-base-content/60">Nothing matches “{query}”.</p>
+          <p className="p-5 text-center text-[13px] text-base-content/60">
+            Nothing matches “{query}”.
+          </p>
         ) : (
-          <ul id="jump-results" className="menu w-full">
+          <ul
+            id="jump-results"
+            className="menu max-h-[52vh] w-full flex-nowrap overflow-y-auto p-1.5"
+          >
             {shown.map((destination, position) => (
               <li key={destination.hash}>
                 <button
                   type="button"
                   aria-current={position === selected ? 'true' : undefined}
                   // The theme's own active color barely shows on the box: the choice must.
-                  className={position === selected ? 'menu-active bg-primary/20!' : ''}
+                  className={`gap-2.5 rounded-[7px] py-2 text-sm ${position === selected ? 'menu-active bg-primary/20! text-base-content!' : 'text-base-content/85'}`}
                   onClick={() => {
                     go(destination)
                   }}
                 >
+                  <Icon
+                    name={destination.icon}
+                    className={`size-4 ${position === selected ? 'text-primary' : 'text-base-content/60'}`}
+                  />
                   <span className="flex-1 text-left">{destination.label}</span>
-                  <span className="font-mono text-xs text-base-content/50">
+                  <span className="font-mono text-[11px] text-base-content/50">
                     {destination.where}
                   </span>
                 </button>
@@ -182,6 +199,18 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
             ))}
           </ul>
         )}
+        <div className="flex items-center gap-3 border-t border-line px-3.5 py-2 text-[11.5px] text-base-content/60">
+          <span className="flex items-center gap-1">
+            <kbd className="kbd kbd-xs">↑</kbd>
+            <kbd className="kbd kbd-xs">↓</kbd> move
+          </span>
+          <span className="flex items-center gap-1">
+            <kbd className="kbd kbd-xs">↵</kbd> go
+          </span>
+          <span className="flex items-center gap-1">
+            <kbd className="kbd kbd-xs">esc</kbd> close
+          </span>
+        </div>
       </div>
       <button type="button" className="modal-backdrop" aria-label="Close" onClick={palette.close} />
     </div>

@@ -148,3 +148,56 @@ describe("an editor's login actions", () => {
     })
   })
 })
+
+/**
+ * The actions menu of one login's row. Its popover is hidden until a press opens it, which jsdom
+ * cannot do, so the menu and its items are found whether shown or not.
+ *
+ * @param provider - the login
+ * @returns the menu
+ */
+async function menuOf(provider: string): Promise<HTMLElement> {
+  await screen.findByRole('button', { name: provider })
+  const menu = screen
+    .getAllByRole('menu', { hidden: true })
+    .find((element) => element.getAttribute('aria-label') === `Actions for ${provider}`)
+  if (menu === undefined) throw new Error(`no actions menu for ${provider}`)
+  return menu
+}
+
+/**
+ * The menu item with a name, in a row's menu, whether the popover is shown or not.
+ *
+ * @param menu - the menu
+ * @param name - the item's name
+ * @returns the item
+ */
+function itemOf(menu: HTMLElement, name: string): HTMLElement {
+  return within(menu).getByRole('menuitem', { name, hidden: true })
+}
+
+describe('a row actions menu', () => {
+  // Catches a viewer offered the editor's actions in the … menu, or an editor not offered them.
+  test('an editor sees the actions, a viewer only Open details', async () => {
+    stubApi({ '/session': EDITOR, '/accounts': ACCOUNTS })
+    renderApp('#/accounts')
+    const menu = await menuOf('groq')
+    expect(itemOf(menu, 'Open details')).toBeTruthy()
+    expect(itemOf(menu, 'Pause for 1 h')).toBeTruthy()
+    expect(itemOf(menu, 'End cooldown now')).toBeTruthy()
+    expect(itemOf(menu, 'Move later in order')).toBeTruthy()
+    expect(itemOf(menu, 'Disable for routing')).toBeTruthy()
+  })
+
+  // Catches a viewer offered a write from the … menu, which the API would refuse.
+  test('a viewer sees only Open details', async () => {
+    stubApi({ '/session': VIEWER, '/accounts': ACCOUNTS })
+    renderApp('#/accounts')
+    const menu = await menuOf('groq')
+    expect(
+      within(menu)
+        .getAllByRole('menuitem', { hidden: true })
+        .map((menuItem) => menuItem.textContent)
+    ).toEqual(['Open details'])
+  })
+})

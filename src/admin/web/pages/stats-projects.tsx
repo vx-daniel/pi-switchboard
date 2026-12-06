@@ -7,8 +7,8 @@
 
 import type { Usage } from '@proxy/admin/web/api'
 import { paceOf, paceText, type PaceStatus } from '@proxy/admin/web/budget-pace'
-import { DataTable } from '@proxy/admin/web/data-table'
 import { dollars, percent } from '@proxy/admin/web/format'
+import { Panel, Pill, type PillKind } from '@proxy/admin/web/kit'
 import type { ReactElement } from 'react'
 
 /** From this share of its budget a project's bar is a warning, as the doctor's advice starts. */
@@ -42,21 +42,23 @@ function paceClass(status: PaceStatus): string {
 type ProjectUsage = Usage['projects'][number]
 
 /**
- * Shows one project's pace line: its projection against its budget, or why there is none.
+ * Shows one project's pace: its projection against its budget, or why there is none.
  *
  * @param row - the project's row
  * @param row.project - the project, with its budget
  * @param row.usage - the window's usage, for its start and window
  * @param row.now - the current time, in milliseconds since the epoch
- * @returns the pace line, or an empty cell with no budget
+ * @returns the pace, or "no projection" with no budget
  */
 function PaceCell(row: {
   readonly project: ProjectUsage
   readonly usage: Usage
   readonly now: number
-}): ReactElement | null {
+}): ReactElement {
   const { project, usage, now } = row
-  if (project.budget_usd === null) return null
+  if (project.budget_usd === null) {
+    return <span className="text-base-content/60">no projection</span>
+  }
   const pace = paceOf({
     spent: project.cost_usd,
     budget: project.budget_usd,
@@ -65,68 +67,106 @@ function PaceCell(row: {
     now
   })
   return (
-    <span className={`text-xs ${pace === undefined ? '' : paceClass(pace.status)}`}>
+    <span className={pace === undefined ? '' : paceClass(pace.status)}>
       {paceText(pace, project.budget_usd, usage.window)}
     </span>
   )
 }
 
 /**
- * Shows each project's spend against its budget for the window: `X-Switchboard-Project`'s label,
- * counted only with proxy auth on, and `budgets` in proxy-config.json. Reported, never enforced.
+ * The budget state a project's share reads as: over, near, on budget, or no budget.
  *
- * @remarks
- * Each column's source, from the usage route's `projects`: requests, failed, cost (`cost_usd`),
- * the budget (`budget_usd`), the spent bar (`cost_usd` over `budget_usd`), and the pace, which is
- * worked out from `cost_usd`, the window and its `from`.
- *
- * @param table - the usage
- * @param table.usage - the window's numbers
- * @param table.now - the current time, in milliseconds since the epoch
- * @returns the table
+ * @param share - the share of its budget spent, or `undefined` with no budget
+ * @returns the pill's kind and words
  */
-export function ProjectsTable(table: {
+function budgetState(share: number | undefined): {
+  readonly kind: PillKind
+  readonly words: string
+} {
+  if (share === undefined) return { kind: 'mute', words: 'no budget' }
+  if (share > 1) return { kind: 'bad', words: 'over budget' }
+  if (share >= NEAR_BUDGET) return { kind: 'warn', words: 'near budget' }
+  return { kind: 'ok', words: 'on budget' }
+}
+
+/**
+ * One project: its name, its spent bar against its budget, and its figures and pace.
+ *
+ * @param row - the project, the window's usage and the current time
+ * @param row.project - the project's row
+ * @param row.usage - the window's usage
+ * @param row.now - the current time, in milliseconds since the epoch
+ * @returns the project's row
+ */
+function ProjectRow(row: {
+  readonly project: ProjectUsage
   readonly usage: Usage
   readonly now: number
 }): ReactElement {
-  const { usage, now } = table
+  const { project, usage, now } = row
+  const share = project.budget_usd === null ? undefined : project.cost_usd / project.budget_usd
+  const state = budgetState(share)
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">Projects and budgets</h2>
-      <p className="text-xs text-base-content/60">
-        Budgets are report-only: the proxy never blocks a request.
-      </p>
-      <DataTable headings={['Project', 'Requests', 'Failed', 'Cost', 'Budget', 'Spent', 'Pace']}>
-        {usage.projects.map((project) => {
-          const share =
-            project.budget_usd === null ? undefined : project.cost_usd / project.budget_usd
-          return (
-            <tr key={project.project}>
-              <td className="font-mono text-xs">{project.project}</td>
-              <td>{project.requests}</td>
-              <td>{project.failed}</td>
-              <td>{dollars(project.cost_usd)}</td>
-              <td>{project.budget_usd === null ? '' : dollars(project.budget_usd)}</td>
-              <td>
-                {share === undefined ? null : (
-                  <div className="flex items-center gap-2">
-                    <progress
-                      className={`progress w-24 ${barColor(share)}`}
-                      aria-label={`${project.project} spent`}
-                      value={Math.min(PROGRESS_MAX, Math.round(share * PROGRESS_MAX))}
-                      max={PROGRESS_MAX}
-                    />
-                    <span className="text-xs">{percent(share)}</span>
-                  </div>
-                )}
-              </td>
-              <td>
-                <PaceCell project={project} usage={usage} now={now} />
-              </td>
-            </tr>
-          )
-        })}
-      </DataTable>
-    </section>
+    <li className="flex flex-col gap-2 border-b border-line/55 py-3 last:border-b-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-[12.5px]">{project.project}</span>
+        <Pill kind={state.kind} dot={state.kind !== 'mute'}>
+          {state.words}
+        </Pill>
+      </div>
+      {share === undefined ? null : (
+        <progress
+          className={`progress h-2 ${barColor(share)}`}
+          aria-label={`${project.project} spent`}
+          value={Math.min(PROGRESS_MAX, Math.round(share * PROGRESS_MAX))}
+          max={PROGRESS_MAX}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-base-content/70">
+        <span>
+          {dollars(project.cost_usd)}
+          {project.budget_usd === null ? '' : ` / ${dollars(project.budget_usd)}`}
+        </span>
+        {share === undefined ? null : <span>{percent(share)}</span>}
+        <span>·</span>
+        <PaceCell project={project} usage={usage} now={now} />
+        <span>·</span>
+        <span>
+          {project.requests} requests, {project.failed} failed
+        </span>
+      </div>
+    </li>
+  )
+}
+
+/**
+ * The projects panel: each project's spend against its budget for the window, from the usage
+ * route's `projects`: requests, failed, cost (`cost_usd`), the budget (`budget_usd`), the spent bar
+ * (`cost_usd` over `budget_usd`), and the pace, which is worked out from `cost_usd`, the window and
+ * its `from`. Budgets are reported, never enforced.
+ *
+ * @param panel - the usage
+ * @param panel.usage - the window's numbers
+ * @param panel.now - the current time, in milliseconds since the epoch
+ * @returns the panel
+ */
+export function ProjectsPanel(panel: {
+  readonly usage: Usage
+  readonly now: number
+}): ReactElement {
+  const { usage, now } = panel
+  return (
+    <Panel
+      icon="wallet"
+      tone="slate"
+      title="Projects & budgets"
+      sub="budgets are report-only — the proxy never blocks a request"
+    >
+      <ul className="flex flex-col">
+        {usage.projects.map((project) => (
+          <ProjectRow key={project.project} project={project} usage={usage} now={now} />
+        ))}
+      </ul>
+    </Panel>
   )
 }

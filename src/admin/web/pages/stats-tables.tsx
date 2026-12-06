@@ -1,5 +1,5 @@
 /**
- * The Stats page's by-model and by-alias tables (#443). Each column is declared with the
+ * The Stats page's by-model and by-alias panels (#443). Each column is declared with the
  * usage-route fields it reads (`GET /v1/switchboard/usage`, #378 §1), so the mapping is in the
  * code: a column with no field is left out, not shown with a guess.
  *
@@ -9,10 +9,31 @@
 import type { Usage } from '@proxy/admin/web/api'
 import { DataTable } from '@proxy/admin/web/data-table'
 import { dollars, duration, percent, tokens } from '@proxy/admin/web/format'
+import { Panel } from '@proxy/admin/web/kit'
 import type { ReactElement, ReactNode } from 'react'
 
 /** One model's numbers, as the usage route answers them. */
 type ModelUsage = Usage['models'][number]
+
+/** The class of a figure cell, as the mock's tables set it. */
+const FIGURE = 'text-right font-mono text-[12.5px] whitespace-nowrap'
+/** A cache hit share under this is drawn as a warning: most of the prompt was not cached. */
+const LOW_CACHE_SHARE = 0.5
+/** The by-alias table's headings: the first is the alias, the rest are figures. */
+const ALIAS_HEADINGS = ['Alias', 'Requests', 'Failed', 'Cost'] as const
+
+/**
+ * The orange tag that marks a cost as an estimate at list prices.
+ *
+ * @returns the tag
+ */
+function EstTag(): ReactElement {
+  return (
+    <span className="badge badge-xs ml-1 h-4 rounded-[4px] border border-orange/40 bg-orange/10 px-1.5 align-middle text-[10.5px] font-semibold tracking-wider text-orange uppercase">
+      est
+    </span>
+  )
+}
 
 /**
  * One column of the by-model table.
@@ -49,8 +70,16 @@ function cacheShare(model: ModelUsage): number | null {
  * uncached input (`input_tokens`); the cache reads are in the cache hit column.
  */
 const MODEL_COLUMNS: readonly ModelColumn[] = [
-  { heading: 'Requests', fields: ['requests'], cell: (model) => model.requests },
-  { heading: 'Failed', fields: ['failed'], cell: (model) => model.failed },
+  {
+    heading: 'Requests',
+    fields: ['requests'],
+    cell: (model) => model.requests
+  },
+  {
+    heading: 'Failed',
+    fields: ['failed'],
+    cell: (model) => <span className={model.failed > 0 ? 'text-error' : ''}>{model.failed}</span>
+  },
   {
     heading: 'Average',
     fields: ['average_ms'],
@@ -67,7 +96,8 @@ const MODEL_COLUMNS: readonly ModelColumn[] = [
     fields: ['cache_read_tokens', 'input_tokens', 'cache_write_tokens'],
     cell: (model) => {
       const share = cacheShare(model)
-      return share === null ? '' : percent(share)
+      if (share === null) return ''
+      return <span className={share < LOW_CACHE_SHARE ? 'text-warning' : ''}>{percent(share)}</span>
     }
   },
   {
@@ -75,7 +105,11 @@ const MODEL_COLUMNS: readonly ModelColumn[] = [
     fields: ['cache_write_tokens'],
     cell: (model) => tokens(model.cache_write_tokens)
   },
-  { heading: 'Uncached in', fields: ['input_tokens'], cell: (model) => tokens(model.input_tokens) },
+  {
+    heading: 'Uncached in',
+    fields: ['input_tokens'],
+    cell: (model) => tokens(model.input_tokens)
+  },
   {
     heading: 'Tokens out',
     fields: ['output_tokens'],
@@ -87,64 +121,74 @@ const MODEL_COLUMNS: readonly ModelColumn[] = [
     fields: ['cost_usd'],
     cell: (model) => (
       <>
-        {dollars(model.cost_usd)} <span className="tag-est text-xs">est.</span>
+        {dollars(model.cost_usd)} <EstTag />
       </>
     )
   }
 ]
 
 /**
- * Shows each model's numbers, in the columns {@link MODEL_COLUMNS} declares.
+ * The by-model panel: each model's numbers, in the columns {@link MODEL_COLUMNS} declares.
  *
- * @param table - the usage
- * @param table.usage - the window's numbers
- * @returns the table
+ * @param panel - the usage
+ * @param panel.usage - the window's numbers
+ * @returns the panel
  */
-export function ModelsTable(table: { readonly usage: Usage }): ReactElement {
+export function ModelsPanel(panel: { readonly usage: Usage }): ReactElement {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">By model</h2>
-      <p className="text-xs text-base-content/60">
-        The model that finally served each request. Failed counts requests with no successful
-        fallback.
-      </p>
-      <DataTable headings={['Model', ...MODEL_COLUMNS.map((column) => column.heading)]}>
-        {table.usage.models.map((model) => (
-          <tr key={model.model}>
-            <td className="font-mono text-xs">{model.model}</td>
+    <Panel
+      icon="layers"
+      tone="teal"
+      title="By model"
+      sub="final serving model · failed = requests with no successful fallback"
+    >
+      <DataTable
+        headings={['Model', ...MODEL_COLUMNS.map((column) => column.heading)]}
+        numeric={MODEL_COLUMNS.map((_, column) => column + 1)}
+      >
+        {panel.usage.models.map((model) => (
+          <tr key={model.model} className="hover:bg-hover">
+            <td className="font-mono text-[12.5px]">{model.model}</td>
             {MODEL_COLUMNS.map((column) => (
-              <td key={column.heading}>{column.cell(model)}</td>
+              <td key={column.heading} className={FIGURE}>
+                {column.cell(model)}
+              </td>
             ))}
           </tr>
         ))}
       </DataTable>
-    </section>
+    </Panel>
   )
 }
 
 /**
- * Shows each alias's numbers: what clients asked for. The columns are the alias's `requests`,
- * `failed` and `cost_usd` in the usage route.
+ * The by-alias panel: each alias's requests, failures and estimated cost, as clients asked for
+ * them.
  *
- * @param table - the usage
- * @param table.usage - the window's numbers
- * @returns the table
+ * @param panel - the usage
+ * @param panel.usage - the window's numbers
+ * @returns the panel
  */
-export function AliasesTable(table: { readonly usage: Usage }): ReactElement {
+export function AliasesPanel(panel: { readonly usage: Usage }): ReactElement {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">By alias</h2>
-      <p className="text-xs text-base-content/60">What clients asked for.</p>
-      <DataTable headings={['Alias', 'Requests', 'Failed', 'Cost']}>
-        {table.usage.aliases.map((alias) => (
-          <tr key={alias.alias ?? ''}>
-            <td className="font-mono text-xs">{alias.alias ?? '(named a model directly)'}</td>
-            <td>{alias.requests}</td>
-            <td>{alias.failed}</td>
-            <td>{dollars(alias.cost_usd)}</td>
+    <Panel icon="route" tone="teal" title="By alias" sub="what clients asked for">
+      <DataTable
+        headings={[...ALIAS_HEADINGS]}
+        numeric={ALIAS_HEADINGS.map((_, column) => column).slice(1)}
+      >
+        {panel.usage.aliases.map((alias) => (
+          <tr key={alias.alias ?? ''} className="hover:bg-hover">
+            <td className="font-mono text-[12.5px]">{alias.alias ?? '(named a model directly)'}</td>
+            <td className={FIGURE}>{alias.requests}</td>
+            <td className={FIGURE}>
+              <span className={alias.failed > 0 ? 'text-error' : ''}>{alias.failed}</span>
+            </td>
+            <td className={FIGURE}>
+              {dollars(alias.cost_usd)} <EstTag />
+            </td>
           </tr>
         ))}
       </DataTable>
-    </section>
+    </Panel>
   )
 }

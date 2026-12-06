@@ -36,10 +36,12 @@ describe('the Accounts table', () => {
     renderApp('#/accounts')
 
     const page = within(await screen.findByRole('main'))
-    expect(await page.findByText(`paused until ${hourMinute(until)}`)).toBeTruthy()
-    expect(page.getByText(`cooling until ${hourMinute(cooling)}, rate_limit`)).toBeTruthy()
+    expect(await page.findByText(`until ${hourMinute(until)} · by vx-daniel`)).toBeTruthy()
+    expect(page.getByText(`until ${hourMinute(cooling)} · rate_limit`)).toBeTruthy()
+    expect(page.getByText('paused', { selector: 'span.badge' })).toBeTruthy()
+    expect(page.getByText('in cooldown', { selector: 'span.badge' })).toBeTruthy()
     expect(page.getByText('disabled', { selector: 'span.badge' })).toBeTruthy()
-    expect(page.getByText('ok', { selector: 'span.badge' })).toBeTruthy()
+    expect(page.getByText('healthy', { selector: 'span.badge' })).toBeTruthy()
   })
 
   // Catches a cooldown of one model (a 503/529, under every login) shown as the login cooling: the
@@ -57,7 +59,7 @@ describe('the Accounts table', () => {
 
     const page = within(await screen.findByRole('main'))
     expect(
-      await page.findByText(`ok · groq/qwen cooling until ${hourMinute(until)}, unavailable`)
+      await page.findByText(`groq/qwen cooling until ${hourMinute(until)}, unavailable`)
     ).toBeTruthy()
   })
 
@@ -117,6 +119,7 @@ describe('the Accounts table', () => {
     expect(screen.getByRole('columnheader', { name: /^Order/u }).getAttribute('aria-sort')).toBe(
       'ascending'
     )
+    expect(screen.getByRole('button', { name: 'Order ▲' })).toBeTruthy()
   })
 
   // Catches a text filter that matches nothing it should, or a login the text does not name shown.
@@ -129,12 +132,12 @@ describe('the Accounts table', () => {
     renderApp('#/accounts')
     await screen.findByRole('button', { name: 'groq' })
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logins' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search logins' }), {
       target: { value: 'WORK' }
     })
-    expect(rowNames()).toEqual(['groq-2'])
+    expect(rowNames()).toEqual(['work'])
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter logins' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search logins' }), {
       target: { value: 'openai' }
     })
     expect(rowNames()).toEqual(['openai'])
@@ -158,11 +161,13 @@ describe('the Accounts table', () => {
   })
 
   // Catches an empty proxy shown as a blank page rather than where logins come from.
-  test('points at the Logins page when there is no login', async () => {
+  test('points at a terminal when there is no login', async () => {
     stubApi({ '/session': VIEWER, '/accounts': [] })
 
     renderApp('#/accounts')
 
-    expect(await screen.findByText('No logins yet: see the Logins page.')).toBeTruthy()
+    expect(
+      await screen.findByText('No logins yet. A login is added in a terminal, never over the web.')
+    ).toBeTruthy()
   })
 })

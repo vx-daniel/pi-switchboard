@@ -13,6 +13,14 @@
 @theme {
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The redesign mock's identity tones beyond daisyUI's roles, and its rule colour
+     (docs/design/admin-ui-mock.html: --teal, --orange, --border, --bg-raise, --bg-hover). */
+  --color-teal: #1abc9c;
+  --color-orange: #ff9e64;
+  --color-line: #3b4261;
+  --color-line-accent: #3d59a1;
+  --color-raise: #292e42;
+  --color-hover: #2c324a;
 }
 @plugin "daisyui" {
   themes: false;
@@ -45,9 +53,10 @@
   --color-error: #f7768e;
   --color-error-content: #1f2335;
 
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
+  /* The mock's corners: 7px on controls, 10px on cards. */
+  --radius-selector: 0.4375rem;
+  --radius-field: 0.4375rem;
+  --radius-box: 0.625rem;
 
   --size-selector: 0.25rem;
   --size-field: 0.25rem;

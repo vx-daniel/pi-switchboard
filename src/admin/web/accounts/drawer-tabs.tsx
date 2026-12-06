@@ -1,7 +1,8 @@
 /**
  * The tabs of a login's drawer (#442): its usage, its limits and reserve, its health with the Test
- * button (#431), and its routing: the label, the routing switch, the order arrows, the models it
- * serves and the aliases it is in. An editor's controls are absent for a viewer.
+ * button (#431) and its cooldowns, and its routing: the label, the routing switch, the order arrows,
+ * the models it serves and the aliases it is in. Each section is a panel. An editor's controls are
+ * absent for a viewer.
  *
  * @packageDocumentation
  */
@@ -18,13 +19,14 @@ import { PAY_AS_YOU_GO, QuotaBars } from '@proxy/admin/web/accounts/quota'
 import { testedText } from '@proxy/admin/web/accounts/table'
 import { aliasText, draftOf } from '@proxy/admin/web/alias-draft'
 import { type Account, type LoginTest, type Models } from '@proxy/admin/web/api'
-import { dayTime, duration, percent } from '@proxy/admin/web/format'
+import { compactDuration, dayTime, duration, hourMinute, percent } from '@proxy/admin/web/format'
+import { Panel } from '@proxy/admin/web/kit'
 import type { ReactElement } from 'react'
 
 /** The drawer's tabs, in order. */
 export const TABS = [
   { id: 'usage', label: 'Usage' },
-  { id: 'limits', label: 'Limits & reserve' },
+  { id: 'limits', label: 'Limits & quotas' },
   { id: 'health', label: 'Health' },
   { id: 'routing', label: 'Routing' }
 ] as const
@@ -51,7 +53,7 @@ export interface DrawerView {
 }
 
 /**
- * A labelled fact on a drawer's tab.
+ * A labelled fact in a panel: its name dim on the left, its value on the right.
  *
  * @param fact - what it is, and its value
  * @param fact.label - the fact's name
@@ -63,32 +65,10 @@ function Fact(fact: {
   readonly children: ReactElement | string
 }): ReactElement {
   return (
-    <div className="flex justify-between gap-4 text-sm">
+    <div className="flex justify-between gap-4 border-b border-line/50 py-2 text-sm last:border-b-0">
       <span className="text-base-content/60">{fact.label}</span>
       <span className="text-right">{fact.children}</span>
     </div>
-  )
-}
-
-/**
- * Shows a tab's section: a heading and its content.
- *
- * @param section - the heading and the content
- * @param section.title - the heading
- * @param section.children - the content
- * @returns the section
- */
-function Section(section: {
-  readonly title: string
-  readonly children: ReactElement
-}): ReactElement {
-  return (
-    <section className="card card-border bg-base-100">
-      <div className="card-body gap-3 p-4">
-        <h4 className="card-title text-sm">{section.title}</h4>
-        {section.children}
-      </div>
-    </section>
   )
 }
 
@@ -106,28 +86,36 @@ function UsageTab(tab: { readonly account: Account; readonly now: number }): Rea
   const failure = traffic?.lastFailure
   return (
     <div className="flex flex-col gap-4">
-      <Section title="Quota windows">
+      <Panel
+        icon="activity"
+        tone="green"
+        title="Traffic through this login"
+        sub="calls among the requests held in memory"
+      >
+        <Fact label="served / tried">
+          {traffic === null || traffic === undefined
+            ? 'no calls since the proxy started'
+            : `${String(traffic.served)} / ${String(traffic.tried)}`}
+        </Fact>
+        <Fact label="last used">
+          {traffic?.lastUsedAt === null || traffic?.lastUsedAt === undefined
+            ? 'never'
+            : `${dayTime(traffic.lastUsedAt)} · ${compactDuration(now - traffic.lastUsedAt)} ago`}
+        </Fact>
+        <Fact label="last failure">
+          {failure === null || failure === undefined
+            ? 'none'
+            : `${failure.failure ?? 'failed'} · ${dayTime(failure.at)}`}
+        </Fact>
+      </Panel>
+      <Panel
+        icon="clock"
+        tone="green"
+        title="Quota windows"
+        sub="the provider's own rolling windows, when it reports them"
+      >
         <QuotaBars account={account} now={now} />
-      </Section>
-      <Section title="Traffic through this login">
-        <div className="flex flex-col gap-2">
-          <Fact label="served / tried">
-            {traffic === null || traffic === undefined
-              ? 'no calls since the proxy started'
-              : `${String(traffic.served)} / ${String(traffic.tried)}`}
-          </Fact>
-          <Fact label="last used">
-            {traffic?.lastUsedAt === null || traffic?.lastUsedAt === undefined
-              ? 'never'
-              : dayTime(traffic.lastUsedAt)}
-          </Fact>
-          <Fact label="last failure">
-            {failure === null || failure === undefined
-              ? 'none'
-              : `${failure.failure ?? 'failed'} · ${dayTime(failure.at)}`}
-          </Fact>
-        </div>
-      </Section>
+      </Panel>
     </div>
   )
 }
@@ -143,30 +131,64 @@ function LimitsTab(tab: { readonly account: Account }): ReactElement {
   const { account } = tab
   const below = account.belowReserve
   return (
-    <div className="flex flex-col gap-4">
-      <Section title="Quota reserve">
-        <div className="flex flex-col gap-2">
-          <Fact label="routing.reserve">
-            {account.reserve === null || account.reserve === undefined
-              ? 'none'
-              : `${percent(account.reserve)} of each window kept free`}
+    <Panel
+      icon="shield"
+      tone="orange"
+      title="Quota reserve"
+      sub="applies to the next request · the share of each window kept free"
+    >
+      <Fact label="routing.reserve">
+        {account.reserve === null || account.reserve === undefined
+          ? 'none'
+          : `${percent(account.reserve)} of each window kept free`}
+      </Fact>
+      <div className="mt-3 flex flex-col gap-2">
+        {below === null ? (
+          <p className="text-sm text-base-content/60">Not below its reserve.</p>
+        ) : (
+          <div role="alert" className="alert alert-warning alert-soft text-sm">
+            {percent(below.left)} of {below.window} left, below its reserve of{' '}
+            {percent(below.reserve)}: routing calls it last
+          </div>
+        )}
+        {account.type === 'api_key' ? (
+          <p className="text-sm text-base-content/60">
+            {PAY_AS_YOU_GO}: there is no balance or dollar reserve to show.
+          </p>
+        ) : null}
+      </div>
+    </Panel>
+  )
+}
+
+/**
+ * Shows the cooldowns a login is under, each for its model or the whole login.
+ *
+ * @param props - the login
+ * @returns the panel
+ */
+function CooldownsPanel(props: { readonly account: Account }): ReactElement {
+  const { account } = props
+  return (
+    <Panel
+      icon="zap"
+      tone="orange"
+      title="Cooldowns"
+      sub="a cooldown ends on its own, or now with End now"
+    >
+      {account.cooldowns.length === 0 ? (
+        <p className="text-sm text-base-content/60">No cooldown.</p>
+      ) : (
+        account.cooldowns.map((cooldown) => (
+          <Fact
+            key={`${cooldown.model ?? ''}-${String(cooldown.until)}`}
+            label={cooldown.model ?? 'whole login'}
+          >
+            {`${cooldown.reason} · until ${hourMinute(cooldown.until)}`}
           </Fact>
-          {below === null ? (
-            <p className="text-sm text-base-content/60">Not below its reserve.</p>
-          ) : (
-            <div role="alert" className="alert alert-warning alert-soft text-sm">
-              {percent(below.left)} of {below.window} left, below its reserve of{' '}
-              {percent(below.reserve)}: routing calls it last
-            </div>
-          )}
-          {account.type === 'api_key' ? (
-            <p className="text-sm text-base-content/60">
-              {PAY_AS_YOU_GO}: there is no balance or dollar reserve to show.
-            </p>
-          ) : null}
-        </div>
-      </Section>
-    </div>
+        ))
+      )}
+    </Panel>
   )
 }
 
@@ -188,42 +210,49 @@ function HealthTab(tab: {
 }): ReactElement {
   const { account, onTest, testing, testRefusal } = tab
   const last: LoginTest | null | undefined = account.lastTest
+  const sub =
+    account.type === 'oauth'
+      ? 'OAuth — the token is stored by the daemon, never shown here'
+      : 'API key — stored by the daemon, never shown here'
   return (
-    <Section title="Last test">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {last === null || last === undefined ? (
-            <span className="text-base-content/60">not tested since the proxy started</span>
-          ) : (
-            <>
-              <span className={`badge badge-sm ${last.ok ? 'badge-success' : 'badge-error'}`}>
-                {testedText(last)}
-              </span>
-              <span className="text-base-content/60">{duration(last.durationMs)}</span>
-            </>
+    <div className="flex flex-col gap-4">
+      <Panel icon="shield" tone="teal" title="Credential health" sub={sub}>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {last === null || last === undefined ? (
+              <span className="text-base-content/60">not tested since the proxy started</span>
+            ) : (
+              <>
+                <span className={`badge badge-sm ${last.ok ? 'badge-success' : 'badge-error'}`}>
+                  {testedText(last)}
+                </span>
+                <span className="text-base-content/60">{duration(last.durationMs)}</span>
+              </>
+            )}
+          </div>
+          {onTest === undefined ? null : (
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={testing}
+                onClick={() => {
+                  onTest(account.provider)
+                }}
+              >
+                Test
+              </button>
+            </div>
+          )}
+          {testRefusal === undefined ? null : (
+            <div role="alert" className="alert alert-soft text-sm">
+              {testRefusal}
+            </div>
           )}
         </div>
-        {onTest === undefined ? null : (
-          <div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={testing}
-              onClick={() => {
-                onTest(account.provider)
-              }}
-            >
-              Test
-            </button>
-          </div>
-        )}
-        {testRefusal === undefined ? null : (
-          <div role="alert" className="alert alert-soft text-sm">
-            {testRefusal}
-          </div>
-        )}
-      </div>
-    </Section>
+      </Panel>
+      <CooldownsPanel account={account} />
+    </div>
   )
 }
 
@@ -277,8 +306,8 @@ function ServedModels(props: {
 }
 
 /**
- * Shows a login's routing: its label, the routing switch and order arrows (for an editor), the
- * models it serves and the aliases it is in.
+ * Shows a login's routing: its label and routing switch (for an editor), its order and the arrows
+ * that move it, the models it serves and the aliases it is in.
  *
  * @param tab - the login and how to change it
  * @param tab.account - the login
@@ -297,17 +326,27 @@ function RoutingTab(tab: {
 }): ReactElement {
   const { account, order, models, write, busy } = tab
   const aliases = models === undefined ? [] : aliasesThrough(models, account.base)
+  const sub =
+    order.length > 1
+      ? `a request for a ${account.base} model tries these logins top to bottom`
+      : `the only ${account.base} login · nothing to order`
   return (
     <div className="flex flex-col gap-4">
-      <Section title="Label">
-        {write === undefined ? (
-          <p className="text-sm">{account.label ?? 'no label'}</p>
-        ) : (
-          <LabelField account={account} write={write} busy={busy} />
-        )}
-      </Section>
-      <Section title="Routing">
-        <div className="flex flex-col gap-2">
+      <Panel
+        icon="route"
+        tone="green"
+        title="How routing treats this login"
+        sub="the settings the config keeps per login · changes apply to the next request"
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-base-content/60">Label</span>
+            {write === undefined ? (
+              <p className="text-sm">{account.label ?? 'no label'}</p>
+            ) : (
+              <LabelField account={account} write={write} busy={busy} />
+            )}
+          </div>
           {write === undefined ? (
             <p className="text-sm">
               {account.place?.disabled === true
@@ -317,22 +356,34 @@ function RoutingTab(tab: {
           ) : (
             <RoutingSwitch account={account} write={write} busy={busy} />
           )}
-          <Fact label="order">
-            <span className="flex items-center gap-2">
-              {order
-                .map((login) => (login === account.provider ? `${login} (this login)` : login))
-                .join(' → ')}
-              {write === undefined ? null : (
-                <OrderArrows account={account} order={order} write={write} busy={busy} />
-              )}
-            </span>
-          </Fact>
         </div>
-      </Section>
-      <Section title="Models it serves">
+      </Panel>
+      <Panel icon="chart" tone="green" title={`Order within ${account.base}`} sub={sub}>
+        <Fact label="order">
+          <span className="flex items-center gap-2 font-mono text-xs">
+            {order
+              .map((login) => (login === account.provider ? `${login} (this login)` : login))
+              .join(' → ')}
+            {write === undefined ? null : (
+              <OrderArrows account={account} order={order} write={write} busy={busy} />
+            )}
+          </span>
+        </Fact>
+      </Panel>
+      <Panel
+        icon="layers"
+        tone="green"
+        title="Models on this login"
+        sub="exposure is proxy-wide: the config has no per-login model list"
+      >
         <ServedModels models={models} login={account.provider} />
-      </Section>
-      <Section title="Aliases it is in">
+      </Panel>
+      <Panel
+        icon="route"
+        tone="cyan"
+        title="Targets this login is in"
+        sub="configured aliases whose targets name this login's provider"
+      >
         {aliases.length === 0 ? (
           <p className="text-sm text-base-content/60">No configured alias names this login.</p>
         ) : (
@@ -344,7 +395,7 @@ function RoutingTab(tab: {
             ))}
           </ul>
         )}
-      </Section>
+      </Panel>
     </div>
   )
 }

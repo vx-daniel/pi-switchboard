@@ -276,7 +276,7 @@ describe('where a setting comes from (#436)', () => {
     })
     const { unmount } = renderApp('#/settings')
 
-    const file = await screen.findByRole('region', { name: /CONFIG FILE/u })
+    const file = await screen.findByRole('region', { name: /Config file/u })
     expect(file.textContent).toContain('"authToken": "•••• (set)"')
     unmount()
 
@@ -339,9 +339,11 @@ describe('the Admin UI section (#428)', () => {
     })
     renderApp('#/settings')
 
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Editors' }), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove alice' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Add to Editors' }), {
       target: { value: 'bob' }
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {

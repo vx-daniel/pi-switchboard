@@ -7,86 +7,99 @@
  */
 
 import type { StatsWindow } from '@proxy/admin/web/api'
+import type { IconName } from '@proxy/admin/web/icons'
+import type { Tone } from '@proxy/admin/web/kit'
 import { useSyncExternalStore } from 'react'
 
 /** The rail's groups (#438), in order: what an operator does on the pages in each. */
 export const GROUPS = ['Operate', 'Route', 'Understand', 'Setup'] as const
 
 /**
- * The pages: Overview, the landing page (#439), then the console's in its order (its `1`–`6`),
- * then Logins and Activity (#444), which the console has no tab for. Each has the key that opens
- * it, the rail group it sits in and the line under its title; the console's keys stay its own.
+ * The pages, in the redesign mock's rail order (`docs/design/admin-ui-mock.html`). Each has the
+ * key that opens it, its rail group, the line under its title, and its look: one icon and one tone
+ * the rail, the title and the palette share, so a page looks like itself wherever it is met.
  */
 export const PAGES = [
   {
     id: 'overview',
-    key: '0',
+    key: '1',
     title: 'Overview',
     group: 'Operate',
-    subtitle: 'Is anything wrong, where traffic went, and will the subscriptions last'
+    subtitle: 'Today at a glance',
+    icon: 'overview',
+    tone: 'blue'
   },
   {
     id: 'requests',
-    key: '1',
+    key: '2',
     title: 'Requests',
     group: 'Operate',
-    subtitle: 'Live requests and the proxy log · metadata only, in memory'
-  },
-  {
-    id: 'accounts',
-    key: '2',
-    title: 'Accounts',
-    group: 'Route',
-    subtitle: 'Logins, quota windows, reserves and cooldowns'
-  },
-  {
-    id: 'stats',
-    key: '3',
-    title: 'Stats',
-    group: 'Understand',
-    subtitle: 'Traffic, models and budgets'
+    subtitle: 'Live request log · metadata only, in memory',
+    icon: 'list',
+    tone: 'cyan'
   },
   {
     id: 'router',
-    key: '4',
+    key: '3',
     title: 'Router',
     group: 'Route',
-    subtitle: 'Aliases, what a request would do now, cooldowns and the models'
+    subtitle: 'Aliases, targets, fallback classes, cooldowns and a dry run',
+    icon: 'route',
+    tone: 'violet'
   },
   {
-    id: 'settings',
+    id: 'accounts',
+    key: '4',
+    title: 'Accounts',
+    group: 'Route',
+    subtitle: 'Logins, quota windows, spend and health',
+    icon: 'users',
+    tone: 'green'
+  },
+  {
+    id: 'stats',
     key: '5',
-    title: 'Settings',
-    group: 'Setup',
-    subtitle: 'proxy-config.json · where each value comes from and when it applies'
+    title: 'Stats',
+    group: 'Understand',
+    subtitle: 'Traffic, model performance and budgets',
+    icon: 'chart',
+    tone: 'teal'
   },
   {
     id: 'doctor',
     key: '6',
     title: 'Doctor',
     group: 'Understand',
-    subtitle: 'What needs attention, and how to fix it'
+    subtitle: 'What needs attention, and the page that fixes it',
+    icon: 'shield',
+    tone: 'orange'
   },
   {
-    id: 'logins',
+    id: 'connect',
     key: '7',
-    title: 'Logins',
+    title: 'Connect',
     group: 'Setup',
-    subtitle: 'How a login reaches this proxy · never over the web'
+    subtitle: 'Base URL, model IDs, client configs and logins',
+    icon: 'plug',
+    tone: 'blue'
   },
   {
     id: 'activity',
     key: '8',
     title: 'Activity',
     group: 'Setup',
-    subtitle: 'Who changed what, from the web, the console or pi · 90 days'
+    subtitle: 'Read-only audit trail',
+    icon: 'history',
+    tone: 'slate'
   },
   {
-    id: 'connect',
+    id: 'settings',
     key: '9',
-    title: 'Connect',
+    title: 'Settings',
     group: 'Setup',
-    subtitle: 'Base URL, model and alias IDs, and client configs'
+    subtitle: 'Every config field · where it comes from and when it applies',
+    icon: 'settings',
+    tone: 'slate'
   }
 ] as const satisfies readonly {
   readonly id: string
@@ -94,6 +107,8 @@ export const PAGES = [
   readonly title: string
   readonly group: (typeof GROUPS)[number]
   readonly subtitle: string
+  readonly icon: IconName
+  readonly tone: Tone
 }[]
 
 /** A page's ID. */
@@ -110,8 +125,14 @@ export interface PageView {
 /** A hash's page and the part of it named after the page, `#/{page}/{detail}`. */
 const HASH = /^#\/(?<page>[^/]*)(?:\/(?<detail>.*))?$/u
 
-/** The pages renamed since a bookmark was made: the Models page is the Router page now (#441). */
-const RENAMED_PAGES: ReadonlyMap<string, PageId> = new Map([['models', 'router']])
+/**
+ * The pages renamed or folded since a bookmark was made: the Models page is the Router page now
+ * (#441), and how a login reaches the proxy is on Connect, as in the redesign mock.
+ */
+const RENAMED_PAGES: ReadonlyMap<string, PageId> = new Map([
+  ['models', 'router'],
+  ['logins', 'connect']
+])
 
 /**
  * Reads the page a hash names: the first page for any other hash, and the page a renamed one

@@ -1,11 +1,12 @@
 /**
- * The Settings page's "Edited elsewhere" block (#445): the config fields that have a page of their
+ * The Settings page's "Edited elsewhere" section (#445): the config fields that have a page of their
  * own, each with a link to that page. Zed sync is left out: it writes Zed's file on the proxy's
  * machine, which the page never shows.
  *
  * @packageDocumentation
  */
 
+import { Panel } from '@proxy/admin/web/kit'
 import { type PageId, pageHash } from '@proxy/admin/web/router'
 import type { ReactElement } from 'react'
 
@@ -23,7 +24,7 @@ export interface ElsewhereField {
   readonly what: string
 }
 
-/** The config fields with a page of their own, in the order the block shows them. */
+/** The config fields with a page of their own, in the order the section shows them. */
 export const ELSEWHERE_FIELDS: readonly ElsewhereField[] = [
   {
     key: 'aliases',
@@ -75,28 +76,30 @@ export function ElsewhereSection(section: {
   const { fields } = section
   if (fields.length === 0) return null
   return (
-    <section aria-labelledby="section-elsewhere" className="rounded-box bg-base-100 px-4 py-2">
-      <h2
-        id="section-elsewhere"
-        className="pt-2 text-xs font-semibold tracking-wider text-base-content/60"
+    <div id="settings-elsewhere" className="scroll-mt-4">
+      <Panel
+        icon="folder"
+        tone="slate"
+        title="Edited elsewhere"
+        sub="config fields with their own screen"
+        actions={<span className="badge badge-sm font-mono">{fields.length}</span>}
       >
-        EDITED ELSEWHERE · THEIR OWN PAGES
-      </h2>
-      {fields.map((field) => (
-        <div
-          key={field.key}
-          role="group"
-          aria-label={field.label}
-          className="flex flex-wrap items-center gap-2 border-b border-base-300 py-3 last:border-b-0"
-        >
-          <span className="font-semibold">{field.label}</span>
-          <span className="font-mono text-xs text-base-content/50">{field.key}</span>
-          <span className="flex-1 text-sm text-base-content/60">{field.what}</span>
-          <a className="btn btn-ghost btn-xs" href={pageHash(field.page)}>
-            Edit in {field.pageName}
-          </a>
-        </div>
-      ))}
-    </section>
+        {fields.map((field) => (
+          <div
+            key={field.key}
+            role="group"
+            aria-label={field.label}
+            className="flex flex-wrap items-center gap-2 border-b border-line/50 py-3 last:border-b-0"
+          >
+            <span className="font-semibold">{field.label}</span>
+            <span className="font-mono text-[11px] text-base-content/50">{field.key}</span>
+            <span className="min-w-0 flex-1 text-[12.5px] text-base-content/60">{field.what}</span>
+            <a className="btn btn-ghost btn-xs" href={pageHash(field.page)}>
+              Edit in {field.pageName}
+            </a>
+          </div>
+        ))}
+      </Panel>
+    </div>
   )
 }

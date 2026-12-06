@@ -59,6 +59,7 @@ const LOCKED = setting({
   label: 'Listen port',
   saved: '4000',
   override: '--port',
+  flag: '--port',
   env: 'PI_SWITCHBOARD_PORT',
   value: 4000,
   source: 'flag',
@@ -152,9 +153,29 @@ describe('the rows of the Settings page (#445)', () => {
     stubApi({ '/session': EDITOR, '/settings': page([LOCKED]) })
     renderApp('#/settings')
 
-    expect(await screen.findByText('env PI_SWITCHBOARD_PORT')).toBeTruthy()
+    expect(await screen.findByText('--port · PI_SWITCHBOARD_PORT')).toBeTruthy()
     expect(screen.getByText('set by --port')).toBeTruthy()
     expect(screen.queryByRole('spinbutton', { name: 'Listen port' })).toBeNull()
+  })
+
+  // Catches a row showing the file's value while a flag holds the setting: the proxy runs 4143 by
+  // --port, so the row reads 4143 and never the 4141 the file saves.
+  test('a row a flag holds shows the value the proxy runs', async () => {
+    const port = setting({
+      key: 'port',
+      label: 'Port',
+      saved: '4141',
+      running: '4143',
+      override: '--port',
+      value: 4141,
+      source: 'flag',
+      input: { kind: 'int', min: 1, max: 65_535 }
+    })
+    stubApi({ '/session': EDITOR, '/settings': page([port]) })
+    renderApp('#/settings')
+
+    expect(await screen.findByText('4143')).toBeTruthy()
+    expect(screen.queryByText('4141')).toBeNull()
   })
 
   // Catches a viewer shown no env var for a locked row: the name is the same for every operator.
@@ -162,7 +183,7 @@ describe('the rows of the Settings page (#445)', () => {
     stubApi({ '/session': VIEWER, '/settings': page([LOCKED]) })
     renderApp('#/settings')
 
-    expect(await screen.findByText('env PI_SWITCHBOARD_PORT')).toBeTruthy()
+    expect(await screen.findByText('--port · PI_SWITCHBOARD_PORT')).toBeTruthy()
   })
 
   // Catches the env var named twice on a row it locks ("set by" and "env"), or named beside a lock
