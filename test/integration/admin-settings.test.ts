@@ -109,6 +109,23 @@ describe('admin settings', () => {
     })
   })
 
+  // Catches Turn off offered while the saved bind address is beyond loopback: the route refuses
+  // it, so the page must disable it too (#466 review).
+  test('marks proxy auth beyond loopback when the saved bind address is', async () => {
+    writeProxyConfig(agentDir.path, { authToken: TOKEN, port: 4141, host: '0.0.0.0' })
+
+    const response = await adminRequest(app, { method: 'GET', path: '/settings', role: 'viewer' })
+
+    expect(await response.json()).toMatchObject({
+      settings: expect.arrayContaining([
+        expect.objectContaining({
+          key: 'authToken',
+          input: { kind: 'token', beyondLoopback: true }
+        })
+      ])
+    })
+  })
+
   // Catches an editor's change not saved where the proxy reads it, or saved with no record of who
   // made it.
   test("saves an editor's change and logs who made it", async () => {

@@ -106,7 +106,9 @@ describe('the Proxy auth row (#430)', () => {
 
     expect(await screen.findByRole('button', { name: 'Turn off' })).toHaveProperty('disabled', true)
     expect(
-      screen.getByText(/can't be turned off while the API listens beyond this machine/u)
+      screen.getByText(
+        /can't be turned off while the API listens, or is saved to listen, beyond this machine/u
+      )
     ).toBeTruthy()
   })
 
