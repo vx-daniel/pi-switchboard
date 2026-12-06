@@ -141,6 +141,36 @@ describe('the stats recorder', () => {
     store.close()
   })
 
+  // Catches the doctor's no-path count reading nothing from real traffic: a failed request is
+  // written with the status it was answered (502, 429), a client's own 400 is not counted, and a
+  // stream that failed after its 200 carries none (#462 review).
+  test('keeps a failed request’s status, so the no-path count sees real failures', () => {
+    const store = openStatsStore(':memory:')
+    const stop = startStatsRecorder({ ...store, close: () => undefined }, { now: () => NOW })
+    const start = (requestId: string): ReturnType<typeof beginActiveRequest> =>
+      beginActiveRequest(
+        {
+          requestId,
+          alias: null,
+          model: 'alpha/one',
+          stream: false,
+          promptCacheKey: false,
+          project: undefined,
+          job: undefined
+        },
+        NOW - 1000
+      )
+    start('no-path').settled('failed', NOW, 502)
+    start('rate-limited').settled('failed', NOW, 429)
+    start('too-long').settled('failed', NOW, 400)
+    start('stream-failed').end('failed', NOW)
+    start('fine').settled('ok', NOW, 200)
+    stop()
+
+    expect(store.noPathFailures(ALL)).toBe(2)
+    store.close()
+  })
+
   // Catches a store that fails a write failing the request that caused it, stopping the recorder
   // for good, or the batch being kept and written twice later.
   test('drops a batch the store refuses, and keeps recording on the next flush', () => {
