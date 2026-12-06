@@ -41,6 +41,7 @@ import {
 } from '@proxy/stats/job-store'
 import {
   type OutcomeCount,
+  noPathFailuresOf,
   outcomesOf,
   type OverviewTotals,
   overviewTotalsOf
@@ -175,7 +176,7 @@ export interface RequestMinute {
   /** The served model, or for a rejected request the one it named (`''` when unread). */
   readonly model: string
   readonly outcome: string
-  /** A rejected request's HTTP status; 0 for any other. */
+  /** A rejected or failed request's HTTP status; 0 for any other, and for a stream that failed. */
   readonly status: number
   readonly requests: number
   readonly durationMsTotal: number
@@ -358,6 +359,13 @@ export interface StatsStore {
    * @returns one count per outcome, most first
    */
   outcomes(range: MinuteRange): OutcomeCount[]
+  /**
+   * Counts a range's requests that failed with no path through: a `429` or `5xx` answer (#437).
+   *
+   * @param range - the minutes
+   * @returns how many
+   */
+  noPathFailures(range: MinuteRange): number
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -618,7 +626,7 @@ export interface OpenStatsOptions {
  * @param path - the file
  * @returns the path, or an `immutable` file URL
  */
-function readOnlyLocation(path: string): string | URL {
+export function readOnlyLocation(path: string): string | URL {
   if (existsSync(`${path}-wal`)) return path
   const url = pathToFileURL(path)
   url.searchParams.set('immutable', '1')
@@ -743,6 +751,7 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     jobUsage: (job) => jobUsageOf(db, job),
     totals: (range) => overviewTotalsOf(db, range),
     outcomes: (range) => outcomesOf(db, range),
+    noPathFailures: (range) => noPathFailuresOf(db, range),
     close: () => {
       if (!open) return
       open = false

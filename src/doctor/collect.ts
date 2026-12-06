@@ -16,6 +16,7 @@
 
 import { existsSync } from 'node:fs'
 
+import { readLoginTestTimes } from '@proxy/activity/trail'
 import {
   type CliOverrides,
   loadConfig,
@@ -49,7 +50,7 @@ import { fileConfigReader, type RequestConfig } from '@proxy/server/routes'
 import type { ProjectStats } from '@proxy/stats/project-store'
 import { statsFilePath } from '@proxy/stats/recorder'
 import { openStatsStore, type StatsStore } from '@proxy/stats/store'
-import { type StatsWindow, windowMinutes } from '@proxy/stats/windows'
+import { type StatsWindow, lastHourMinutes, windowMinutes } from '@proxy/stats/windows'
 import { errorMessage } from '@proxy/utils/guards'
 
 /** What the doctor is asked to check. */
@@ -70,6 +71,8 @@ export interface DoctorStats {
   readonly fallbacksByAlias: ReadonlyMap<string, number> | undefined
   /** Each project's numbers in the window (#366), for the budget check; absent without stats. */
   readonly projects?: readonly ProjectStats[]
+  /** Finished requests that failed in the last hour (#437); absent without stats. */
+  readonly failedLastHour?: number
 }
 
 /** Everything the doctor judges besides pi's catalog and the environment, however it was read. */
@@ -84,6 +87,13 @@ export interface DoctorInputs {
   readonly stats: DoctorStats
   /** The window the stats were read over. */
   readonly window: StatsWindow
+  /** The time the inputs are judged at, in milliseconds since the epoch. */
+  readonly now: number
+  /**
+   * Each login's latest test (`login.test`) in the activity file, from {@link readLoginTestTimes};
+   * `undefined` when the file can't be read.
+   */
+  readonly loginTests: ReadonlyMap<string, number> | undefined
   /** The too-few-calls advice's recommendation, when not the CLI's {@link WINDOW_FLAG_ADVICE}. */
   readonly howToWiden?: string
 }
@@ -93,7 +103,7 @@ const WINDOW_FLAG_ADVICE = 'Try a longer window (--window all), or come back aft
 
 /**
  * Reads the doctor's stats over the window from an open stats store: each served model's numbers,
- * and each alias's fallbacks.
+ * each alias's fallbacks, each project's spend, and the requests that failed in the last hour.
  *
  * @param store - the open store
  * @param window - the window
@@ -102,7 +112,7 @@ const WINDOW_FLAG_ADVICE = 'Try a longer window (--window all), or come back aft
  * @throws whatever reading the store throws
  */
 export function readDoctorStats(
-  store: Pick<StatsStore, 'models' | 'aliases' | 'projects'>,
+  store: Pick<StatsStore, 'models' | 'aliases' | 'projects' | 'noPathFailures'>,
   window: StatsWindow,
   now: number
 ): DoctorStats {
@@ -113,7 +123,8 @@ export function readDoctorStats(
   return {
     state: { kind: 'read', models: store.models(range) },
     fallbacksByAlias,
-    projects: store.projects(range)
+    projects: store.projects(range),
+    failedLastHour: store.noPathFailures(lastHourMinutes(now))
   }
 }
 
@@ -231,7 +242,16 @@ export function judgeDoctorInputs(inputs: DoctorInputs): DoctorReport {
     server: inputs.server,
     configFileProblem: inputs.configFileProblem,
     fallback: fallbackSettings(inputs.requestConfig),
-    fallbacksByAlias: inputs.stats.fallbacksByAlias
+    fallbacksByAlias: inputs.stats.fallbacksByAlias,
+    loginTests:
+      inputs.loginTests === undefined
+        ? undefined
+        : {
+            now: inputs.now,
+            lastTested: inputs.loginTests,
+            disabled: inputs.requestConfig.loginRouting?.disabled ?? []
+          },
+    failedLastHour: inputs.stats.failedLastHour
   }
   const cache: CacheInputs = {
     stats: inputs.stats.state,
@@ -268,6 +288,8 @@ export async function collectReport(options: DoctorOptions): Promise<DoctorRepor
     configFileProblem:
       fileProblem === undefined ? undefined : describeConfigFileProblem(fileProblem),
     stats: readStats(statsEnabled, options.window, options.now),
-    window: options.window
+    window: options.window,
+    now: options.now,
+    loginTests: readLoginTestTimes()
   })
 }

@@ -547,6 +547,7 @@ describe('openStatsView', () => {
       aliases: () => [],
       errors: () => NO_ERRORS,
       projects: () => [],
+      noPathFailures: () => 0,
       close: () => undefined
     }))
     const cost = view.todayCostUsd()
@@ -565,6 +566,7 @@ describe('openStatsView', () => {
       aliases: () => [],
       errors: () => NO_ERRORS,
       projects: () => [],
+      noPathFailures: () => 0,
       close: () => undefined
     }))
     const perBar = view.perBar('week', 100)
@@ -593,6 +595,7 @@ describe('openStatsView', () => {
       aliases: () => [],
       errors: () => NO_ERRORS,
       projects: () => [],
+      noPathFailures: () => 0,
       close: () => undefined
     }))
 
@@ -617,6 +620,7 @@ describe('openStatsView', () => {
       aliases: () => [],
       errors: () => NO_ERRORS,
       projects: () => [],
+      noPathFailures: () => 0,
       close: () => undefined
     }))
     const size = { height: 10, width: 100 }

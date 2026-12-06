@@ -656,7 +656,7 @@ export interface StatsView {
 /** The store's methods the Stats view uses. */
 type DashboardStore = Pick<
   StatsStore,
-  'timeline' | 'models' | 'aliases' | 'errors' | 'projects' | 'close'
+  'timeline' | 'models' | 'aliases' | 'errors' | 'projects' | 'noPathFailures' | 'close'
 >
 
 /**
