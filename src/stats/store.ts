@@ -40,6 +40,13 @@ import {
   writeJobRows
 } from '@proxy/stats/job-store'
 import {
+  type OutcomeCount,
+  noPathFailuresOf,
+  outcomesOf,
+  type OverviewTotals,
+  overviewTotalsOf
+} from '@proxy/stats/overview-store'
+import {
   PROJECT_TABLE,
   type ProjectMinute,
   projectsOf,
@@ -69,6 +76,13 @@ const SCHEMA_VERSION = 1 + MIGRATIONS.length
  * the lock in time is dropped by the recorder rather than stalling every request in flight.
  */
 const BUSY_TIMEOUT_MS = 250
+/**
+ * How long opening the file waits for another proxy's lock, in milliseconds: while that proxy
+ * creates or migrates the same file. Opening happens once, at startup, before the store records
+ * a request, so a longer wait stalls none; the short {@link BUSY_TIMEOUT_MS} made a slow
+ * migration elsewhere cost this proxy its stats (and failed a test on a loaded CI runner).
+ */
+const OPEN_BUSY_TIMEOUT_MS = 5000
 
 /** The statements a store reuses, prepared once when it opens. */
 interface Statements {
@@ -162,7 +176,7 @@ export interface RequestMinute {
   /** The served model, or for a rejected request the one it named (`''` when unread). */
   readonly model: string
   readonly outcome: string
-  /** A rejected request's HTTP status; 0 for any other. */
+  /** A rejected or failed request's HTTP status; 0 for any other, and for a stream that failed. */
   readonly status: number
   readonly requests: number
   readonly durationMsTotal: number
@@ -331,6 +345,27 @@ export interface StatsStore {
    * @returns the job's usage, or `undefined` when the stats hold no rows for it
    */
   jobUsage(job: string): JobUsage | undefined
+  /**
+   * Adds up a range's totals over every route, for the Overview (#439).
+   *
+   * @param range - the minutes
+   * @returns the totals
+   */
+  totals(range: MinuteRange): OverviewTotals
+  /**
+   * Counts a range's finished requests by how they ended (#439).
+   *
+   * @param range - the minutes
+   * @returns one count per outcome, most first
+   */
+  outcomes(range: MinuteRange): OutcomeCount[]
+  /**
+   * Counts a range's requests that failed with no path through: a `429` or `5xx` answer (#437).
+   *
+   * @param range - the minutes
+   * @returns how many
+   */
+  noPathFailures(range: MinuteRange): number
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -591,7 +626,7 @@ export interface OpenStatsOptions {
  * @param path - the file
  * @returns the path, or an `immutable` file URL
  */
-function readOnlyLocation(path: string): string | URL {
+export function readOnlyLocation(path: string): string | URL {
   if (existsSync(`${path}-wal`)) return path
   const url = pathToFileURL(path)
   url.searchParams.set('immutable', '1')
@@ -657,8 +692,10 @@ function prepareSchema(db: DatabaseSync, readOnly: boolean): void {
     }
     return
   }
+  db.exec(`PRAGMA busy_timeout = ${String(OPEN_BUSY_TIMEOUT_MS)}`)
   db.exec('PRAGMA journal_mode = WAL')
   migrate(db, version)
+  db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)}`)
 }
 
 /**
@@ -712,6 +749,9 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     errors: (range) => errorsOf(db, range),
     projects: (range) => projectsOf(db, range),
     jobUsage: (job) => jobUsageOf(db, job),
+    totals: (range) => overviewTotalsOf(db, range),
+    outcomes: (range) => outcomesOf(db, range),
+    noPathFailures: (range) => noPathFailuresOf(db, range),
     close: () => {
       if (!open) return
       open = false

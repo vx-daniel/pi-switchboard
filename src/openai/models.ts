@@ -90,10 +90,11 @@ const pricePerMillionSchema = z
 /** A login's cooldown on `/v1/switchboard/models`. Documents the response; never parsed. */
 const cooldownSchema = z
   .object({
-    reason: z.enum(['rate_limit', 'unavailable', 'auth']).meta({
+    reason: z.enum(['rate_limit', 'unavailable', 'auth', 'paused']).meta({
       description:
         'The failure it is cooling down from: a 429, a 503 or 529, or a refused or unresolvable ' +
-        'credential (#357: a 401 or 403, or a token pi could not refresh).'
+        'credential (#357: a 401 or 403, or a token pi could not refresh); or `paused`, an ' +
+        "operator's pause of the login (#432)."
     }),
     scope: z.enum(['provider', 'model']).meta({
       description: 'A 429 or a refused credential cools the whole login; an overload, the model.'
@@ -222,10 +223,11 @@ const routingSchema = z
           login: z.string().trim().optional().meta({
             description: 'The login, when the model has more than one (#227).'
           }),
-          reason: z.enum([...FailureClassSchema.options, 'quota']).meta({
+          reason: z.enum([...FailureClassSchema.options, 'quota', 'paused']).meta({
             description:
-              'Why it would be passed over: the failure it is cooling down from, or `quota` when ' +
-              "its login has less than the config's `routing.reserve` left (#69)."
+              'Why it would be passed over: the failure it is cooling down from, `paused` when an ' +
+              "editor paused its login (#432), or `quota` when its login has less than the config's " +
+              '`routing.reserve` left (#69).'
           }),
           until: z.int().nonnegative().nullable().meta({
             description: 'When its cooldown ends, in Unix seconds; null for `quota`.'

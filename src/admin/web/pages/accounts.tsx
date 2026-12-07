@@ -1,164 +1,152 @@
 /**
- * The Accounts page (#367): each login pi has a credential for, with its quota, reserve,
- * cooldowns and place in its provider's routing order. It never shows a credential, and logging
- * in stays in a terminal (the Logins page).
+ * The Accounts page (#367, #442): each login pi has a credential for, in one Logins panel with its
+ * status as routing sees it, its order, its quota windows, its traffic, its last error and its
+ * actions menu. A row opens the login's drawer (kept in the hash), where its usage, reserve, health
+ * and routing are. It never shows a credential, and a login is never added over the web.
  *
  * @packageDocumentation
  */
 
 import {
-  AccountActions,
   type LoginWrite,
+  type RowActions,
   refusalFor,
   useLoginWrites
 } from '@proxy/admin/web/account-actions'
+import { AccountDrawer } from '@proxy/admin/web/accounts/drawer'
+import {
+  chipCounts,
+  filterRows,
+  isEligible,
+  NO_FILTER,
+  nextSort,
+  orderOf,
+  providersOf,
+  type RowFilter,
+  type SortKey,
+  type SortState,
+  sortRows
+} from '@proxy/admin/web/accounts/rows'
+import { AccountsTable } from '@proxy/admin/web/accounts/table'
+import { LoginsToolbar } from '@proxy/admin/web/accounts/toolbar'
 import type { Account } from '@proxy/admin/web/api'
-import { percent, until } from '@proxy/admin/web/format'
+import { Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
-import { useAccounts } from '@proxy/admin/web/queries'
-import type { PageView } from '@proxy/admin/web/router'
-import type { ReactElement } from 'react'
+import { testRefusalFor, useLoginTest } from '@proxy/admin/web/login-test'
+import { useAccounts, useModels, useNow } from '@proxy/admin/web/queries'
+import { type PageView, pageHash, useHashDetail } from '@proxy/admin/web/router'
+import { type ReactElement, useState } from 'react'
 
-/** A quota share used past this is a warning. */
-const HIGH_USE = 0.8
-/** The progress bars' scale. */
-const PROGRESS_MAX = 100
-
-/**
- * Says where a login stands in its provider's routing order.
- *
- * @param account - the login
- * @returns `1st of 3`, `disabled`, or `undefined` for a provider's only login
- */
-function placeText(account: Account): string | undefined {
-  const { place } = account
-  if (place === null || place.count <= 1) return place?.disabled === true ? 'disabled' : undefined
-  if (place.disabled) return `disabled · ${String(place.position)} of ${String(place.count)}`
-  return place.first
-    ? `first of ${String(place.count)}`
-    : `${String(place.position)} of ${String(place.count)}`
+/** What the accounts view is given: the logins, and who is signed in. */
+interface AccountsViewProps {
+  readonly accounts: readonly Account[]
+  readonly page: PageView
 }
 
 /**
- * Shows a login's quota windows.
+ * The Logins panel and the drawer of the login the hash names.
  *
- * @param quota - the login
- * @param quota.account - its latest quota report
- * @returns one bar per window, or nothing when it reported none
+ * @param props - the logins, and who is signed in
+ * @param props.accounts - the logins, in pi's order
+ * @param props.page - who is signed in
+ * @returns the view
  */
-function QuotaBars(quota: { readonly account: Account }): ReactElement | null {
-  const windows = quota.account.quota?.windows ?? []
-  if (windows.length === 0) return null
-  const now = Date.now()
-  return (
-    <div className="flex flex-col gap-2">
-      {windows.map((window) => (
-        <div key={window.name} className="text-sm">
-          <div className="flex justify-between">
-            <span>{window.name}</span>
-            <span className="text-base-content/60">
-              {percent(window.used)} used
-              {window.resetsAt === undefined ? '' : ` · resets ${until(window.resetsAt, now)}`}
-            </span>
-          </div>
-          <progress
-            className={`progress w-full ${window.used > HIGH_USE ? 'progress-warning' : 'progress-success'}`}
-            value={Math.round(window.used * PROGRESS_MAX)}
-            max={PROGRESS_MAX}
-          />
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/** What a login's card is given. */
-interface AccountCardView {
-  readonly account: Account
-  /** How an editor changes it; absent for a viewer. */
-  readonly write: ((write: LoginWrite) => void) | undefined
-  readonly busy: boolean
-  /** Why the last change to it was refused, if it was. */
-  readonly refusal: string | undefined
-}
-
-/**
- * Shows one login, and for an editor what can be changed about it.
- *
- * @param card - the login, and how to change it
- * @returns the card
- */
-function AccountCard(card: AccountCardView): ReactElement {
-  const { account } = card
-  const place = placeText(account)
-  const now = Date.now()
-  return (
-    <div className="card card-border bg-base-100">
-      <div className="card-body gap-3">
-        <h3 className="card-title flex-wrap">
-          <span className="font-mono">{account.provider}</span>
-          {account.label === null ? null : (
-            <span className="badge badge-outline">{account.label}</span>
-          )}
-          <span className="badge badge-ghost badge-sm">
-            {account.type === 'oauth' ? 'subscription' : 'API key'}
-          </span>
-          {place === undefined ? null : <span className="badge badge-ghost badge-sm">{place}</span>}
-        </h3>
-        <p className="text-sm text-base-content/60">
-          {account.availableModelCount} models
-          {account.source === undefined ? '' : ` · ${account.source}`}
-        </p>
-        <QuotaBars account={account} />
-        {account.belowReserve === null ? null : (
-          <div role="alert" className="alert alert-warning alert-soft text-sm">
-            {percent(account.belowReserve.left)} of {account.belowReserve.window} left, below its
-            reserve of {percent(account.belowReserve.reserve)}: routing calls it last
-          </div>
-        )}
-        {account.cooldowns.map((cooldown) => (
-          <div
-            key={`${cooldown.model ?? ''}-${String(cooldown.until)}`}
-            role="alert"
-            className="alert alert-soft text-sm"
-          >
-            Cooling {cooldown.model ?? 'every model'} after {cooldown.reason},{' '}
-            {until(cooldown.until, now)}
-          </div>
-        ))}
-        {card.write === undefined ? null : (
-          <AccountActions account={account} write={card.write} busy={card.busy} />
-        )}
-        {card.refusal === undefined ? null : (
-          <div role="alert" className="alert alert-error alert-soft text-sm">
-            {card.refusal}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/**
- * Groups the logins by the provider they log in to, in the order the providers first appear,
- * each provider's logins in routing order.
- *
- * @param accounts - the logins, in pi's order
- * @returns one group per provider
- */
-function providerGroups(
-  accounts: readonly Account[]
-): { readonly base: string; readonly logins: readonly Account[] }[] {
-  const groups = new Map<string, Account[]>()
-  for (const account of accounts) {
-    groups.set(account.base, [...(groups.get(account.base) ?? []), account])
+function AccountsView(props: AccountsViewProps): ReactElement {
+  const { accounts, page } = props
+  const models = useModels()
+  const now = useNow()
+  const detail = useHashDetail()
+  const writes = useLoginWrites()
+  const tests = useLoginTest()
+  const [sort, setSort] = useState<SortState | undefined>(undefined)
+  const [filter, setFilter] = useState<RowFilter>(NO_FILTER)
+  const rows = sortRows(filterRows(accounts, filter), sort)
+  const opened = accounts.find((account) => account.provider === detail)
+  const write = page.editor
+    ? (change: LoginWrite): void => {
+        writes.mutate(change)
+      }
+    : undefined
+  const onTest = page.editor
+    ? (login: string): void => {
+        tests.mutate(login)
+      }
+    : undefined
+  const actions: RowActions = {
+    write,
+    busy: writes.isPending,
+    onTest,
+    orderOf: (base) => orderOf(accounts, base)
   }
-  return [...groups].map(([base, logins]) => ({
-    base,
-    logins: logins.toSorted(
-      (left, right) => (left.place?.position ?? 0) - (right.place?.position ?? 0)
-    )
-  }))
+  const anyCooldown = accounts.some((account) => account.cooldowns.length > 0)
+  const eligible = accounts.filter(isEligible).length
+  const openRow = (provider: string): void => {
+    window.location.hash = pageHash('accounts', provider)
+  }
+  return (
+    <>
+      <Panel
+        icon="users"
+        tone="green"
+        title="Logins"
+        sub={`${String(accounts.length)} provider credentials · ${String(eligible)} routing-eligible · every change here is audited and takes effect on the next request`}
+        actions={
+          write !== undefined && anyCooldown ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={writes.isPending}
+              onClick={() => {
+                write({ kind: 'cooldowns', login: undefined })
+              }}
+            >
+              End all cooldowns
+            </button>
+          ) : undefined
+        }
+      >
+        <LoginsToolbar
+          filter={filter}
+          counts={chipCounts(accounts)}
+          providers={providersOf(accounts)}
+          onFilter={setFilter}
+        />
+        <AccountsTable
+          rows={rows}
+          sort={sort}
+          onSort={(key: SortKey) => {
+            setSort(nextSort(sort, key))
+          }}
+          now={now}
+          open={opened?.provider}
+          onOpen={openRow}
+          actions={actions}
+        />
+      </Panel>
+      <Hint>
+        Select a row to see its usage, limits, health and routing. Tokens, keys and OAuth payloads
+        are never shown or sent to this page.
+      </Hint>
+      {opened === undefined ? null : (
+        <AccountDrawer
+          key={opened.provider}
+          account={opened}
+          order={orderOf(accounts, opened.base)}
+          models={models.data}
+          now={now}
+          write={write}
+          busy={writes.isPending}
+          refusal={refusalFor(writes, opened.provider)}
+          onTest={onTest}
+          testing={tests.isPending && tests.variables === opened.provider}
+          testRefusal={testRefusalFor(tests, opened.provider)}
+          onClose={() => {
+            window.location.hash = pageHash('accounts')
+          }}
+        />
+      )}
+    </>
+  )
 }
 
 /**
@@ -169,55 +157,15 @@ function providerGroups(
  */
 export function AccountsPage(page: PageView): ReactElement {
   const query = useAccounts()
-  const writes = useLoginWrites()
-  const write = page.editor
-    ? (change: LoginWrite): void => {
-        writes.mutate(change)
-      }
-    : undefined
   return (
     <Loaded query={query}>
       {(accounts) =>
         accounts.length === 0 ? (
-          <p className="p-4 text-base-content/60">No logins yet: see the Logins page.</p>
+          <p className="p-4 text-base-content/60">
+            No logins yet. A login is added in a terminal, never over the web.
+          </p>
         ) : (
-          <div className="flex flex-col gap-6">
-            {write !== undefined && accounts.some((account) => account.cooldowns.length > 0) ? (
-              <div>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={writes.isPending}
-                  onClick={() => {
-                    write({ kind: 'cooldowns', login: undefined })
-                  }}
-                >
-                  End all cooldowns
-                </button>
-              </div>
-            ) : null}
-            {providerGroups(accounts).map((group) => (
-              <section key={group.base} className="flex flex-col gap-2">
-                <h2 className="text-lg font-semibold">
-                  {group.base}{' '}
-                  <span className="text-sm text-base-content/60">
-                    {group.logins.length} {group.logins.length === 1 ? 'login' : 'logins'}
-                  </span>
-                </h2>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {group.logins.map((account) => (
-                    <AccountCard
-                      key={account.provider}
-                      account={account}
-                      write={write}
-                      busy={writes.isPending}
-                      refusal={refusalFor(writes, account.provider)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+          <AccountsView accounts={accounts} page={page} />
         )
       }
     </Loaded>

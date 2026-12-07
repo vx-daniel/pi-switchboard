@@ -19,7 +19,8 @@ import {
   aliasModels,
   isFamilyTarget,
   loadConfigFromFile,
-  saveConfigToFile
+  saveConfigToFile,
+  targetSummary
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ModelExposureResult } from '@proxy/openai/model-exposure'
@@ -169,4 +170,24 @@ export function deleteAlias(name: string): boolean {
   })
   if (written === 'written') configLogger.info('Deleted alias {alias}', { alias: name })
   return written === 'written'
+}
+
+/**
+ * Describes an alias for the record of changes: its targets in order, with their efforts, and its
+ * `fallbackOn`.
+ *
+ * @param target - the alias, or `undefined` when there was none
+ * @returns the description; `none` for no alias
+ */
+export function aliasText(target: AliasTarget | undefined): string {
+  if (target === undefined) return 'none'
+  const models = aliasModels(target).map((model) =>
+    model.reasoningEffort === undefined
+      ? targetSummary(model)
+      : `${targetSummary(model)} at ${model.reasoningEffort}`
+  )
+  const fallbackOn = aliasFallbackOn(target)
+  return fallbackOn.length === 0
+    ? models.join(' → ')
+    : `${models.join(' → ')} (on ${fallbackOn.join(', ')})`
 }

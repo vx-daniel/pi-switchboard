@@ -52,6 +52,10 @@
     "./credential-store": {
       "import": "./dist/credential-store.mjs",
       "types": "./dist/credential-store.d.mts"
+    },
+    "./activity": {
+      "import": "./dist/activity.mjs",
+      "types": "./dist/activity.d.mts"
     }
   },
   "publishConfig": {
@@ -59,7 +63,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "scripts": {
-    "dev": "vp pack --watch --on-success \"node dist/index.mjs --port ${PI_SWITCHBOARD_DEV_PORT:-4142}\"",
+    "dev": "vp pack --watch --on-success \"vp build --config vite.admin.config.ts --logLevel warn && node --env-file-if-exists=.env.dev dist/index.mjs --port ${PI_SWITCHBOARD_DEV_PORT:-4143}\"",
     "start": "node dist/index.mjs",
     "check:all": "node scripts/gate.ts",
     "format:check": "vp fmt --check",
@@ -96,6 +100,8 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@limegrass/eslint-plugin-import-alias": "^1.6.1",
     "@logtape/lint": "^2.4.1",
     "@tailwindcss/vite": "^4.3.5",

@@ -6,8 +6,9 @@ Use this file for architecture, API compatibility policy, security boundaries, p
 
 ## Goals
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API
-to its clients (constitution, "Scope").
+pi-switchboard is an HTTP API over pi's models, logins and providers that speaks OpenAI's API
+to its clients, on a workstation or on a remote machine operated through its admin UI
+(constitution, "Scope").
 
 Primary goals:
 
@@ -572,6 +573,12 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
 - **Ended by a success.** A call that succeeds clears its provider's and its model's cooldowns,
   if they started before that call was sent. A call sent earlier was taken while the provider
   still had room, so it says nothing about the limit that started a newer cooldown.
+- **Paused by an editor (#432).** `POST /admin/api/logins/{login}/pause` with 15, 60 or 240 minutes
+  starts a provider-scope cooldown with reason `paused` and source `operator`, carrying `by` (the
+  editor's login). Routing (`namedCooldown`, `cooldownSkip`) passes it over only for a later login of
+  the same model; a success never clears it (`clearCooldowns`); a failure's cooldown replaces it only
+  when that one ends later (`startCooldown`). Memory only, like every cooldown: a restart forgets it.
+  Ended by the operator as below.
 - **Ended by the operator (#182).** `DELETE /v1/switchboard/cooldowns` (below) and the console's
   `c` end cooldowns at once, for a limit the operator knows has lifted or a wrong time a provider
   sent; both call `clearCooldownsFor`. There is no ceiling on a cooldown's length (#68's decision
@@ -1984,6 +1991,12 @@ no setting loosens them.
 
 ### Admin UI (#367)
 
+**Owners (#428).** `PI_SWITCHBOARD_ADMIN_OWNERS` (or `_FILE`) lists GitHub logins that are editors whatever `adminUi.editors` and `viewers` say. They come from the environment only: no admin route adds, changes or removes one, and the Settings page shows them as fixed text. They are the recovery path, so with owners set the editors list may be empty; without them the last editor can't be removed. The admin UI's own settings (editors, viewers, bind address, port and address) are written through the Settings API under the console's confirm rules: a change to one's own entry and a change of listener address each need `confirm`, and an address the start checks reject is refused with their text. `adminUi.githubUrl` and `adminUi.enabled` are never written from an admin route.
+
+**Reload (#429).** `POST /admin/api/reload` (editors only; a viewer gets `403` `editor_only`) applies the saved config to the running headless proxy, in its own process. `src/server/proxy-process.ts` owns the API listener and the admin listener: each serves an app it reads on every request, through a holder (`AppHolder`, `src/server/startup.ts`), so a reload replaces the app without rebinding. The reload checks everything first (the file readable, proxy auth applicable, the admin UI on and usable, each listener whose address changed able to bind), and changes nothing on a refusal, which the answer names with a code. A listener whose address changed binds its new address, then retires the old one (`src/server/retire.ts`): it stops accepting, its requests in flight finish, and its connections end after their answers, so a keep-alive client moves to the new address. The admin listener's old address is retired only after the reload's answer has been sent over it. The stats recorder starts or stops with `statsEnabled`; the log level follows `logLevel`. Not rebuilt: pi's model runtime and registry (`initRegistry`, read once), the credential store watch, and the usage export (started with a listener). Requests in flight, cooldowns and other module state are not touched. Each reload is recorded in the activity record (`action: reload`, who, and the settings it applied). The console's `r` restart (`src/tui/proxy-server.ts`) is separate and unchanged.
+
+**Proxy token (#430).** `POST /admin/api/proxy-token` makes a new token with the console's generator (`src/config/auth-token.ts`), saves it as `authToken` (the file is written first: a failed save changes nothing), and applies it to the API listener's proxy auth, the switch the console changes, at once. It answers the token once. `DELETE /admin/api/proxy-token` turns auth off the same way, refused while the API listener binds beyond localhost (`isLoopbackHost` on the running host). A token a flag or env var sets refuses both, as a setting's write does. Each change is audited in the activity record as `authToken` changed or off, never by value.
+
 Status: phase 1 is built: the listener, sign-in, the read API and the read-only pages (constitution 3.13.0
 admits them). The first slice moved the settings model the console's Settings view renders into
 `src/config/settings.ts`, so the console and the admin UI share one list of settings, their
@@ -2005,8 +2018,8 @@ Phase 2's first slice is built: the Settings page (`src/admin/web/pages/settings
 editor). A write is checked by `src/config/setting-writes.ts` with the schemas the file loads
 with, refused over an unusable file, asks for a confirmation before listening beyond loopback with
 proxy auth off, and is logged under `admin.audit` with the login and the values before and after
-as the Settings view shows them. Proxy auth is shown as on or off and changed only in the console
-(constitution III). Its second slice adds the aliases (`src/admin/aliases.ts`: `PUT` and `DELETE
+as the Settings view shows them. Proxy auth is shown as on or off; its token is made, and auth turned off, by the routes of #430
+(below), never typed in (constitution III). Its second slice adds the aliases (`src/admin/aliases.ts`: `PUT` and `DELETE
 /admin/api/aliases/{name}`, with the targets the console's editor would offer checked: exposed
 models, families with an exposed member, efforts the model runs at) and the logins
 (`src/admin/logins.ts`: first, disabled, label, and `DELETE /admin/api/cooldowns` through
@@ -2021,14 +2034,15 @@ budgets (#366)"), and an editor sets them on the Stats tab (`src/admin/budgets.t
 terminal console. React with Tailwind CSS 4 and daisyUI 5, as j5's dashboard uses
 (`Viaanix/number-5` `packages/dashboard`); TanStack Query (and `EventSource` for live requests),
 daisyUI tables, a small hash router and uPlot for the stats timeline. Built by Vite and served by
-Hono as static files from the proxy's own package: no second server, no CDN. Its pages mirror the
-console's views in its order: Requests, Accounts, Stats, Models and aliases, Settings (phase 2,
-whose writes it exists for), Doctor, then a Logins page that only shows the command to run in a
-terminal (`docker exec -it <container> pi auth login <provider>`). The screen is laid out as the
-console's (`src/admin/web/shell.tsx`): the
-status strip and its alerts, numbered tabs (Doctor's with its count), the page beside the
-QUOTA/IN FLIGHT/RECENT/SESSION sidebar, a footer of the keys (`1`–`7`, `s`, `t`/`w`/`a`), and
-Tokyo Night Storm as a daisyUI theme. The strip's and sidebar's data come from
+Hono as static files from the proxy's own package: no second server, no CDN. It is drawn as the
+redesign mock (`docs/design/admin-ui-mock.html`) in daisyUI, never the mock's own CSS: a rail of
+the pages in groups (Operate: Overview, Requests; Route: Router, Accounts; Understand: Stats,
+Doctor; Setup: Connect, Activity, Settings), each with its tone icon and an attention count; a
+top bar with the page's title, the proxy's port, proxy auth, the time and who is signed in; and
+the page in one column of panels built from `src/admin/web/kit.tsx`. The console's status strip
+and sidebar have no place in it: their facts are on Overview and Requests, and the safety alerts
+show over the page only while something is wrong. How a login is added (a terminal command,
+never the web) is on Connect. The top bar's and Overview's data come from
 `GET /admin/api/status` (`src/admin/status.ts`), from the console's own counters.
 
 **Where it runs.** On a separate admin listener (for example `:4142`), off by default and bound
@@ -2072,7 +2086,7 @@ foreign `Host` requests are logged under `admin.audit`.
 | Asset | Threat | Control |
 |---|---|---|
 | Provider logins and credentials (pi's `auth.json`) | Read, added or changed over the web | Never reachable: no admin route shows, accepts or changes a credential (constitution I, III). Logins stay `pi auth login` in a terminal. |
-| The proxy token | A client that holds it reconfigures the proxy | The proxy token admits to no admin route. A GitHub session admits to no `/v1` route. Changing the token stays in the console (`p`), since it is a credential (constitution III). |
+| The proxy token | A client that holds it reconfigures the proxy | The proxy token admits to no admin route. A GitHub session admits to no `/v1` route. An editor makes a new token (shown once; the old one stops working at once) or turns auth off, only while the API listens on this machine (`src/admin/proxy-token.ts`, #430). No route accepts a token typed in, or shows one again (constitution III). |
 | The proxy's configuration | A web page drives an operator's browser to change it (CSRF, DNS rebinding) | `SameSite=Lax` cookies. An `Origin` check on every write. The host/origin guard (`src/server/host-origin-guard.ts`) always on for the admin listener. |
 | The proxy's configuration | Anyone on the network signs in | Bound to loopback by default. The proxy refuses to start with the admin listener beyond loopback unless sign-in is configured. Roles come from GitHub teams; no team, no session. |
 | Session integrity | A forged or replayed cookie | HMAC-SHA256 under the session key, constant-time check, purpose and version signed, 8-hour expiry. Rotating the key signs everyone out. |
@@ -2099,7 +2113,10 @@ command and the server run the same pi on one `auth.json`.
   (`docker/entrypoint.sh`) refuses to start without `PI_SWITCHBOARD_AUTH_TOKEN`, exiting `64`
   before it listens. The proxy itself still only warns when it binds off loopback with auth off.
   Moving the refusal into the proxy would change auth semantics for every non-container user, so
-  it stays an image rule (#60, "Decision needed"); the token comes from the environment only.
+  it stays an image rule (#60, "Decision needed"). The token comes from the environment, or,
+  with `PI_SWITCHBOARD_AUTH_TOKEN` unset, from a non-empty string `authToken` in the volume's
+  `proxy-config.json`, so the admin UI can rotate it (#430); a variable set but empty is refused.
+  `compose.yaml` passes the variable through only when it is set.
   One exception (#168): exactly one argument, `--version`, `-v`, `--help` or `-h`, runs without
   a token, since the CLI prints and exits for those without starting a server. Anything beside
   it goes through the guard.

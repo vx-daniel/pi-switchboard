@@ -14,30 +14,36 @@ describe('the admin UI shell', () => {
     expect(link.getAttribute('href')).toBe('/admin/auth/sign-in')
   })
 
-  // Catches the operator not shown who they are signed in as, or a tab missing.
-  test('names the operator and their role, with a tab per page', async () => {
+  // Catches the operator not shown who they are signed in as, a page missing from the rail, or
+  // one in the wrong group: each link carries its number key, in the console's order.
+  test('names the operator and their role, with every page in its group on the rail', async () => {
     stubEventSource()
     stubApi({
       '/session': VIEWER,
       '/requests': { requests: [], active: [], finished: [], events: [] }
     })
 
-    renderApp()
+    renderApp('#/requests')
 
-    expect(await screen.findByText('alice')).toBeTruthy()
-    expect(screen.getByText('viewer')).toBeTruthy()
-    const tabs = within(screen.getByRole('tablist')).getAllByRole('tab')
-    // Each tab carries its number key, in the console's order, as the console's do.
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      '1Requests',
-      '2Accounts',
-      '3Stats',
-      '4Models',
-      '5Settings',
-      '6Doctor',
-      '7Logins'
+    const banner = within(await screen.findByRole('banner'))
+    expect(await banner.findByText('alice')).toBeTruthy()
+    expect(banner.getByText('viewer')).toBeTruthy()
+    const rail = within(screen.getByRole('navigation', { name: 'Pages' }))
+    expect(
+      rail.getAllByRole('group').map((group) => [
+        group.getAttribute('aria-label'),
+        within(group)
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+      ])
+    ).toEqual([
+      ['Operate', ['Overview', 'Requests']],
+      ['Route', ['Router', 'Accounts']],
+      ['Understand', ['Stats', 'Doctor']],
+      ['Setup', ['Connect', 'Activity', 'Settings']]
     ])
-    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true')
+    expect(rail.getByRole('link', { name: /Requests/u }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Requests' })).toBeTruthy()
   })
 
   // Catches a page whose session ended mid-use left blank or showing a raw error.
@@ -59,7 +65,7 @@ describe('the admin UI shell', () => {
       '/models': { status: 503, body: { error: { message: 'The exposure config is invalid' } } }
     })
 
-    renderApp('#/models')
+    renderApp('#/router')
 
     expect(await screen.findByText('The exposure config is invalid')).toBeTruthy()
   })
@@ -80,15 +86,13 @@ describe('the admin UI shell', () => {
       .toEqual({ method: 'POST', path: '/admin/auth/sign-out' })
   })
 
-  // Catches the Logins page offering a way to log in over the web, or not the terminal command.
-  test('the Logins page gives the terminal commands', async () => {
+  // Catches an old Logins bookmark landing on the Overview, not on Connect, where the login
+  // commands are now.
+  test('an old Logins address opens Connect', async () => {
     stubApi({ '/session': VIEWER })
 
     renderApp('#/logins')
 
-    expect(
-      await screen.findByText('docker exec -it <container> pi auth login <provider>')
-    ).toBeTruthy()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connect' })).toBeTruthy()
   })
 })

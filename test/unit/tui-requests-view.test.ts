@@ -65,6 +65,8 @@ function chatFor(request: HttpRequest, fields: Partial<ActiveRequest> = {}): Act
     job: null,
     startedAt: request.startedAt,
     firstEventAt: undefined,
+    attempts: [],
+    usage: undefined,
     ...fields
   }
 }

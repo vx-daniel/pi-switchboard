@@ -11,10 +11,12 @@
  * @packageDocumentation
  */
 
+import { recordConsoleChange } from '@proxy/activity/trail'
 import {
   type AliasDraft,
   type AliasSaveMode,
   aliasNameProblem,
+  aliasText,
   deleteAlias,
   draftOf,
   saveAlias
@@ -25,6 +27,7 @@ import {
   FailureClassSchema,
   type FamilyTarget,
   isFamilyTarget,
+  loadConfigFromFile,
   targetName,
   targetSummary
 } from '@proxy/config/schema'
@@ -276,9 +279,19 @@ async function save(
   draft: AliasDraft,
   mode: AliasSaveMode
 ): Promise<boolean> {
+  const previousName = 'previousName' in mode ? mode.previousName : undefined
+  const before = previousName === undefined ? undefined : loadConfigFromFile().aliases[previousName]
   const outcome = saveAlias(name, draft, mode)
-  if (outcome === 'written') await editor.refresh()
-  else if (outcome === 'name-taken') {
+  if (outcome === 'written') {
+    const renamed = previousName !== undefined && previousName !== name
+    recordConsoleChange({
+      action: renamed ? 'alias.rename' : 'alias.save',
+      target: renamed ? `${previousName} → ${name}` : name,
+      before: aliasText(before),
+      after: aliasText(loadConfigFromFile().aliases[name])
+    })
+    await editor.refresh()
+  } else if (outcome === 'name-taken') {
     await notify(editor, `An alias named "${name}" was added meanwhile; nothing changed.`)
   } else await notify(editor, NOT_WRITTEN)
   return outcome === 'written'
@@ -488,8 +501,11 @@ async function rename(editor: AliasEditor, name: string, draft: AliasDraft): Pro
 async function confirmDelete(editor: AliasEditor, name: string): Promise<void> {
   const sure = await editor.screens.select(`Delete the alias ${name}?`, ['Delete it', 'Keep it'])
   if (sure !== 'Delete it') return
-  if (deleteAlias(name)) await editor.refresh()
-  else await notify(editor, NOT_WRITTEN)
+  const before = loadConfigFromFile().aliases[name]
+  if (deleteAlias(name)) {
+    recordConsoleChange({ action: 'alias.delete', target: name, before: aliasText(before) })
+    await editor.refresh()
+  } else await notify(editor, NOT_WRITTEN)
 }
 
 /** An alias's menu: each entry and what it does. */

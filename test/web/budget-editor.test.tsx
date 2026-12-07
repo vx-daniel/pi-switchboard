@@ -12,7 +12,9 @@ const PROJECT_PATH = `/budgets/${encodeURIComponent(PROJECT)}`
 /** A window with no requests: the Stats page draws no chart. */
 const IDLE = {
   window: 'today',
+  from: '2026-11-18T00:00:00.000Z',
   bucket_minutes: 60,
+  aliases: [],
   models: [],
   failures: [],
   rejected: [],

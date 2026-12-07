@@ -7,7 +7,12 @@
  */
 
 import { configFileProblem, describeConfigFileProblem } from '@proxy/config/schema'
-import type { HTTP_FORBIDDEN, HTTP_OK } from '@proxy/server/http-status'
+import type {
+  HTTP_FORBIDDEN,
+  HTTP_OK,
+  HTTP_SERVICE_UNAVAILABLE,
+  HTTP_TOO_MANY_REQUESTS
+} from '@proxy/server/http-status'
 import {
   HTTP_BAD_REQUEST,
   HTTP_CONFLICT,
@@ -21,7 +26,9 @@ export type RefusalStatus =
   | typeof HTTP_FORBIDDEN
   | typeof HTTP_NOT_FOUND
   | typeof HTTP_CONFLICT
+  | typeof HTTP_TOO_MANY_REQUESTS
   | typeof HTTP_INTERNAL_SERVER_ERROR
+  | typeof HTTP_SERVICE_UNAVAILABLE
 
 /** A refused write: its status, and why. */
 export interface Refusal {
@@ -35,6 +42,24 @@ export interface Refusal {
  * @typeParam Body - the page's data
  */
 export type WriteAnswer<Body> = { readonly status: typeof HTTP_OK; readonly body: Body } | Refusal
+
+/** What a reload applied, and where the admin UI is now (#429). */
+export interface ReloadedBody {
+  readonly reloaded: true
+  /** The settings it applied, as their keys. */
+  readonly applied: readonly string[]
+  /** The address the admin UI is at now, which differs from the old one when its port moved. */
+  readonly adminAddress: string
+}
+
+/**
+ * A reload's answer: what it applied, or why it refused and changed nothing. `afterAnswer` runs
+ * once the answer has been sent, for the listener a reload moved away from.
+ */
+export type ReloadAnswer = (
+  | { readonly status: typeof HTTP_OK; readonly body: ReloadedBody }
+  | Refusal
+) & { readonly afterAnswer?: (() => void) | undefined }
 
 /** What a write says when `proxy-config.json` could not be written; the log says why. */
 const NOT_WRITTEN_MESSAGE = 'Could not write proxy-config.json; nothing changed. The log says why.'

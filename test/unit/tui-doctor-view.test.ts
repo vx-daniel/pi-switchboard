@@ -244,7 +244,9 @@ function credentialChecks(accounts: readonly ProviderCredentialStatus[]): Findin
     server: { host: '127.0.0.1', proxyAuth: true, docsUi: false, stats: true },
     configFileProblem: undefined,
     fallback: { aliases: [], logins: ['rate_limit'] },
-    fallbacksByAlias: new Map()
+    fallbacksByAlias: new Map(),
+    loginTests: undefined,
+    failedLastHour: undefined
   }
   return generalFindings(inputs, isLoopbackHost).filter(
     (finding) => finding.check === 'credentials'

@@ -9,33 +9,56 @@
 import {
   type Account,
   AccountsSchema,
+  ActivityPageSchema,
+  type ActivitySlice,
+  type AliasDryRun,
+  AliasDryRunSchema,
   checked,
   type Doctor,
   DoctorSchema,
+  type Models,
+  ModelsSchema,
+  type Overview,
+  OverviewSchema,
   readApi,
   type Requests,
   RequestsSchema,
+  type Settings,
+  SettingsSchema,
   type StatsWindow,
   type Status,
-  StatusSchema
+  StatusSchema,
+  type Usage,
+  UsageSchema
 } from '@proxy/admin/web/api'
-import { type UseQueryResult, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 /** The requests query's key: the stream writes its snapshots here. */
 const REQUESTS_KEY = ['requests'] as const
+/** The settings query's key: a save writes the settings it answers with here. */
+export const SETTINGS_KEY = ['settings'] as const
+/** The status query's key: the status strip and the sidebar read it, and a token change refreshes it. */
+export const STATUS_KEY = ['status'] as const
 /** How often the status is read, in milliseconds, as the console reads its status. */
 const STATUS_MS = 5000
 /** How often the logins are read, in milliseconds: quotas change with each request. */
 const ACCOUNTS_MS = 10_000
-/** How often the doctor's report is read, in milliseconds. */
+/** How often the Doctor page reads the doctor's report, in milliseconds. */
 const DOCTOR_MS = 30_000
 /** How often the clock moves on, in milliseconds, for elapsed times and times left. */
 const CLOCK_MS = 1000
 
 /**
  * Reads the requests, then follows `/admin/api/requests/stream`, which sends them again on each
- * change. Call it once, in the shell; the pages read the same query.
+ * change. The Requests page calls it while it is open; other pages read the same query.
  *
  * @returns the requests query
  */
@@ -61,7 +84,7 @@ export function useFollowedRequests(): UseQueryResult<Requests> {
  *
  * @returns the requests query
  */
-export function useRequests(): UseQueryResult<Requests> {
+function useRequests(): UseQueryResult<Requests> {
   return useQuery({ queryKey: REQUESTS_KEY, queryFn: () => readApi('/requests', RequestsSchema) })
 }
 
@@ -72,7 +95,7 @@ export function useRequests(): UseQueryResult<Requests> {
  */
 export function useStatus(): UseQueryResult<Status> {
   return useQuery({
-    queryKey: ['status'],
+    queryKey: STATUS_KEY,
     queryFn: () => readApi('/status', StatusSchema),
     refetchInterval: STATUS_MS
   })
@@ -92,16 +115,112 @@ export function useAccounts(): UseQueryResult<Account[]> {
 }
 
 /**
- * Reads the doctor's report over a window, again every half minute.
+ * Reads the models every so often: the Accounts drawer lists the models a login serves and the
+ * aliases it is in.
+ *
+ * @returns the models query
+ */
+export function useModels(): UseQueryResult<Models> {
+  return useQuery({ queryKey: ['models'], queryFn: () => readApi('/models', ModelsSchema) })
+}
+
+/** The dry runs' query key: the Router page refreshes them when the aliases or the logins change. */
+export const DRY_RUN_KEY = ['dry-run'] as const
+
+/**
+ * Reads an alias's dry run (#441). The Router page reads it again when an alias changes, and when
+ * the logins change in a way routing sees (`DRY_RUN_KEY`): a cooldown that starts or ends, a login
+ * below its reserve or disabled. Not on its own on window focus: the logins' read covers that
+ * (#470 review).
+ *
+ * @param name - the alias
+ * @returns the dry run query
+ */
+export function useAliasDryRun(name: string): UseQueryResult<AliasDryRun> {
+  return useQuery({
+    queryKey: [...DRY_RUN_KEY, name],
+    queryFn: () => readApi(`/aliases/${encodeURIComponent(name)}/dry-run`, AliasDryRunSchema),
+    refetchOnWindowFocus: false
+  })
+}
+
+/**
+ * Reads the doctor's report over a window, again every so often: every half minute on the Doctor
+ * page; the rail's mark asks less often (#450 review), and the shortest asker sets the pace.
  *
  * @param statsWindow - the window
+ * @param everyMs - how often to read it again, in milliseconds
  * @returns the doctor query
  */
-export function useDoctor(statsWindow: StatsWindow): UseQueryResult<Doctor> {
+export function useDoctor(statsWindow: StatsWindow, everyMs = DOCTOR_MS): UseQueryResult<Doctor> {
   return useQuery({
     queryKey: ['doctor', statsWindow],
     queryFn: () => readApi(`/doctor?window=${statsWindow}`, DoctorSchema),
+    refetchInterval: everyMs
+  })
+}
+
+/**
+ * Reads the settings: the Settings page's rows, the rail's mark for settings waiting for a
+ * restart, and the jump palette's settings (#438).
+ *
+ * @returns the settings query
+ */
+export function useSettings(): UseQueryResult<Settings> {
+  return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => readApi('/settings', SettingsSchema) })
+}
+
+/**
+ * Reads the stats over a window: the Stats page's, and the Overview's breakdowns and budgets.
+ *
+ * @param statsWindow - the window
+ * @returns the stats query
+ */
+export function useUsage(statsWindow: StatsWindow): UseQueryResult<Usage> {
+  return useQuery({
+    queryKey: ['stats', statsWindow],
+    queryFn: () => readApi(`/stats?window=${statsWindow}`, UsageSchema)
+  })
+}
+
+/**
+ * Reads the Overview's totals against the earlier windows, every so often as the status is.
+ *
+ * @param statsWindow - the window
+ * @returns the overview query
+ */
+export function useOverview(statsWindow: StatsWindow): UseQueryResult<Overview> {
+  return useQuery({
+    queryKey: ['overview', statsWindow],
+    queryFn: () => readApi(`/overview?window=${statsWindow}`, OverviewSchema),
     refetchInterval: DOCTOR_MS
+  })
+}
+
+/** How often the record of changes is read again, in milliseconds: a change in the console shows. */
+const ACTIVITY_MS = 30_000
+/** How many entries a page of the record of changes reads. */
+const ACTIVITY_PAGE = 50
+/** The first page's start: the newest entry. */
+const NEWEST: number | null = null
+
+/**
+ * Reads the record of changes a page at a time, newest first; the next page starts where the
+ * last ended.
+ *
+ * @returns the activity query
+ */
+export function useActivity(): UseInfiniteQueryResult<InfiniteData<ActivitySlice>> {
+  return useInfiniteQuery({
+    queryKey: ['activity'],
+    queryFn: ({ pageParam }) =>
+      readApi(
+        `/activity?limit=${String(ACTIVITY_PAGE)}${pageParam === null ? '' : `&before=${String(pageParam)}`}`,
+        ActivityPageSchema
+      ),
+    initialPageParam: NEWEST,
+    getNextPageParam: (last) => last.next,
+    refetchInterval: ACTIVITY_MS
   })
 }
 

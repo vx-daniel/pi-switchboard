@@ -29,6 +29,8 @@ const STATS = '→ 3 Stats'
 const MODELS = '→ 4 Models'
 /** The pointer to the Settings view: the config file's settings. */
 const SETTINGS = '→ 5 Settings'
+/** The pointer to the Requests view: the requests that failed. */
+const REQUESTS = '→ 1 Requests'
 
 /** A finding's pointer: the same for every finding of its check, or one per finding. */
 type Pointer = string | ((found: Finding) => string)
@@ -43,9 +45,12 @@ const DOCTOR_POINTERS: Readonly<Partial<Record<DoctorCheck, Pointer>>> = {
   'login-routing': MODELS,
   'enabled-models': MODELS,
   'models-json': MODELS,
+  'alias-no-login': ACCOUNTS,
   // The not-verified advice is the one `v` answers; a failed or missing login wants a login.
   'credentials': (found) => (found.severity === 'advice' ? `${ACCOUNTS}, v` : ACCOUNTS),
   'logins': ACCOUNTS,
+  'login-untested': ACCOUNTS,
+  'no-path-failures': REQUESTS,
   'proxy-auth': 'p',
   'docs-ui': SETTINGS,
   // Stats off, missing or unreadable; too few calls in the window is `window`, a key in this view.

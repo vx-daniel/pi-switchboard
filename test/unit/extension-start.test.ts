@@ -40,6 +40,7 @@ import type { ProxyState } from '../../extensions/proxy/state'
 import { fakeCommandContext } from '../fixtures/extension-context'
 import { freePort } from '../fixtures/local-server'
 
+vi.mock('@vx-daniel/pi-switchboard/activity', () => import('@proxy/activity/trail'))
 vi.mock('@vx-daniel/pi-switchboard/config', () => import('@proxy/config/schema'))
 vi.mock(
   '@vx-daniel/pi-switchboard/credential-store',

@@ -21,7 +21,8 @@ export default defineConfig({
     sortImports: true,
     // Prose and generated files stay as written. `openapi.json` is the snapshot
     // `test/integration/openapi-document.test.ts` writes; formatting it would fail the snapshot.
-    ignorePatterns: ['**/*.md', 'pnpm-lock.yaml', 'openapi.json']
+    // `docs/design/` holds design references kept as the designer exported them.
+    ignorePatterns: ['**/*.md', 'pnpm-lock.yaml', 'openapi.json', 'docs/design/']
   },
 
   lint: {
@@ -533,7 +534,8 @@ export default defineConfig({
       'exposure': 'src/openai/model-exposure.ts',
       'logging': 'src/logging/index.ts',
       'sync-zed': 'src/sync/zed.ts',
-      'credential-store': 'src/pi/credential-store/open.ts'
+      'credential-store': 'src/pi/credential-store/open.ts',
+      'activity': 'src/activity/trail.ts'
     },
     format: ['esm'],
     dts: true,

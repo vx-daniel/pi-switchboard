@@ -204,5 +204,5 @@ export function openSession(
   const data = rules.sealer.unseal('session', cookie, SessionDataSchema, now)
   if (data === undefined || rules.revocations.isRevoked(data, now)) return undefined
   const role = currentRole(rules.lists, data.login, data.team)
-  return role === undefined ? undefined : { login: data.login, id: data.id, role }
+  return role === undefined ? undefined : { login: data.login, id: data.id, role, team: data.team }
 }

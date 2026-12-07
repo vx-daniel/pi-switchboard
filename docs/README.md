@@ -1,11 +1,11 @@
 # pi-switchboard documentation
 
-pi-switchboard is a local HTTP API over pi's models, logins and providers that speaks OpenAI's API. The [project README](../README.md) says what it does and shows a first request; these pages cover the rest.
+pi-switchboard is an HTTP API over pi's models, logins and providers that speaks OpenAI's API, run on your own machine or on a remote one you operate through its admin UI. The [project README](../README.md) says what it does and shows a first request; these pages cover the rest.
 
 ## Where to start
 
 - **Trying it on your machine:** [Installing](install.md), then [The console](console.md) to log in and watch requests.
-- **Running it for a team or a server:** [Running in Docker](docker.md), or the standalone binary in [Installing](install.md); then [Configuration](configuration.md) and [Security](security.md).
+- **Running it for a team or a server:** [Running in Docker](docker.md), including [a remote instance operated through the admin UI](docker.md#a-remote-instance-run-from-the-admin-ui), or the standalone binary in [Installing](install.md); then [Configuration](configuration.md) and [Security](security.md).
 - **Pointing a client at it:** [The HTTP API](api.md), and the [API reference](api-reference.md) for the OpenAPI document and the docs page.
 - **Routing across models and logins:** [Routing](routing.md) and [Several logins per provider](logins.md).
 - **Using it from inside pi:** [Pi Integration](pi-extension.md).
@@ -15,7 +15,7 @@ pi-switchboard is a local HTTP API over pi's models, logins and providers that s
 
 | Page | What it covers |
 |---|---|
-| [Running in Docker](docker.md) | The image and its tags, Compose and `docker run`, logging in, configuration, exposure, upgrading, troubleshooting |
+| [Running in Docker](docker.md) | The image and its tags, Compose and `docker run`, logging in, configuration, exposure, upgrading, troubleshooting; a remote instance operated through the admin UI (the GitHub App, TLS, the shared logins, emergency access over SSM) |
 | [Installing](install.md) | Which install to choose, compared; prerequisites; the npm package and the pi package; Docker; the standalone binary; running in the background |
 | [Configuration](configuration.md) | Where settings come from and where the files are, every setting in one table, a complete `proxy-config.json`; checking the setup with `pi-switchboard doctor`; then what comes from pi, [local models](configuration.md#local-models) (Ollama, LM Studio, vLLM, llama.cpp), logging and proxy authentication |
 | [API reference](api-reference.md) | The OpenAPI document, using it in other tools, and the Swagger UI docs page |
@@ -39,4 +39,5 @@ pi-switchboard is a local HTTP API over pi's models, logins and providers that s
 - [PLAN.md](../PLAN.md): the architecture, the API compatibility policy and the security boundaries in full.
 - [ROADMAP.md](../ROADMAP.md) and [TODO.md](../TODO.md): what is done and what comes next.
 - `diagrams/`: the diagrams these pages show, each as an HTML source per skin (Tokyo Night Light and Storm) and the SVG exported from it.
+- `design/admin-ui-mock.html`: the admin UI redesign mock (#367, #438–#446), one page with demo data that fetches its fonts from Google when opened (online). It is a design reference, not the shipped UI: where it and the issues disagree, the issues win (the shipped UI, for one, bundles its fonts).
 - `reference/`, `engineering/` and `discovery/`: comparisons, analyses and research behind past decisions; `archive/`: plans from before the rename.

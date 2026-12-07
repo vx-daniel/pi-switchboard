@@ -7,6 +7,7 @@
  */
 
 import { type Budgets, BudgetsSchema, readApi, sendApi } from '@proxy/admin/web/api'
+import { Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useState } from 'react'
@@ -16,6 +17,13 @@ const WINDOWS = ['today', 'week', 'all'] as const
 
 /** One stats window. */
 type BudgetWindow = (typeof WINDOWS)[number]
+
+/** How each window reads beside its amount. */
+const WINDOW_TEXT: Readonly<Record<BudgetWindow, string>> = {
+  today: 'today',
+  week: 'week',
+  all: '30 days'
+}
 
 /** A budget as typed: each window's amount as text, empty for none. */
 type BudgetDraft = Readonly<Record<BudgetWindow, string>>
@@ -91,11 +99,11 @@ function BudgetRow(row: BudgetRowView): ReactElement {
   const [draft, setDraft] = useState(draftOf(row.budget))
   const name = row.project ?? 'the new project'
   return (
-    <tr>
-      <td>
+    <div className="flex flex-wrap items-center gap-3 border-b border-line/55 py-2.5 last:border-b-0">
+      <div className="min-w-44 flex-1">
         {row.project === undefined ? (
           <input
-            className="input input-xs w-56 font-mono"
+            className="input input-sm w-56 border-line bg-base-200 font-mono"
             aria-label="New project"
             placeholder="owner/repository"
             value={project}
@@ -104,13 +112,17 @@ function BudgetRow(row: BudgetRowView): ReactElement {
             }}
           />
         ) : (
-          <span className="font-mono text-xs">{row.project}</span>
+          <span className="font-mono text-[12.5px]">{row.project}</span>
         )}
-      </td>
+      </div>
       {WINDOWS.map((window) => (
-        <td key={window}>
+        <label
+          key={window}
+          className="flex items-center gap-1.5 font-mono text-[12.5px] text-base-content/60"
+        >
+          $
           <input
-            className="input input-xs w-24"
+            className="input input-sm w-24 border-line bg-base-200"
             inputMode="decimal"
             aria-label={`${window} budget for ${name}`}
             placeholder="none"
@@ -119,12 +131,13 @@ function BudgetRow(row: BudgetRowView): ReactElement {
               setDraft({ ...draft, [window]: event.target.value })
             }}
           />
-        </td>
+          {WINDOW_TEXT[window]}
+        </label>
       ))}
-      <td className="flex gap-1">
+      <div className="flex gap-1.5">
         <button
           type="button"
-          className="btn btn-xs"
+          className="btn btn-sm btn-primary"
           disabled={row.busy || project.trim() === ''}
           onClick={() => {
             row.write({ project: project.trim(), draft })
@@ -135,7 +148,7 @@ function BudgetRow(row: BudgetRowView): ReactElement {
         {row.project === undefined ? null : (
           <button
             type="button"
-            className="btn btn-xs"
+            className="btn btn-sm btn-ghost"
             disabled={row.busy}
             onClick={() => {
               row.write({ project: project.trim(), draft: undefined })
@@ -144,8 +157,8 @@ function BudgetRow(row: BudgetRowView): ReactElement {
             Remove
           </button>
         )}
-      </td>
-    </tr>
+      </div>
+    </div>
   )
 }
 
@@ -172,50 +185,43 @@ export function BudgetEditor(): ReactElement {
     mutation.mutate(change)
   }
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">Budgets</h2>
-      <p className="text-sm text-base-content/60">
-        US dollars per window, for the projects clients name in X-Switchboard-Project. Reported
-        beside each project's spend and by the doctor; never enforced.
-      </p>
+    <Panel
+      icon="wallet"
+      tone="slate"
+      title="Budgets"
+      sub="US dollars per stats window · reported beside usage, never enforced · blank means no budget"
+    >
       {mutation.error === null ? null : (
-        <div role="alert" className="alert alert-error alert-soft text-sm">
+        <div role="alert" className="alert alert-error alert-soft mb-3 text-sm">
           {mutation.error.message}
         </div>
       )}
       <Loaded query={query}>
         {(answer) => (
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Project</th>
-                {WINDOWS.map((window) => (
-                  <th key={window}>{window}</th>
-                ))}
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(answer.budgets).map(([project, budget]) => (
-                <BudgetRow
-                  key={`${project} ${JSON.stringify(budget)}`}
-                  project={project}
-                  budget={budget}
-                  busy={mutation.isPending}
-                  write={write}
-                />
-              ))}
+          <>
+            {Object.entries(answer.budgets).map(([project, budget]) => (
               <BudgetRow
-                key={Object.keys(answer.budgets).join(' ')}
-                project={undefined}
-                budget={undefined}
+                key={`${project} ${JSON.stringify(budget)}`}
+                project={project}
+                budget={budget}
                 busy={mutation.isPending}
                 write={write}
               />
-            </tbody>
-          </table>
+            ))}
+            <BudgetRow
+              key={Object.keys(answer.budgets).join(' ')}
+              project={undefined}
+              budget={undefined}
+              busy={mutation.isPending}
+              write={write}
+            />
+            <Hint>
+              A project is the label a client sends in X-Switchboard-Project: letters, digits and .
+              _ : / @ -
+            </Hint>
+          </>
         )}
       </Loaded>
-    </section>
+    </Panel>
   )
 }

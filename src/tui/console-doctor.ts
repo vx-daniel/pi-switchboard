@@ -13,6 +13,7 @@
  * @packageDocumentation
  */
 
+import { readLoginTestTimes } from '@proxy/activity/trail'
 import { type DoctorInputs, judgeDoctorInputs, serverSettingsOf } from '@proxy/doctor/collect'
 import type { CredentialsInput, DoctorReport } from '@proxy/doctor/findings'
 import {
@@ -66,9 +67,10 @@ export function consoleCredentials(
  *
  * @param context - the console
  * @param status - the last status read
+ * @param now - the time the report is judged at, in milliseconds since the epoch
  * @returns the inputs
  */
-function doctorInputs(context: DoctorConsole, status: Status): DoctorInputs {
+function doctorInputs(context: DoctorConsole, status: Status, now: number): DoctorInputs {
   const { config, state } = context
   return {
     server: serverSettingsOf(config, context.proxyAuth.current().kind === 'token'),
@@ -77,6 +79,8 @@ function doctorInputs(context: DoctorConsole, status: Status): DoctorInputs {
     configFileProblem: status.fileProblem,
     stats: context.statsView.doctorStats(state.statsWindow),
     window: state.statsWindow,
+    now,
+    loginTests: readLoginTestTimes(),
     howToWiden: HOW_TO_WIDEN
   }
 }
@@ -126,7 +130,7 @@ export function createDoctorSource(
     ) {
       return previous.report
     }
-    const report = judgeDoctorInputs(doctorInputs(context, status))
+    const report = judgeDoctorInputs(doctorInputs(context, status, at))
     cached = { key, at, report }
     return report
   }

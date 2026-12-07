@@ -52,12 +52,16 @@ beforeAll(async () => {
         'alpha': offlineProvider({ id: 'deep-mock', reasoning: true }, 'quick-mock'),
         // Two Opus models, for a family target and its pin (#231).
         'anthropic': offlineProvider('claude-opus-5', 'claude-opus-5-5'),
-        // Two logins of one provider (#227): pi's built-in Groq catalog, never called.
+        // Three logins of one provider (#227, #433): pi's built-in Groq catalog, never called.
         'groq': { baseUrl: NOWHERE, apiKey: 'notarealsecret-first-login-key' },
-        'groq-2': { baseUrl: NOWHERE }
+        'groq-2': { baseUrl: NOWHERE },
+        'groq-3': { baseUrl: NOWHERE }
       }
     },
-    authJson: { 'groq-2': { type: 'api_key', key: 'notarealsecret-second-login-key' } }
+    authJson: {
+      'groq-2': { type: 'api_key', key: 'notarealsecret-second-login-key' },
+      'groq-3': { type: 'api_key', key: 'notarealsecret-third-login-key' }
+    }
   })
   app = adminApp()
 })
@@ -266,26 +270,56 @@ describe('admin aliases', () => {
 })
 
 describe('admin logins', () => {
-  // Catches the order written for the wrong provider, or with the other login dropped.
-  test('puts a login first among its provider’s logins', async () => {
-    const response = await send({ method: 'POST', path: '/logins/groq-2/first' })
+  // Catches the order written for the wrong provider, a login dropped, or only the first set: the
+  // third login can be put second (#433).
+  test('sets the full order of a provider’s three logins', async () => {
+    const response = await send({
+      method: 'PUT',
+      path: '/providers/groq/order',
+      body: { order: ['groq-2', 'groq-3', 'groq'] }
+    })
 
     expect(response.status).toBe(200)
     expect(savedConfig(agentDir.path)).toMatchObject({
-      routing: { logins: { order: { groq: ['groq-2', 'groq'] } } }
+      routing: { logins: { order: { groq: ['groq-2', 'groq-3', 'groq'] } } }
     })
     expect(auditRecords(lines)).toMatchObject([
-      { properties: { operator: 'alice', login: 'groq-2' } }
+      {
+        properties: {
+          operator: 'alice',
+          provider: 'groq',
+          before: 'groq, groq-2, groq-3',
+          after: 'groq-2, groq-3, groq'
+        }
+      }
     ])
+  })
+
+  // Catches an order that names another provider's login, repeats one or leaves one out written
+  // to the file, where routing would skip or double-call a login.
+  test.each([
+    { refused: 'a login of another provider', order: ['groq', 'groq-2', 'groq-3', 'alpha'] },
+    { refused: 'a login listed twice', order: ['groq', 'groq', 'groq-2', 'groq-3'] },
+    { refused: 'a login left out', order: ['groq', 'groq-2'] }
+  ])('refuses $refused', async ({ order }) => {
+    const before = savedConfig(agentDir.path)
+
+    const response = await send({ method: 'PUT', path: '/providers/groq/order', body: { order } })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_order' } })
+    expect(savedConfig(agentDir.path)).toEqual(before)
   })
 
   // Catches a provider's every login disabled with no warning, which withdraws its models: the
   // last enabled one needs a confirmation, as in the console.
   test('asks before disabling a provider’s last enabled login', async () => {
-    expect(
-      (await send({ method: 'PUT', path: '/logins/groq-2/disabled', body: { disabled: true } }))
-        .status
-    ).toBe(200)
+    for (const login of ['groq-2', 'groq-3']) {
+      expect(
+        (await send({ method: 'PUT', path: `/logins/${login}/disabled`, body: { disabled: true } }))
+          .status
+      ).toBe(200)
+    }
 
     const unconfirmed = await send({
       method: 'PUT',
@@ -301,7 +335,7 @@ describe('admin logins', () => {
       body: { disabled: true, confirm: true }
     })
     expect(savedConfig(agentDir.path)).toMatchObject({
-      routing: { logins: { disabled: ['groq-2', 'groq'] } }
+      routing: { logins: { disabled: ['groq-2', 'groq-3', 'groq'] } }
     })
   })
 
@@ -316,10 +350,26 @@ describe('admin logins', () => {
 
   // Catches a change to a login pi has no credential for written to the file.
   test('refuses a login pi does not have', async () => {
-    const response = await send({ method: 'POST', path: '/logins/groq-9/first' })
+    const response = await send({
+      method: 'PUT',
+      path: '/logins/groq-9/label',
+      body: { label: 'x' }
+    })
 
     expect(response.status).toBe(404)
     expect(await response.json()).toMatchObject({ error: { code: 'unknown_login' } })
+  })
+
+  // Catches an order for a provider with no login answered as done.
+  test('refuses ordering a provider with no login', async () => {
+    const response = await send({
+      method: 'PUT',
+      path: '/providers/mistral/order',
+      body: { order: ['mistral'] }
+    })
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toMatchObject({ error: { code: 'unknown_provider' } })
   })
 
   // Catches cooldowns left running, another login's ended, or an unknown login answered as done.

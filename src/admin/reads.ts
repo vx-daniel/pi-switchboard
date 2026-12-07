@@ -14,6 +14,7 @@
  */
 
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import { readLoginTestTimes } from '@proxy/activity/trail'
 import { type AliasOptions, aliasOptions } from '@proxy/admin/aliases'
 import type { ServerConfig } from '@proxy/config/env'
 import { type LoginPlace, loginPlaces } from '@proxy/config/login-routing'
@@ -31,6 +32,7 @@ import { computeModelExposure, type ModelExposureOutcome } from '@proxy/openai/m
 import { type LoginDiagnostic, loginBase } from '@proxy/openai/model-logins'
 import { buildPiModelList, type PiModelList } from '@proxy/openai/models'
 import { activeCooldowns, type Cooldown } from '@proxy/pi/cooldowns'
+import { lastLoginTest, type LoginTestResult } from '@proxy/pi/login-tests'
 import { providerQuota, type ProviderQuota } from '@proxy/pi/quota'
 import {
   getAvailableModels,
@@ -42,14 +44,17 @@ import {
   activeRequests,
   type ActiveRequest,
   type FinishedRequest,
-  finishedRequests
+  finishedRequests,
+  type LoginTraffic,
+  loginTraffic
 } from '@proxy/server/active-requests'
 import { type ConsoleEvent, consoleEvents } from '@proxy/server/console-events'
 import { credentialsHealthReport } from '@proxy/server/health'
 import { type HttpRequest, httpRequests } from '@proxy/server/http-requests'
+import type { ProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { previewRoute } from '@proxy/server/route-preview'
 import { providerBelowReserve, type ReserveSkip } from '@proxy/server/route-reserve'
-import { fileConfigReader } from '@proxy/server/routes'
+import { fileConfigReader, type RequestConfig } from '@proxy/server/routes'
 import type { StatsWindow } from '@proxy/stats/windows'
 
 /** What the API listener runs with, as the admin UI reads it. */
@@ -58,8 +63,8 @@ export interface AdminServerFacts {
   readonly running: ServerConfig
   /** The settings a flag or env var holds, which a change to the file doesn't move. */
   readonly overrides: SettingOverrides
-  /** Whether proxy auth needs a token. */
-  readonly proxyAuth: boolean
+  /** The proxy auth the API listener applies now; the admin routes change it (#430). */
+  readonly proxyAuth: ProxyAuthSwitch
 }
 
 /** The Requests page: the HTTP requests, the chats behind them, and the proxy's events. */
@@ -82,12 +87,24 @@ export interface AccountSnapshot extends ProviderCredentialStatus {
   readonly label: string | null
   /** Its latest quota report, or `null` when it reported none. */
   readonly quota: ProviderQuota | null
+  /** The share of each window it keeps free (`routing.reserve`), or `null` when it keeps none. */
+  readonly reserve: number | null
   /** Why it is below its `routing.reserve`, or `null` when it is not. */
   readonly belowReserve: ReserveSkip | null
   /** Its active cooldowns, the provider's and its models'. */
   readonly cooldowns: readonly Cooldown[]
   /** Its place in its provider's routing order, or `null` when it has none. */
   readonly place: LoginPlace | null
+  /**
+   * What the requests in memory say of it (#435): calls answered and made, when last called, its
+   * latest failure; `null` when none called it since the proxy started or they left memory.
+   */
+  readonly traffic: LoginTraffic | null
+  /**
+   * Its latest test from the admin UI (#431), with when it ran; `null` when it has not been tested
+   * since the proxy started (a restart forgets it).
+   */
+  readonly lastTest: LoginTestResult | null
 }
 
 /** The Models page: the exposed models and aliases, and what the config says about them. */
@@ -153,26 +170,31 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     file.routing.logins
   )
   const cooldowns = activeCooldowns(now)
+  const traffic = loginTraffic([...activeRequests(), ...finishedRequests()])
   return accounts.map((account) => ({
     ...account,
     base: loginBase(account.provider).base,
     label: file.labels[account.provider] ?? null,
     quota: providerQuota(account.provider, now) ?? null,
     belowReserve: providerBelowReserve(account.provider, file.routing.reserve, now) ?? null,
+    reserve: file.routing.reserve[account.provider] ?? null,
     cooldowns: cooldowns.filter((cooldown) => cooldown.provider === account.provider),
-    place: places.get(account.provider) ?? null
+    place: places.get(account.provider) ?? null,
+    traffic: traffic.get(account.provider) ?? null,
+    lastTest: lastLoginTest(account.provider) ?? null
   }))
 }
 
 /**
  * Works out the exposure as a request would now, from the config file and pi's models.
  *
+ * @param config - the config a caller already read; read from the file when absent
  * @returns the exposure, or why the exposure config can't be applied
  */
-export async function readExposure(): Promise<ModelExposureOutcome> {
+export async function readExposure(config?: RequestConfig): Promise<ModelExposureOutcome> {
   return computeModelExposure(
     getAvailableModels(),
-    await fileConfigReader(),
+    config ?? (await fileConfigReader()),
     getSupportedThinkingLevels
   )
 }
@@ -217,12 +239,14 @@ export async function doctorSnapshot(
 ): Promise<DoctorReport> {
   const problem = configFileProblem()
   return judgeDoctorInputs({
-    server: serverSettingsOf(server.running, server.proxyAuth),
+    server: serverSettingsOf(server.running, server.proxyAuth.current().kind === 'token'),
     requestConfig: await fileConfigReader(),
     credentials: { ...(await credentialsHealthReport(false)).body, howToVerify: HOW_TO_VERIFY },
     configFileProblem: problem === undefined ? undefined : describeConfigFileProblem(problem),
     stats: readStats(server.running.statsEnabled, window, now),
     window,
+    now,
+    loginTests: readLoginTestTimes(),
     howToWiden: HOW_TO_WIDEN
   })
 }
