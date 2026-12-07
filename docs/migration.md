@@ -10,10 +10,27 @@ The stats file is now schema version 4: it also counts each job's usage (`job_mi
 
 - **`X-Switchboard-Job` counts a request's usage under a job (#403),** read only with proxy auth on, never sent upstream; `GET /v1/switchboard/jobs/{job}/usage` lists a job's calls by login and model ([Usage by job](api.md#usage-by-job)).
 - **`reasoning_effort` on a Bedrock model that takes no effort is dropped and reported as not applied (#422).** pi's Bedrock adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names it. Ergo, Nova, Grok, DeepSeek, MiniMax and others on Bedrock have no map, so they always ran at their own effort while the proxy reported the one asked. Now a requested effort on one is dropped, logged once per model at `info`, and reported as `x_pi.reasoning_effort: { "requested": "medium", "applied": null }`; one that leaves it out gets no default and no report. `GET /v1/switchboard/models` lists no efforts for them, and `x_pi.reasoning_effort.applied` may now be `null`. On GLM 5.3 and Kimi K3.1, whose maps name some levels, only those are listed, and another is clamped to one of them (`none` on GLM 5.3 runs at `low`).
+- **`DELETE /v1/switchboard/cooldowns` leaves an editor's pause in place (#432, #464).** A login paused from the admin UI is ended there or in the console, where the change is recorded; the route still ends every other cooldown.
 
 ### Configuration
 
 - **`usageExport` (#403):** sends each upstream call's usage and each failed attempt to an OpenTelemetry collector by OTLP/HTTP. Off unless set ([Usage export](configuration.md#usage-export)).
+
+### Admin UI
+
+- **It looks like the redesign mock (#367, #477)** (`docs/design/admin-ui-mock.html`): a rail of the pages in four groups, a top bar, and the pages in panels. The console's right-hand sidebar and status strip are gone from it; their figures are on Overview and Requests. The number keys follow the rail's order (`1` Overview to `9` Settings), and `s` no longer does anything.
+- **The Logins page is folded into Connect.** An old `#/logins` bookmark opens Connect, whose Logins panel gives the command for this proxy's own directory.
+- **Editors can do more from the web** (constitution 3.18.0): test a login with one 1-token completion (it spends that call's quota), pause a login for 15 minutes, 1 hour or 4 hours, reload the proxy, generate the proxy token (shown once) or turn auth on, set a provider's whole login order, and change the admin listener's editors, viewers, host, port and public URL. A viewer still only reads. [The admin UI](admin-ui.md) has each.
+- **Owners from the environment (#428):** `PI_SWITCHBOARD_ADMIN_OWNERS` (or `PI_SWITCHBOARD_ADMIN_OWNERS_FILE`) names GitHub logins that are always editors and that no admin route can remove: the way back in when the lists are wrong.
+- **A new file, `pi-switchboard-activity.sqlite`, in the proxy's directory,** keeps the changes people make from the admin UI, the console and the pi extension for 90 days ([Activity](admin-ui.md#changing-settings)).
+
+### Docker
+
+- **The token may come from the volume's config file (#474).** With `PI_SWITCHBOARD_AUTH_TOKEN` unset, the image reads `authToken` from `proxy-config.json` in its volume, the file the admin UI's **Generate new token** writes; `compose.yaml` passes the variable only when it is set. It still refuses to start with no token anywhere, or with the variable set but empty ([Docker](docker.md)).
+
+### Doctor
+
+- **Three new checks (#437):** an alias whose target's provider has no login (`alias-no-login`, a warning), requests in the last hour that failed with no path through (`no-path-failures`, a warning, counting only 429 and 5xx answers), and logins not tested in 7 days (`login-untested`, advice). `pi-switchboard doctor` still exits 1 only for an error, so a script that runs it sees no new failures.
 
 ### pi 1.8.0, up from 1.5.2 (#422)
 
