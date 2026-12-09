@@ -1,5 +1,19 @@
 # Upgrading
 
+## From 0.8.0 to 0.8.1
+
+Nothing to do to upgrade: no setting, file or route changes behaviour unless you turn it on. The stable HTTP surface is unchanged.
+
+### Admin UI
+
+- **Log a dead login in again from the web, opt-in (#484, constitution 3.19.0).** With `adminUi.allowLogin` in `proxy-config.json` (or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`) on, an editor logs an existing account (OAuth) login in again from Accounts → the login → Health → **Log in again**. pi runs its own login in the proxy's process; the page shows the sign-in link and takes the code the provider shows. Off by default, and no admin route turns it on; never an API key, a new login or a logout. Turning it off and reloading stops a login that runs ([Logging a login in again](admin-ui.md#logging-a-login-in-again)).
+- **A failing login is loud.** Accounts shows **credential failing** with since when and why; an alert over every page names each enabled login that fails, and a provider left with no working login; with the switch off, the alert gives the console command that logs the login in again on the proxy's machine.
+- **New admin routes:** `POST /admin/api/logins/{login}/login-again`, `GET /admin/api/login-again`, `POST /admin/api/login-again/answer`, `DELETE /admin/api/login-again/{flow}`. `GET /admin/api/accounts` adds `credential` to each login, and `GET /admin/api/status` adds `logins`.
+
+### Usage export
+
+- **`login.failing` and `login.working` records (#484).** When a login's credential starts failing, the OTLP export sends a `login.failing` record (severity ERROR, with `switchboard.login` and `switchboard.reason`); when it works again, `login.working` (INFO). A collector can alert on the first and close the alert on the second ([Usage export](configuration.md#usage-export)).
+
 ## From 0.7 to 0.8
 
 ### Upgrade every pi-switchboard that shares an agent directory
