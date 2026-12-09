@@ -25,6 +25,7 @@ import type { ReactElement, ReactNode } from 'react'
 
 /** How each status's pill is colored. */
 const PILL_KIND: Readonly<Record<StatusKind, PillKind>> = {
+  failing: 'bad',
   ok: 'ok',
   below: 'warn',
   cooling: 'bad',

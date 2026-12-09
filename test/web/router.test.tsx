@@ -55,6 +55,13 @@ const MODELS = {
   aliasDiagnostics: [],
   available: 5,
   modelsJsonError: null,
+  logins: {
+    allowLogin: false,
+    howTo: 'run the console',
+    command: 'pi-switchboard tui',
+    failing: [],
+    providersDown: []
+  },
   options: OPTIONS
 }
 

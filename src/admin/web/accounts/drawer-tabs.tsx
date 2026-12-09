@@ -21,6 +21,7 @@ import { aliasText, draftOf } from '@proxy/admin/web/alias-draft'
 import { type Account, type LoginTest, type Models } from '@proxy/admin/web/api'
 import { compactDuration, dayTime, duration, hourMinute, percent } from '@proxy/admin/web/format'
 import { Panel } from '@proxy/admin/web/kit'
+import { type LoginAgainControls, LoginAgainSection } from '@proxy/admin/web/login-again'
 import type { ReactElement } from 'react'
 
 /** The drawer's tabs, in order. */
@@ -50,6 +51,8 @@ export interface DrawerView {
   readonly testing: boolean
   /** Why the last test of it was refused, if it was. */
   readonly testRefusal: string | undefined
+  /** Logging the login in again (#484); absent for a viewer. */
+  readonly loginAgain: LoginAgainControls | undefined
 }
 
 /**
@@ -192,6 +195,40 @@ function CooldownsPanel(props: { readonly account: Account }): ReactElement {
   )
 }
 
+/** The words a credential's status is shown as. */
+const CREDENTIAL_WORDS: Readonly<Record<Account['credential']['status'], string>> = {
+  working: 'working',
+  failing: 'failing',
+  unknown: 'not checked since the proxy started'
+}
+
+/**
+ * Shows a login's credential health (#388, #484): whether it works, when it last did, its last
+ * failure and why, and since when it fails.
+ *
+ * @param facts - the login's credential
+ * @param facts.credential - its health
+ * @returns the facts
+ */
+function CredentialFacts(facts: { readonly credential: Account['credential'] }): ReactElement {
+  const { credential } = facts
+  const failure = credential.lastFailure
+  return (
+    <div className="mb-3">
+      <Fact label="credential">{CREDENTIAL_WORDS[credential.status]}</Fact>
+      <Fact label="last ok">
+        {credential.lastOk === null ? 'never since the proxy started' : dayTime(credential.lastOk)}
+      </Fact>
+      <Fact label="last failure">
+        {failure === null ? 'none' : `${dayTime(failure.at)} · ${failure.reason}`}
+      </Fact>
+      {credential.failingSince === null ? null : (
+        <Fact label="failing since">{dayTime(credential.failingSince)}</Fact>
+      )}
+    </div>
+  )
+}
+
 /**
  * Shows a login's last test and, for an editor, the button that runs one (#431).
  *
@@ -200,6 +237,7 @@ function CooldownsPanel(props: { readonly account: Account }): ReactElement {
  * @param tab.onTest - tests the login; absent for a viewer
  * @param tab.testing - whether its test is running
  * @param tab.testRefusal - why the last test was refused, if it was
+ * @param tab.loginAgain - the controls that log the login in again; absent for a viewer
  * @returns the health tab
  */
 function HealthTab(tab: {
@@ -207,8 +245,9 @@ function HealthTab(tab: {
   readonly onTest: ((login: string) => void) | undefined
   readonly testing: boolean
   readonly testRefusal: string | undefined
+  readonly loginAgain: LoginAgainControls | undefined
 }): ReactElement {
-  const { account, onTest, testing, testRefusal } = tab
+  const { account, onTest, testing, testRefusal, loginAgain } = tab
   const last: LoginTest | null | undefined = account.lastTest
   const sub =
     account.type === 'oauth'
@@ -218,6 +257,7 @@ function HealthTab(tab: {
     <div className="flex flex-col gap-4">
       <Panel icon="shield" tone="teal" title="Credential health" sub={sub}>
         <div className="flex flex-col gap-3">
+          <CredentialFacts credential={account.credential} />
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {last === null || last === undefined ? (
               <span className="text-base-content/60">not tested since the proxy started</span>
@@ -252,6 +292,9 @@ function HealthTab(tab: {
         </div>
       </Panel>
       <CooldownsPanel account={account} />
+      {account.type === 'oauth' && loginAgain !== undefined ? (
+        <LoginAgainSection login={account.provider} controls={loginAgain} />
+      ) : null}
     </div>
   )
 }
@@ -419,6 +462,7 @@ export function DrawerTab(body: { readonly tab: TabId; readonly view: DrawerView
         onTest={view.onTest}
         testing={view.testing}
         testRefusal={view.testRefusal}
+        loginAgain={view.loginAgain}
       />
     )
   }

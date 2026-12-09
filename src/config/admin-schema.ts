@@ -86,7 +86,12 @@ export const AdminUiConfigSchema = z.object({
   /** Logins and teams that may change settings. */
   editors: GitHubPrincipalsSchema,
   /** Logins and teams that may only read. */
-  viewers: GitHubPrincipalsSchema
+  viewers: GitHubPrincipalsSchema,
+  /**
+   * Let an editor log an existing account login in again from the admin UI (#484); off by default,
+   * and never written by an admin route (constitution principle III).
+   */
+  allowLogin: z.boolean()
 })
 /** The `adminUi` section: see {@link AdminUiConfigSchema}. */
 export type AdminUiConfig = z.infer<typeof AdminUiConfigSchema>
@@ -113,7 +118,8 @@ export const ADMIN_UI_DEFAULTS: AdminUiConfig = {
   publicUrl: '',
   githubUrl: 'https://github.com',
   editors: [],
-  viewers: []
+  viewers: [],
+  allowLogin: false
 }
 
 /**
@@ -150,6 +156,7 @@ export function readAdminUi(
     publicUrl: field('publicUrl', fields.publicUrl, () => defaults.publicUrl),
     githubUrl: field('githubUrl', fields.githubUrl, () => defaults.githubUrl),
     editors: field('editors', fields.editors, validPrincipals),
-    viewers: field('viewers', fields.viewers, validPrincipals)
+    viewers: field('viewers', fields.viewers, validPrincipals),
+    allowLogin: field('allowLogin', fields.allowLogin, () => defaults.allowLogin)
   }
 }

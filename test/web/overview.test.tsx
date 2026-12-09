@@ -74,6 +74,7 @@ const LOGIN = {
   base: 'groq',
   type: 'api_key',
   availableModelCount: 3,
+  credential: { status: 'unknown', lastOk: null, lastFailure: null, failingSince: null },
   label: null,
   quota: null,
   belowReserve: null,

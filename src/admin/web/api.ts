@@ -152,6 +152,15 @@ export const LoginTestSchema = z.looseObject({
 /** A login's test, as `POST /admin/api/logins/{login}/test` answers it. */
 export type LoginTest = z.infer<typeof LoginTestSchema>
 
+/** Whether a login's credential works (#388, #484): `null` for what is not known. */
+const CredentialHealthSchema = z.looseObject({
+  status: z.enum(['working', 'failing', 'unknown']),
+  lastOk: z.number().nullable(),
+  lastFailure: z.looseObject({ at: z.number(), reason: z.string().trim() }).nullable(),
+  /** While failing, its first failure since it last worked. */
+  failingSince: z.number().nullable()
+})
+
 /** One login. */
 const AccountSchema = z.looseObject({
   provider: z.string().trim(),
@@ -191,7 +200,9 @@ const AccountSchema = z.looseObject({
     .nullable()
     .optional(),
   /** Its latest test from the admin UI (#431); absent or `null` before one since the start. */
-  lastTest: LoginTestSchema.nullable().optional()
+  lastTest: LoginTestSchema.nullable().optional(),
+  /** Whether its credential works, from the last request, verification or test (#388, #484). */
+  credential: CredentialHealthSchema
 })
 
 /** `GET /admin/api/accounts`. */
@@ -428,6 +439,28 @@ const RouteTotalsSchema = z.looseObject({
   cacheReadTokens: z.int()
 })
 
+/** The alerts about logins (#484): what fails, what is down, and how to log in again. */
+const LoginAlertsSchema = z.looseObject({
+  /** Whether an editor may log a login in again here (`adminUi.allowLogin`). */
+  allowLogin: z.boolean(),
+  /** How to log a login in again on the proxy's machine, around `command`. */
+  howTo: z.string().trim(),
+  /** The console command that logs a login in again on the proxy's machine. */
+  command: z.string().trim(),
+  /** Every login whose credential fails, enabled ones first. */
+  failing: z.array(
+    z.looseObject({
+      login: z.string().trim(),
+      label: z.string().trim().nullable(),
+      disabled: z.boolean(),
+      since: z.number(),
+      reason: z.string().trim()
+    })
+  ),
+  /** Providers whose every enabled login fails, so their models fail. */
+  providersDown: z.array(z.string().trim())
+})
+
 /** `GET /admin/api/status`: the status strip's and the sidebar's data. */
 export const StatusSchema = z.looseObject({
   version: z.string().trim(),
@@ -442,8 +475,11 @@ export const StatusSchema = z.looseObject({
   perMinute: z.array(z.int()),
   saturated: z.boolean(),
   todayCostUsd: z.number().nullable(),
-  session: z.looseObject({ since: z.number(), totals: z.array(RouteTotalsSchema) })
+  session: z.looseObject({ since: z.number(), totals: z.array(RouteTotalsSchema) }),
+  /** Logins whose credential fails, and how to log in again (#484). */
+  logins: LoginAlertsSchema
 })
+
 /** The proxy's status. */
 export type Status = z.infer<typeof StatusSchema>
 
@@ -494,6 +530,8 @@ export const SettingsSchema = z.looseObject({
   adminAddress: z.string().trim(),
   adminEnabled: z.boolean(),
   githubUrl: z.string().trim(),
+  /** Whether editors may log a login in again here (#484): read-only, as the proxy runs. */
+  allowLogin: z.boolean(),
   configFile: z.record(z.string(), z.unknown()).nullable()
 })
 /** The Settings page's data. */

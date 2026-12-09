@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { readActivity } from '@proxy/activity/trail'
+import { readLoginAgain, resetLoginAgain, startLoginAgain } from '@proxy/admin/login-again'
 import { loadConfig, type ServerConfig } from '@proxy/config/env'
 import { createProxyAuthSwitch } from '@proxy/server/proxy-auth'
 import { ListenFailure, type ProxyProcess, startProxy } from '@proxy/server/proxy-process'
@@ -396,6 +397,57 @@ describe('POST /admin/api/reload', () => {
       target: '*',
       after: 'maxBodySizeMb'
     })
+  })
+
+  // Catches the login-again routes reading the setting the app was built with, which a reload
+  // builds before it commits (#484): off→on lets a start through at once; on→off stops the flow
+  // that runs at the commit and refuses its answer.
+  test('applies allowLogin both ways, stopping a running login when it turns off', async () => {
+    await start()
+    const api = running().config().port
+    const origin = `http://127.0.0.1:${String(adminPort)}`
+    const editor = { cookie: sessionCookie('editor'), origin }
+    const startUnknown = async (): Promise<unknown> =>
+      (
+        await fetch(`${origin}/admin/api/logins/no-such-login/login-again`, {
+          method: 'POST',
+          headers: editor
+        })
+      ).json()
+    expect(await startUnknown()).toMatchObject({ error: { code: 'login_not_allowed' } })
+
+    writeProxyConfig(agentDir.path, {
+      ...fileWith(api, {}),
+      adminUi: { ...adminSection(adminPort), allowLogin: true }
+    })
+    expect((await reloadAs()).status).toBe(200)
+    expect(await startUnknown()).toMatchObject({ error: { code: 'unknown_login' } })
+
+    const flow = await startLoginAgain({
+      operator: 'alice',
+      login: 'some-account',
+      allowed: () => running().config().adminUi.allowLogin,
+      now: Date.now(),
+      accountLogin: async () => true,
+      run: async (_login, interaction) => {
+        await interaction.prompt({ type: 'manual_code', message: 'Paste the code' })
+        return 'synchronized'
+      }
+    })
+    if ('status' in flow) throw new Error('refused')
+    writeProxyConfig(agentDir.path, fileWith(api, {}))
+    expect((await reloadAs()).status).toBe(200)
+
+    expect(
+      await within(() => readLoginAgain('alice', Date.now()).flow?.state === 'cancelled')
+    ).toBe(true)
+    const answered = await fetch(`${origin}/admin/api/login-again/answer`, {
+      method: 'POST',
+      headers: { ...editor, 'content-type': 'application/json' },
+      body: JSON.stringify({ flow: flow.id, prompt: 1, value: 'a-code' })
+    })
+    expect(answered.status).toBe(403)
+    resetLoginAgain()
   })
 
   // Catches an admin listener that moves before its own answer is sent: the reload must come back

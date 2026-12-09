@@ -124,6 +124,11 @@ export interface SettingsSnapshot {
   readonly adminEnabled: boolean
   /** The GitHub address the admin UI signs in with, read-only on the page (#428). */
   readonly githubUrl: string
+  /**
+   * Whether editors may log a login in again here (#484), as the proxy runs: read-only on the page,
+   * since only the config file or the environment changes it.
+   */
+  readonly allowLogin: boolean
   /** The file as the proxy reads it, every field, the token masked; `null` without a usable file. */
   readonly configFile: Record<string, unknown> | null
 }
@@ -247,7 +252,8 @@ export async function settingsSnapshot(server: AdminServerFacts): Promise<Settin
     owners: server.running.adminUi.owners,
     adminAddress: admin.publicUrl,
     adminEnabled: admin.enabled,
-    githubUrl: admin.githubUrl
+    githubUrl: admin.githubUrl,
+    allowLogin: server.running.adminUi.allowLogin
   }
 }
 
@@ -271,7 +277,9 @@ const NOT_FROM_ADMIN_UI: Readonly<Partial<Record<string, string>>> = {
   'adminUi.githubUrl':
     'adminUi.githubUrl is never changed from the admin UI: a changed address lets whoever runs it sign in as anyone. Change it in proxy-config.json.',
   'adminUi.enabled':
-    'adminUi.enabled is never changed from the admin UI: turning the listener off leaves no way in. Change it in proxy-config.json.'
+    'adminUi.enabled is never changed from the admin UI: turning the listener off leaves no way in. Change it in proxy-config.json.',
+  'adminUi.allowLogin':
+    'adminUi.allowLogin is never changed from the admin UI: a stolen session must not be able to turn on logging in from the web. Change it in proxy-config.json or PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN.'
 }
 
 /**

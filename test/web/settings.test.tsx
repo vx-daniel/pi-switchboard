@@ -90,6 +90,7 @@ const SETTINGS = {
   owners: [],
   adminAddress: 'http://127.0.0.1:4142',
   adminEnabled: false,
+  allowLogin: false,
   githubUrl: 'https://github.com',
   configFile: null
 }

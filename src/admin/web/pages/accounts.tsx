@@ -32,6 +32,7 @@ import { LoginsToolbar } from '@proxy/admin/web/accounts/toolbar'
 import type { Account } from '@proxy/admin/web/api'
 import { Hint, Panel } from '@proxy/admin/web/kit'
 import { Loaded } from '@proxy/admin/web/loaded'
+import { useLoginAgain } from '@proxy/admin/web/login-again'
 import { testRefusalFor, useLoginTest } from '@proxy/admin/web/login-test'
 import { useAccounts, useModels, useNow } from '@proxy/admin/web/queries'
 import { type PageView, pageHash, useHashDetail } from '@proxy/admin/web/router'
@@ -58,6 +59,7 @@ function AccountsView(props: AccountsViewProps): ReactElement {
   const detail = useHashDetail()
   const writes = useLoginWrites()
   const tests = useLoginTest()
+  const again = useLoginAgain(page.editor)
   const [sort, setSort] = useState<SortState | undefined>(undefined)
   const [filter, setFilter] = useState<RowFilter>(NO_FILTER)
   const rows = sortRows(filterRows(accounts, filter), sort)
@@ -140,11 +142,13 @@ function AccountsView(props: AccountsViewProps): ReactElement {
           onTest={onTest}
           testing={tests.isPending && tests.variables === opened.provider}
           testRefusal={testRefusalFor(tests, opened.provider)}
+          loginAgain={again.controls}
           onClose={() => {
             window.location.hash = pageHash('accounts')
           }}
         />
       )}
+      {again.dialog}
     </>
   )
 }

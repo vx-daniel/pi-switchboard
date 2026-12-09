@@ -362,7 +362,8 @@ describe('normalizeConfig', () => {
         publicUrl: 'https://admin.example.com',
         githubUrl: 'https://github.example.com',
         editors: ['my-org/ops', 'alice'],
-        viewers: ['bob']
+        viewers: ['bob'],
+        allowLogin: true
       }
     }
     expect(normalizeConfig(full)).toEqual(full)

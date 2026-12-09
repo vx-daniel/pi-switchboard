@@ -74,6 +74,22 @@ describe('resolveAdminUi', () => {
     expect(resolved({ githubUrl }, {}).apiUrl).toBe(apiUrl)
   })
 
+  // Catches logging in from the web turned on by default, or a switch the env can't set (#484).
+  test.each([
+    [{}, {}, false],
+    [{ allowLogin: true }, {}, true],
+    [{}, { PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN: 'true' }, true],
+    [{ allowLogin: true }, { PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN: 'false' }, false]
+  ])('allowLogin from file %o and env %o is %s', (file, env, expected) => {
+    expect(resolved(file, env).allowLogin).toBe(expected)
+  })
+
+  // Catches a config file that says `"allowLogin": "yes"` turning it on: repaired to off.
+  test('repairs an allowLogin that is not a boolean to off', () => {
+    const config = normalizeConfig({ adminUi: { allowLogin: 'yes' } })
+    expect(config.adminUi.allowLogin).toBe(false)
+  })
+
   // Catches a Docker secret file not read, or read with its trailing newline.
   test('reads a secret from the file its _FILE variable names', () => {
     const path = join(secretsDir, 'client-secret')
