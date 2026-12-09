@@ -18,6 +18,8 @@ const CHOICE = {
   expiresAt: EXPIRES,
   state: 'running',
   reason: null,
+  stopping: false,
+  cancellable: true,
   authUrl: null,
   deviceCode: null,
   info: [],
@@ -44,7 +46,7 @@ const CODE_ASKED = {
 }
 
 /** The flow once the code is accepted. */
-const DONE = { ...CODE_ASKED, state: 'done', authUrl: null, prompt: null }
+const DONE = { ...CODE_ASKED, state: 'done', cancellable: false, authUrl: null, prompt: null }
 
 /** The status with logging in again allowed, as an operator who turned it on sees it. */
 const ALLOWED = {

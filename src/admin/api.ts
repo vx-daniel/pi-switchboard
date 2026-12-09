@@ -22,7 +22,9 @@ import { readBudgets, setBudget } from '@proxy/admin/budgets'
 import {
   answerLoginAgain,
   cancelLoginAgain,
+  loginNotAllowed,
   readLoginAgain,
+  revokeLoginAgain,
   startLoginAgain
 } from '@proxy/admin/login-again'
 import { testLogin } from '@proxy/admin/login-test'
@@ -482,29 +484,39 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
 
 /**
  * Adds the login-again routes (#484): an editor starts logging an account login in again, reads
- * the flow, answers pi's prompts, or cancels it. The start is refused unless the operator turned on
- * `adminUi.allowLogin`; the rest act only on the editor's own flow.
+ * the flow, answers pi's prompts, or cancels it. Each checks `adminUi.allowLogin` as the proxy runs
+ * now: while it is off, a start or an answer is refused and a flow that runs is stopped, so a
+ * reload that turns it off ends the flow at once (this API is made again on each reload).
  *
  * @param api - the API app
  * @param deps - what the API reads with
  */
 function addLoginAgain(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  const allowed = deps.server.running.adminUi.allowLogin
+  if (!allowed) revokeLoginAgain()
+
   api.post('/logins/:login/login-again', async (context) => {
     const started = await startLoginAgain({
       operator: context.get('session').login,
       login: context.req.param('login'),
-      allowed: deps.server.running.adminUi.allowLogin,
+      allowed,
       now: deps.now()
     })
     if ('status' in started) return context.json(started.body, started.status)
     return context.json(started)
   })
 
-  api.get('/login-again', (context) =>
-    context.json(readLoginAgain(context.get('session').login, deps.now()))
-  )
+  api.get('/login-again', (context) => {
+    if (!allowed) revokeLoginAgain()
+    return context.json(readLoginAgain(context.get('session').login, deps.now()))
+  })
 
   api.post('/login-again/answer', async (context) => {
+    if (!allowed) {
+      revokeLoginAgain()
+      const refusal = loginNotAllowed()
+      return context.json(refusal.body, refusal.status)
+    }
     const body = await bodyOf(context, LoginAgainAnswerSchema)
     if (body === undefined) {
       return invalidBody(context, 'Send { "flow": "…", "prompt": 1, "value": "…" }.')
@@ -515,11 +527,7 @@ function addLoginAgain(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
   })
 
   api.delete('/login-again/:flow', (context) => {
-    const cancelled = cancelLoginAgain(
-      context.get('session').login,
-      context.req.param('flow'),
-      deps.now()
-    )
+    const cancelled = cancelLoginAgain(context.get('session').login, context.req.param('flow'))
     if ('status' in cancelled) return context.json(cancelled.body, cancelled.status)
     return context.json(cancelled)
   })

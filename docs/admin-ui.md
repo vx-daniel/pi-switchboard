@@ -199,16 +199,17 @@ Logging in and logging out stay in a terminal (the Logins tab), with one excepti
 
 A proxy on a remote machine can lose its only working login: its OAuth refresh is refused, every request to that provider fails, and nobody can reach its console from where the operator sits. The admin UI can log that login in again, but only where the operator has turned it on, and it never adds a login.
 
-It is off by default. Turn it on with `adminUi.allowLogin` in `proxy-config.json`, or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`, then start the proxy or reload it. No admin route writes it: the Settings page shows it read-only, and a `PUT` of it is refused `400` `not_from_admin_ui`. Signing in to the admin UI never turns it on.
+It is off by default. Turn it on with `adminUi.allowLogin` in `proxy-config.json`, or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`, then start the proxy or reload it. No admin route writes it: the Settings page shows it read-only, and a `PUT` of it is refused `400` `not_from_admin_ui`. Signing in to the admin UI never turns it on. A reload that turns it off stops a flow that runs: its prompt is withdrawn, and an answer is refused `403` `login_not_allowed`.
 
 With it on:
 
 - **Editors only, and existing account logins only.** Only an editor may start it, and only for a login pi already holds as an account (OAuth) login. Its API key logins are refused (`409` `not_an_account_login`). No new login and no logout is reachable over HTTP.
 - **pi runs the flow.** It runs pi's own login flow in the proxy's process, through the code the console's login uses (`src/pi/login-flow.ts`). The page shows pi's sign-in address, device code, choices and progress, and sends back the editor's answers. pi writes the new credential, as it does for any login.
-- **A secret ends it.** If pi asks for a secret, such as an API key, the flow ends: the admin UI never takes one. Use the console for that.
-- **One flow, one owner.** One flow runs at a time (`409` `login_in_progress` for a second one). Only the editor who started it can see its prompts, answer them or cancel it, and it ends on its own after 10 minutes.
-- **The code is used once.** The code the provider shows, which the editor pastes in, goes to pi once. It is never stored, logged, echoed or recorded.
-- **Audited.** Each start and each end is logged under `pi-switchboard.admin.audit` with the editor's GitHub login and how it ended. The activity record keeps the end as `login.signin`. After a login again succeeds, the login's cooldowns end, since its credential is new; an operator's pause stays.
+- **A secret stops it.** If pi asks for a secret, such as an API key, the flow is stopped: the admin UI never takes one. Use the console for that.
+- **One flow, one owner.** One flow runs at a time (`409` `login_in_progress` for a second one). Only the editor who started it can see its prompts, answer them or cancel it, and it is stopped on its own after 10 minutes.
+- **pi decides how it ends.** Cancel, the 10-minute limit and turning the switch off only ask pi to stop; the flow keeps its slot until pi's login settles. A login pi stopped ends cancelled, expired or failed with the credential unchanged; once pi has stored the new credential, Cancel is refused (`409` `already_stored`) and the flow ends done.
+- **The code is used once.** The code the provider shows, which the editor pastes in, goes to pi once. It is never stored, logged, echoed or recorded. A failure is reported in fixed words, never pi's or the provider's error text, which can quote a token endpoint's answer.
+- **Audited.** The start and the end are each logged under `pi-switchboard.admin.audit` and kept in the activity record as `login.signin` (`started`, then how it ended), with the editor's GitHub login. After a login again succeeds, the login's cooldowns end, since its credential is new; an operator's pause stays.
 
 Failing logins are loud even when the switch is off. On Accounts, a login whose credential failed shows as failing, with its last failure and since when. Over every page, an alert names the enabled logins that fail and the providers left with no enabled login that works. When the switch is off, the alert gives the console command that logs the login in again on the proxy's machine:
 
@@ -216,7 +217,7 @@ Failing logins are loud even when the switch is off. On Accounts, a login whose 
 
 Then open Accounts (`2`), select the login, press Enter, and choose Log in again.
 
-The same signals go to the usage export when it is on: a `login.failing` record (severity ERROR) when a login starts failing, and a `login.working` record (INFO) when it works again ([Usage export](configuration.md#usage-export)).
+The same signals go to the usage export when it is on: a `login.failing` record (severity ERROR) when a login starts failing, and a `login.working` record (INFO) when it works again. A login logged in again while failing sends `login.working` on its first successful request, not on the sign-in ([Usage export](configuration.md#usage-export)).
 
 The case this is for is a proxy on another machine, reached only through the admin UI, whose only login for a provider has stopped working.
 

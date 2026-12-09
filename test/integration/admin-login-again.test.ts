@@ -11,7 +11,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
-import { readLoginAgain, resetLoginAgain, startLoginAgain } from '@proxy/admin/login-again'
+import { readActivity } from '@proxy/activity/trail'
+import {
+  answerLoginAgain,
+  cancelLoginAgain,
+  readLoginAgain,
+  resetLoginAgain,
+  startLoginAgain
+} from '@proxy/admin/login-again'
 import { configureLogging } from '@proxy/logging'
 import { clearLoginHealth, noteCredentialFailure } from '@proxy/pi/login-health'
 import { getRuntime } from '@proxy/pi/registry'
@@ -31,13 +38,44 @@ const CODE = 'notarealsecret-pasted-code'
 const OLD_ACCESS = 'notarealsecret-old-access'
 /** Ten minutes and a second, past a flow's lifetime. */
 const PAST_LIFETIME_MS = 601_000
+/** What a refusing token endpoint answers: it must reach neither an answer nor the log. */
+const ERROR_BODY = 'notarealsecret-token-endpoint-body'
+/** A code the provider refuses. */
+const REFUSED_CODE = 'refuse-notarealsecret-code'
 
 let agentDir: FixtureAgentDir
+
+/** A promise the test settles by hand. */
+interface Deferred {
+  readonly promise: Promise<void>
+  readonly resolve: () => void
+  readonly reject: (error: Error) => void
+}
+
+/**
+ * Makes a promise the test settles by hand, standing in for pi's exchange or catalog refresh.
+ *
+ * @returns the promise and its settlers
+ */
+function deferred(): Deferred {
+  let settle: Pick<Deferred, 'resolve' | 'reject'> = {
+    resolve: () => undefined,
+    reject: () => undefined
+  }
+  // The executor form: Promise.withResolvers is ES2024, and the project's lib is ES2023.
+  const promise = new Promise<void>((resolve, reject) => {
+    settle = { resolve, reject }
+  })
+  return { promise, ...settle }
+}
+
 let lines: string[]
 
 /**
  * Registers an account provider whose login asks for a method, shows a sign-in URL and asks for a
- * code, then stores an access token made of both answers. Nothing leaves the machine.
+ * code, then stores an access token made of both answers. A code starting `refuse` fails the
+ * exchange with an error that quotes the code and a secret-looking body, as a token endpoint's
+ * answer can. Nothing leaves the machine.
  */
 function registerAccountProvider(): void {
   getRuntime().registerProvider(PROVIDER, {
@@ -70,6 +108,9 @@ function registerAccountProvider(): void {
           instructions: 'Sign in'
         })
         const code = await callbacks.onPrompt({ message: 'Paste the code' })
+        if (code.startsWith('refuse')) {
+          throw new Error(`Token exchange failed (400): ${ERROR_BODY} for code ${code}`)
+        }
         return {
           access: `${method ?? 'none'}:${code}`,
           refresh: 'notarealsecret-refresh',
@@ -259,11 +300,75 @@ describe('logging a login in again from the admin UI', () => {
     expect(JSON.stringify(ended)).not.toContain(CODE)
     expect(stored(PROVIDER)).toMatchObject({ type: 'oauth', access: `paste:${CODE}` })
     expect(lines.join('\n')).not.toContain(CODE)
-    expect(auditRecords(lines)).toContainEqual(
-      expect.objectContaining({
-        properties: { operator: 'alice', login: PROVIDER, outcome: 'done' }
-      })
+    for (const step of ['started', 'done']) {
+      expect(auditRecords(lines)).toContainEqual(
+        expect.objectContaining({ properties: { operator: 'alice', login: PROVIDER, step } })
+      )
+    }
+    const signins = readActivity({ limit: 10 }).entries.filter(
+      (change) => change.action === 'login.signin' && change.target === PROVIDER
     )
+    expect(signins.map((change) => change.after)).toEqual(['done', 'started'])
+  })
+
+  // Catches pi's or the provider's error text, which may quote a token endpoint's body or the
+  // pasted code, reaching the editor or the log: a refused exchange reads in fixed words.
+  test('reports a refused exchange in fixed words, quoting neither the error nor the code', async () => {
+    const app = appWith(true)
+    await adminRequest(app, {
+      method: 'POST',
+      path: `/logins/${PROVIDER}/login-again`,
+      role: 'editor'
+    })
+    const choice = await promptOf(app, 'choose')
+    await adminRequest(app, {
+      method: 'POST',
+      path: '/login-again/answer',
+      role: 'editor',
+      body: { flow: choice.flow['id'], prompt: choice.prompt['id'], value: 'paste' }
+    })
+    const code = await promptOf(app, 'text')
+    await adminRequest(app, {
+      method: 'POST',
+      path: '/login-again/answer',
+      role: 'editor',
+      body: { flow: code.flow['id'], prompt: code.prompt['id'], value: REFUSED_CODE }
+    })
+
+    const ended = await endedFlow(app)
+    expect(ended).toMatchObject({ state: 'failed' })
+    expect(String(ended['reason'])).toContain('The login was not changed')
+    const everything = `${JSON.stringify(ended)}\n${lines.join('\n')}`
+    expect(everything).not.toContain(ERROR_BODY)
+    expect(everything).not.toContain(REFUSED_CODE)
+    expect(stored(PROVIDER)).toMatchObject({ access: OLD_ACCESS })
+  })
+
+  // Catches a flow left answerable after a reload turned logging in from the admin UI off: the
+  // new app stops it, withdraws its prompt and refuses an answer.
+  test('stops a running flow when a reload turns allowLogin off', async () => {
+    const on = appWith(true)
+    await adminRequest(on, {
+      method: 'POST',
+      path: `/logins/${PROVIDER}/login-again`,
+      role: 'editor'
+    })
+    const { flow, prompt } = await promptOf(on, 'choose')
+
+    const off = appWith(false)
+    const answered = await adminRequest(off, {
+      method: 'POST',
+      path: '/login-again/answer',
+      role: 'editor',
+      body: { flow: flow['id'], prompt: prompt['id'], value: 'paste' }
+    })
+
+    expect(answered.status).toBe(403)
+    expect((await bodyOf(answered))['error']).toMatchObject({ code: 'login_not_allowed' })
+    const ended = await endedFlow(off)
+    expect(ended).toMatchObject({ state: 'cancelled', prompt: null })
+    expect(String(ended['reason'])).toContain('turned off')
+    expect(stored(PROVIDER)).toMatchObject({ access: OLD_ACCESS })
   })
 
   // Catches two flows racing for one credential, and a viewer starting one.
@@ -284,7 +389,7 @@ describe('logging a login in again from the admin UI', () => {
   })
 
   // Catches a cancel that leaves pi waiting, or stores half a credential.
-  test('cancelled, ends the flow and keeps the old credential', async () => {
+  test('cancelled, ends the flow once pi stops and keeps the old credential', async () => {
     const app = appWith(true)
     await adminRequest(app, {
       method: 'POST',
@@ -300,7 +405,8 @@ describe('logging a login in again from the admin UI', () => {
     })
 
     expect(cancelled.status).toBe(200)
-    expect((await bodyOf(cancelled))['state']).toBe('cancelled')
+    expect(await bodyOf(cancelled)).toMatchObject({ cancellable: false })
+    expect(await endedFlow(app)).toMatchObject({ state: 'cancelled', reason: null })
     expect(stored(PROVIDER)).toMatchObject({ access: OLD_ACCESS })
   })
 
@@ -386,6 +492,70 @@ describe('a login flow pi drives', () => {
 
     expect(aliceFlow()).toMatchObject({ state: 'expired' })
     expect(aborted).toBe(true)
+  })
+
+  // Catches a cancel reported before pi settles: after the code is sent, the flow keeps its slot
+  // while pi exchanges it, and ends cancelled only when pi stops without storing anything.
+  test('a cancel after the code is sent holds the slot until pi stops', async () => {
+    const exchange = deferred()
+    const view = await startLoginAgain({
+      operator: 'alice',
+      login: PROVIDER,
+      allowed: true,
+      now: Date.now(),
+      accountLogin: async () => true,
+      run: async (_login, interaction) => {
+        await interaction.prompt({ type: 'manual_code', message: 'Paste the code' })
+        await exchange.promise
+      }
+    })
+    if ('status' in view) throw new Error('refused')
+    await vi.waitFor(() => expect(aliceFlow()?.['prompt']).not.toBeNull())
+    const prompt = aliceFlow()?.['prompt']
+    answerLoginAgain({
+      operator: 'alice',
+      flow: view.id,
+      prompt: isRecord(prompt) ? Number(prompt['id']) : 0,
+      value: CODE
+    })
+
+    expect(cancelLoginAgain('alice', view.id)).toMatchObject({ state: 'running', stopping: true })
+    const second = await startLoginAgain({
+      operator: 'alice',
+      login: PROVIDER,
+      allowed: true,
+      now: Date.now(),
+      accountLogin: async () => true
+    })
+    expect(second).toMatchObject({ body: { error: { code: 'login_in_progress' } } })
+
+    exchange.reject(new Error('Login cancelled'))
+    await vi.waitFor(() => expect(aliceFlow()).toMatchObject({ state: 'cancelled' }))
+  })
+
+  // Catches "cancelled, not changed" told after pi stored the credential: past that point a cancel
+  // is refused, and the flow ends done.
+  test('refuses a cancel once pi has stored the credential, and ends done', async () => {
+    const refresh = deferred()
+    const view = await startLoginAgain({
+      operator: 'alice',
+      login: PROVIDER,
+      allowed: true,
+      now: Date.now(),
+      accountLogin: async () => true,
+      run: async (_login, _interaction, onStored) => {
+        onStored()
+        await refresh.promise
+      }
+    })
+    if ('status' in view) throw new Error('refused')
+    await vi.waitFor(() => expect(aliceFlow()).toMatchObject({ cancellable: false }))
+
+    expect(cancelLoginAgain('alice', view.id)).toMatchObject({
+      body: { error: { code: 'already_stored' } }
+    })
+    refresh.resolve()
+    await vi.waitFor(() => expect(aliceFlow()).toMatchObject({ state: 'done' }))
   })
 })
 

@@ -359,8 +359,17 @@ function EndNote(end: { readonly flow: LoginAgainView }): ReactElement | null {
   if (flow.state === 'cancelled') {
     return (
       <div role="status" className="alert alert-soft">
-        Cancelled. The login was not changed.
+        {flow.reason === null
+          ? 'Cancelled. The login was not changed.'
+          : `Cancelled: ${flow.reason} The login was not changed.`}
       </div>
+    )
+  }
+  if (flow.stopping) {
+    return (
+      <p role="status" className="text-base-content/70">
+        Stopping: waiting for pi to end the login…
+      </p>
     )
   }
   return null
@@ -455,7 +464,7 @@ function LoginAgainDialog(dialog: {
     }
   }
   const close = (): void => {
-    if (flow?.state === 'running') void cancel()
+    if (flow?.cancellable === true) void cancel()
     onClose()
   }
   const answer = async (promptId: number, value: string): Promise<void> => {
@@ -472,7 +481,7 @@ function LoginAgainDialog(dialog: {
       setSending(false)
     }
   }
-  const running = flow?.state === 'running'
+  const cancellable = flow?.cancellable === true
   return (
     <div className="modal modal-open items-start pt-[8vh]">
       <div
@@ -515,7 +524,7 @@ function LoginAgainDialog(dialog: {
           </div>
         )}
         <div className="modal-action">
-          {running ? (
+          {cancellable ? (
             <button
               type="button"
               className="btn btn-ghost"

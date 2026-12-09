@@ -7,15 +7,22 @@
  * @remarks
  * - **Off by default.** Without `allowLogin` every start is refused, with the console command that
  *   logs the login in again on the proxy's machine. Only the config file or the environment turns
- *   it on: no admin route writes it.
+ *   it on: no admin route writes it. When a reload turns it off, a flow that runs is stopped, and
+ *   its prompts can no longer be read or answered ({@link revokeLoginAgain}).
  * - **An existing account login only.** The login must be one pi holds as an OAuth login; the flow
- *   replaces its credential. A prompt of pi's that asks for a secret (an API key) ends the flow:
+ *   replaces its credential. A prompt of pi's that asks for a secret (an API key) stops the flow:
  *   the admin UI never takes one.
  * - **One flow, one editor.** A second start is refused while one runs. Only the editor who started
- *   it sees its prompts, answers them or cancels it; it ends on its own after 10 minutes.
- * - **Nothing secret kept.** pi keeps the flow's PKCE verifier; the code the editor pastes goes to
- *   pi once and is never stored, logged or echoed. The audit log and the activity record name who,
- *   which login and how it ended.
+ *   it sees its prompts, answers them or cancels it; it is stopped on its own after 10 minutes.
+ * - **pi decides the outcome.** A cancel, an expiry or a revocation only asks pi to stop: the flow
+ *   runs, and holds its slot, until pi's login settles. pi finishes a credential write it has
+ *   begun, so a login that settles stored is `done` whatever was asked; one that pi stopped is
+ *   `cancelled`, `expired` or `failed`, and its credential is unchanged. Once pi has stored the
+ *   credential, cancelling is refused.
+ * - **Nothing secret kept or shown.** pi keeps the flow's PKCE verifier; the code the editor pastes
+ *   goes to pi once and is never stored, logged or echoed. A failure is reported in fixed words,
+ *   never pi's or the provider's error text, which may quote a token endpoint's answer. The start
+ *   and the end are recorded in the audit log and the activity record, with who and which login.
  * - After a login, the login's cooldowns end (an operator's pause stays): the credential is new.
  *
  * @packageDocumentation
@@ -30,30 +37,36 @@ import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import { proxyLogger } from '@proxy/logging'
 import { clearCooldownsFor } from '@proxy/pi/cooldowns'
 import { runPiLogin } from '@proxy/pi/login-flow'
-import {
-  getCredentialStatuses,
-  getLoginDeviceId,
-  getRuntime,
-  summarizeAuthError
-} from '@proxy/pi/registry'
+import { getCredentialStatuses, getLoginDeviceId, getRuntime } from '@proxy/pi/registry'
 import { HTTP_CONFLICT, HTTP_FORBIDDEN } from '@proxy/server/http-status'
-import { errorMessage } from '@proxy/utils/guards'
 import { MS_PER_MINUTE } from '@proxy/utils/time'
 
 /** Logger for the changes operators make. */
 const auditLogger = proxyLogger('admin', 'audit')
 
-/** How long a flow may run before it ends on its own, in minutes (constitution principle III). */
+/** How long a flow may run before it is stopped, in minutes (constitution principle III). */
 const FLOW_LIFETIME_MINUTES = 10
-/** How long a flow may run before it ends on its own. */
+/** How long a flow may run before it is stopped. */
 const FLOW_LIFETIME_MS = FLOW_LIFETIME_MINUTES * MS_PER_MINUTE
 /** How long an ended flow stays readable by its editor, so the page can say how it ended. */
 const ENDED_KEPT_MS = FLOW_LIFETIME_MS
 /** The most info events a flow keeps, newest last. */
 const MAX_INFO = 5
 
+/** Why a login pi stopped with an error failed: fixed words, never the error's own text. */
+const FAILED_REASON =
+  'pi could not finish the login: the provider refused it or could not be reached. The login was not changed; start again.'
+/** Why a flow stopped when pi asked for a secret. */
+const SECRET_REASON =
+  'pi asked for a secret, which the admin UI never takes; log in from the console instead.'
+/** Why a flow stopped when logging in from the admin UI was turned off. */
+const REVOKED_REASON = 'Logging in from the admin UI was turned off.'
+
 /** How a flow ended, or that it still runs. */
 export type LoginAgainState = 'running' | 'done' | 'failed' | 'cancelled' | 'expired'
+
+/** How a flow was asked to stop, before pi has settled. */
+type StopKind = Exclude<LoginAgainState, 'running' | 'done'>
 
 /** What pi asks the editor now: a choice, the code the provider shows, or a line of text. */
 export type LoginAgainPrompt =
@@ -81,8 +94,12 @@ export interface LoginAgainView {
   readonly startedAt: number
   readonly expiresAt: number
   readonly state: LoginAgainState
-  /** Why it failed, as pi's first line says it; `null` unless it failed. */
+  /** Why it ended other than done, in fixed words; `null` when there is nothing to say. */
   readonly reason: string | null
+  /** Whether it was asked to stop and waits for pi to settle. */
+  readonly stopping: boolean
+  /** Whether a cancel may still be asked: it runs, is not stopping, and pi has stored nothing. */
+  readonly cancellable: boolean
   /** The address to sign in at, and pi's instructions, once pi gives one. */
   readonly authUrl: { readonly url: string; readonly instructions: string | null } | null
   /** The code to enter and where, for a device-code login. */
@@ -116,7 +133,7 @@ interface Pending {
   readonly reject: (error: Error) => void
 }
 
-/** The flow kept: its view's fields, its owner, and the handles that end it. */
+/** The flow kept: its view's fields, its owner, and the handles that stop it. */
 interface Flow {
   readonly id: string
   readonly login: string
@@ -127,6 +144,10 @@ interface Flow {
   readonly timer: NodeJS.Timeout
   state: LoginAgainState
   reason: string | null
+  /** How it was asked to stop, and why; `null` while nobody asked. */
+  stop: { readonly kind: StopKind; readonly reason: string | null } | null
+  /** Whether pi has stored the new credential: past that, the flow can only end done. */
+  stored: boolean
   endedAt: number | null
   authUrl: LoginAgainView['authUrl']
   deviceCode: LoginAgainView['deviceCode']
@@ -139,8 +160,15 @@ interface Flow {
 /** The flow that runs or last ran; one at a time in this process. */
 let current: Flow | undefined
 
-/** How a flow's login runs: pi's login in production, a script in tests. */
-export type LoginRunner = (login: string, interaction: AuthInteraction) => Promise<void>
+/**
+ * How a flow's login runs: pi's login in production, a script in tests. It calls `onStored` once
+ * pi has stored the credential, before anything that follows (the catalog refresh).
+ */
+export type LoginRunner = (
+  login: string,
+  interaction: AuthInteraction,
+  onStored: () => void
+) => Promise<void>
 
 /** What a start needs: who, which login, whether it is allowed, and the clock. */
 export interface LoginAgainStart {
@@ -159,12 +187,18 @@ export interface LoginAgainStart {
  *
  * @param login - the login
  * @param interaction - where pi's prompts and events go
+ * @param onStored - called once pi has stored the credential
  */
-async function piLogin(login: string, interaction: AuthInteraction): Promise<void> {
+async function piLogin(
+  login: string,
+  interaction: AuthInteraction,
+  onStored: () => void
+): Promise<void> {
   await runPiLogin(
     getRuntime(),
     { providerId: login, type: 'oauth', deviceId: getLoginDeviceId },
-    interaction
+    interaction,
+    onStored
   )
 }
 
@@ -204,10 +238,23 @@ function consoleLoginHowTo(): string {
 }
 
 /**
+ * Refuses a login-again action while logging in from the admin UI is off.
+ *
+ * @returns the refusal
+ */
+export function loginNotAllowed(): Refusal {
+  return refused(
+    HTTP_FORBIDDEN,
+    'login_not_allowed',
+    `Logging in from the admin UI is off: turn on adminUi.allowLogin in proxy-config.json (or PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN) and reload. ${consoleLoginHowTo()}`
+  )
+}
+
+/**
  * Turns pi's prompt into what the editor sees.
  *
  * @param id - the prompt's number in its flow
- * @param prompt - what pi asks; never a secret, which ends the flow before this
+ * @param prompt - what pi asks; never a secret, which stops the flow before this
  * @returns the prompt's view
  */
 function promptView(id: number, prompt: Exclude<AuthPrompt, { type: 'secret' }>): LoginAgainPrompt {
@@ -232,12 +279,51 @@ function promptView(id: number, prompt: Exclude<AuthPrompt, { type: 'secret' }>)
 }
 
 /**
- * Ends a flow that still runs: sets how it ended, stops pi's flow and its timer, and rejects a
- * waiting prompt. Does nothing to a flow that has ended.
+ * Records a step of a flow in the audit log and the activity record: who, which login, and what.
+ *
+ * @param flow - the flow
+ * @param step - `started`, or how it ended
+ */
+function recordStep(flow: Flow, step: 'started' | Exclude<LoginAgainState, 'running'>): void {
+  auditLogger.info('{operator} logging {login} in again from the admin UI: {step}', {
+    operator: flow.operator,
+    login: flow.login,
+    step
+  })
+  recordChange({
+    actor: flow.operator,
+    surface: 'web',
+    action: 'login.signin',
+    target: flow.login,
+    after: step
+  })
+}
+
+/**
+ * Asks pi to stop a flow that runs and has stored nothing: withdraws the prompt it waits on and
+ * aborts its login. The flow keeps running, and its slot, until pi settles ({@link settleFlow}).
+ * Does nothing once a stop was asked, the credential is stored, or the flow has ended.
+ *
+ * @param flow - the flow
+ * @param kind - how it is asked to stop
+ * @param reason - why, in fixed words; `null` when there is nothing to say
+ */
+function requestStop(flow: Flow, kind: StopKind, reason: string | null): void {
+  if (flow.state !== 'running' || flow.stop !== null || flow.stored) return
+  flow.stop = { kind, reason }
+  clearTimeout(flow.timer)
+  const pending = flow.pending
+  flow.pending = undefined
+  pending?.reject(new Error('Login cancelled'))
+  flow.controller.abort()
+}
+
+/**
+ * Ends a flow once pi's login has settled, and records how.
  *
  * @param flow - the flow
  * @param state - how it ended
- * @param reason - why it failed; `null` otherwise
+ * @param reason - why, in fixed words; `null` when there is nothing to say
  * @param now - when
  */
 function endFlow(
@@ -246,28 +332,13 @@ function endFlow(
   reason: string | null,
   now: number
 ): void {
-  if (flow.state !== 'running') return
   flow.state = state
   flow.reason = reason
   flow.endedAt = now
   flow.progress = null
-  clearTimeout(flow.timer)
-  const pending = flow.pending
   flow.pending = undefined
-  pending?.reject(new Error('Login cancelled'))
-  if (state !== 'done') flow.controller.abort()
-  auditLogger.info('{operator} logged {login} in again from the admin UI: {outcome}', {
-    operator: flow.operator,
-    login: flow.login,
-    outcome: reason === null ? state : `${state}: ${reason}`
-  })
-  recordChange({
-    actor: flow.operator,
-    surface: 'web',
-    action: 'login.signin',
-    target: flow.login,
-    after: state
-  })
+  clearTimeout(flow.timer)
+  recordStep(flow, state)
 }
 
 /**
@@ -300,25 +371,21 @@ function noteEvent(flow: Flow, event: AuthEvent): void {
 }
 
 /**
- * Holds one of pi's prompts until the editor answers it, the flow ends, or pi withdraws it (a
- * callback that won the race against a pasted code).
+ * Holds one of pi's prompts until the editor answers it, the flow is stopped, or pi withdraws it
+ * (a callback that won the race against a pasted code).
  *
  * @param flow - the flow
  * @param prompt - what pi asks
- * @param now - the clock, for ending the flow on a secret
  * @returns the editor's answer
  */
-function askEditor(flow: Flow, prompt: AuthPrompt, now: () => number): Promise<string> {
+function askEditor(flow: Flow, prompt: AuthPrompt): Promise<string> {
   if (prompt.type === 'secret') {
-    endFlow(
-      flow,
-      'failed',
-      'pi asked for a secret, which the admin UI never takes; log in from the console instead',
-      now()
-    )
+    requestStop(flow, 'failed', SECRET_REASON)
     return Promise.reject(new Error('Login cancelled'))
   }
-  if (flow.state !== 'running') return Promise.reject(new Error('Login cancelled'))
+  if (flow.state !== 'running' || flow.stop !== null) {
+    return Promise.reject(new Error('Login cancelled'))
+  }
   // The executor form: Promise.withResolvers is ES2024, and the project's lib is ES2023.
   return new Promise<string>((resolve, reject) => {
     flow.nextPromptId += 1
@@ -342,6 +409,7 @@ function askEditor(flow: Flow, prompt: AuthPrompt, now: () => number): Promise<s
  * @returns its view
  */
 function viewOf(flow: Flow): LoginAgainView {
+  const running = flow.state === 'running'
   return {
     id: flow.id,
     login: flow.login,
@@ -349,6 +417,8 @@ function viewOf(flow: Flow): LoginAgainView {
     expiresAt: flow.expiresAt,
     state: flow.state,
     reason: flow.reason,
+    stopping: running && flow.stop !== null,
+    cancellable: running && flow.stop === null && !flow.stored,
     authUrl: flow.authUrl,
     deviceCode: flow.deviceCode,
     info: flow.info,
@@ -358,18 +428,26 @@ function viewOf(flow: Flow): LoginAgainView {
 }
 
 /**
- * Waits for pi's login to end, then ends the flow: done, with the login's cooldowns ended (an
- * operator's pause stays), or failed with pi's first line. Never rejects.
+ * Waits for pi's login to settle, then ends the flow. Settled with the credential stored, it is
+ * done, with the login's cooldowns ended (an operator's pause stays), whatever stop was asked;
+ * stopped by pi, it ends as it was asked to stop, or failed, in fixed words. Never rejects.
  *
  * @param flow - the flow
  * @param login - pi's login, running
  * @param clock - the time now
  */
 async function settleFlow(flow: Flow, login: Promise<void>, clock: () => number): Promise<void> {
+  let settledStored = true
   try {
     await login
-  } catch (error) {
-    endFlow(flow, 'failed', summarizeAuthError(errorMessage(error)), clock())
+  } catch {
+    // pi's error text may quote a token endpoint's answer: it is neither shown nor logged. A
+    // failure after pi stored the credential (none today) still leaves the new credential.
+    settledStored = flow.stored
+  }
+  if (!settledStored) {
+    if (flow.stop === null) endFlow(flow, 'failed', FAILED_REASON, clock())
+    else endFlow(flow, flow.stop.kind, flow.stop.reason, clock())
     return
   }
   clearCooldownsFor({ provider: flow.login, keepPauses: true })
@@ -384,13 +462,7 @@ async function settleFlow(flow: Flow, login: Promise<void>, clock: () => number)
  * @returns the flow's view, or why it was refused
  */
 export async function startLoginAgain(start: LoginAgainStart): Promise<LoginAgainView | Refusal> {
-  if (!start.allowed) {
-    return refused(
-      HTTP_FORBIDDEN,
-      'login_not_allowed',
-      `Logging in from the admin UI is off: turn on adminUi.allowLogin in proxy-config.json (or PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN) and reload. ${consoleLoginHowTo()}`
-    )
-  }
+  if (!start.allowed) return loginNotAllowed()
   const account = await (start.accountLogin ?? isAccountLogin)(start.login)
   if (account === undefined) return notFound('unknown_login', `There is no login ${start.login}.`)
   if (!account) {
@@ -404,7 +476,7 @@ export async function startLoginAgain(start: LoginAgainStart): Promise<LoginAgai
     return refused(
       HTTP_CONFLICT,
       'login_in_progress',
-      `${current.operator} is logging ${current.login} in again; it ends by ${new Date(current.expiresAt).toISOString()}.`
+      `${current.operator} is logging ${current.login} in again; it is stopped by ${new Date(current.expiresAt).toISOString()}.`
     )
   }
   const controller = new AbortController()
@@ -416,10 +488,12 @@ export async function startLoginAgain(start: LoginAgainStart): Promise<LoginAgai
     expiresAt: start.now + FLOW_LIFETIME_MS,
     controller,
     timer: setTimeout(() => {
-      endFlow(flow, 'expired', null, start.now + FLOW_LIFETIME_MS)
+      requestStop(flow, 'expired', null)
     }, FLOW_LIFETIME_MS).unref(),
     state: 'running',
     reason: null,
+    stop: null,
+    stored: false,
     endedAt: null,
     authUrl: null,
     deviceCode: null,
@@ -429,22 +503,26 @@ export async function startLoginAgain(start: LoginAgainStart): Promise<LoginAgai
     nextPromptId: 0
   }
   current = flow
-  auditLogger.info('{operator} started logging {login} in again from the admin UI', {
-    operator: start.operator,
-    login: start.login
-  })
-  const clock = (): number => Date.now()
+  recordStep(flow, 'started')
   const run = start.run ?? piLogin
   void settleFlow(
     flow,
-    run(start.login, {
-      signal: controller.signal,
-      prompt: (prompt) => askEditor(flow, prompt, clock),
-      notify: (event) => {
-        if (flow.state === 'running') noteEvent(flow, event)
+    run(
+      start.login,
+      {
+        signal: controller.signal,
+        prompt: (prompt) => askEditor(flow, prompt),
+        notify: (event) => {
+          if (flow.state === 'running') noteEvent(flow, event)
+        }
+      },
+      () => {
+        flow.stored = true
+        flow.pending = undefined
+        clearTimeout(flow.timer)
       }
-    }),
-    clock
+    ),
+    () => Date.now()
   )
   return viewOf(flow)
 }
@@ -531,26 +609,37 @@ export function answerLoginAgain(answer: LoginAgainAnswer): LoginAgainView | Ref
 }
 
 /**
- * Cancels the flow an editor started.
+ * Asks pi to stop the flow an editor started. The flow ends `cancelled` once pi settles without
+ * storing a credential; refused once pi has stored it.
  *
  * @param operator - the editor
  * @param id - the flow
- * @param now - the current time
  * @returns the flow's view, or why it was refused
  */
-export function cancelLoginAgain(
-  operator: string,
-  id: string,
-  now: number
-): LoginAgainView | Refusal {
+export function cancelLoginAgain(operator: string, id: string): LoginAgainView | Refusal {
   const flow = ownFlow(operator, id)
   if ('status' in flow) return flow
-  endFlow(flow, 'cancelled', null, now)
+  if (flow.stored) {
+    return refused(
+      HTTP_CONFLICT,
+      'already_stored',
+      'pi has already stored the new credential; the login is finishing.'
+    )
+  }
+  requestStop(flow, 'cancelled', null)
   return viewOf(flow)
 }
 
-/** Ends and forgets the flow, for tests and a stopping proxy. */
+/**
+ * Stops the flow that runs because logging in from the admin UI is off now (a reload turned
+ * `adminUi.allowLogin` off): its prompt is withdrawn and pi is asked to stop.
+ */
+export function revokeLoginAgain(): void {
+  if (current !== undefined) requestStop(current, 'cancelled', REVOKED_REASON)
+}
+
+/** Stops and forgets the flow, for tests. */
 export function resetLoginAgain(): void {
-  if (current !== undefined) endFlow(current, 'cancelled', null, Date.now())
+  revokeLoginAgain()
   current = undefined
 }

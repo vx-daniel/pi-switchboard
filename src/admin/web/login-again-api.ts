@@ -37,8 +37,12 @@ const LoginAgainViewSchema = z.looseObject({
   startedAt: z.number(),
   expiresAt: z.number(),
   state: z.enum(['running', 'done', 'failed', 'cancelled', 'expired']),
-  /** Why it failed; `null` unless it failed. */
+  /** Why it ended other than done, in fixed words; `null` when there is nothing to say. */
   reason: z.string().trim().nullable(),
+  /** Whether it was asked to stop and waits for pi to settle. */
+  stopping: z.boolean(),
+  /** Whether a cancel may still be asked: once pi has stored the credential, it may not. */
+  cancellable: z.boolean(),
   authUrl: z.looseObject({ url: z.url(), instructions: z.string().trim().nullable() }).nullable(),
   deviceCode: z.looseObject({ userCode: z.string().trim(), verificationUri: z.url() }).nullable(),
   info: z.array(

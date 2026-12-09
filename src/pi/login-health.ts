@@ -17,10 +17,12 @@
  *   counts.
  * - **Only the shared login writes it.** A request with the client's own upstream key says
  *   nothing about the proxy's login.
- * - **Forgotten** when the console or the admin UI logs the login in or out, since the credential
- *   is new or gone.
+ * - **Started over** when the console or the admin UI logs the login in again, since the credential
+ *   is new ({@link noteCredentialReplaced}), and **forgotten** when it is logged out.
  * - **Told** to listeners ({@link onLoginHealthChange}) when a login starts failing and when it
- *   works again (#484), for the usage export's alert records.
+ *   works again (#484), for the usage export's alert records. A login logged in again while failing
+ *   reads `unknown`, and its first success still tells that it works again, so a collector's
+ *   incident closes on proof, not on the sign-in.
  *
  * @packageDocumentation
  */
@@ -56,6 +58,9 @@ const health = new Map<string, KeptHealth>()
 /** Who hears a login start failing or work again. */
 const listeners = new Set<(change: LoginHealthChange) => void>()
 
+/** Logins logged in again while failing: their next success is told as working again. */
+const awaitingRecovery = new Set<string>()
+
 /**
  * Tells every listener of a change.
  *
@@ -86,8 +91,10 @@ export function onLoginHealthChange(listener: (change: LoginHealthChange) => voi
  */
 export function noteCredentialOk(login: string, now: number = Date.now()): void {
   const before = loginHealth(login)
+  // A login logged in again while failing works again on its first success (#484).
+  const recovered = awaitingRecovery.delete(login) || before.status === 'failing'
   health.set(login, { lastOk: now, lastFailure: before.lastFailure, failingSince: undefined })
-  if (before.status === 'failing') {
+  if (recovered) {
     healthLogger.info('The credential of {login} works again', { login })
     tell({ login, status: 'working' })
   }
@@ -106,6 +113,7 @@ export function noteCredentialFailure(
   now: number = Date.now()
 ): void {
   const before = loginHealth(login)
+  awaitingRecovery.delete(login)
   health.set(login, {
     lastOk: before.lastOk,
     lastFailure: { at: now, reason },
@@ -139,15 +147,28 @@ export function loginHealth(login: string): LoginHealth {
 }
 
 /**
- * Forgets a login's results: it was logged in again, or out.
+ * Starts a login's results over: it was logged in again, so its credential is new. A login that
+ * was failing is told working again on its next success.
+ *
+ * @param login - the login
+ */
+export function noteCredentialReplaced(login: string): void {
+  if (loginHealth(login).status === 'failing') awaitingRecovery.add(login)
+  health.delete(login)
+}
+
+/**
+ * Forgets a login's results: it was logged out.
  *
  * @param login - the login
  */
 export function forgetLoginHealth(login: string): void {
+  awaitingRecovery.delete(login)
   health.delete(login)
 }
 
 /** Forgets every login's results, for tests. */
 export function clearLoginHealth(): void {
+  awaitingRecovery.clear()
   health.clear()
 }
