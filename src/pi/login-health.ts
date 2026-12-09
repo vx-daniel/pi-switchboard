@@ -17,7 +17,10 @@
  *   counts.
  * - **Only the shared login writes it.** A request with the client's own upstream key says
  *   nothing about the proxy's login.
- * - **Forgotten** when the console logs the login in or out, since the credential is new or gone.
+ * - **Forgotten** when the console or the admin UI logs the login in or out, since the credential
+ *   is new or gone.
+ * - **Told** to listeners ({@link onLoginHealthChange}) when a login starts failing and when it
+ *   works again (#484), for the usage export's alert records.
  *
  * @packageDocumentation
  */
@@ -35,10 +38,45 @@ export interface LoginHealth {
   readonly lastOk: number | undefined
   /** Its last failure: when, and why. */
   readonly lastFailure: { readonly at: number; readonly reason: string } | undefined
+  /** While failing, its first failure since it last worked (#484); otherwise `undefined`. */
+  readonly failingSince: number | undefined
 }
 
+/** A login that started failing, or works again (#484). */
+export type LoginHealthChange =
+  | { readonly login: string; readonly status: 'failing'; readonly reason: string }
+  | { readonly login: string; readonly status: 'working' }
+
+/** What is kept of a login: its results, and the first failure of the failing run it is in. */
+type KeptHealth = Omit<LoginHealth, 'status'>
+
 /** Each login's results, by login ID. */
-const health = new Map<string, Omit<LoginHealth, 'status'>>()
+const health = new Map<string, KeptHealth>()
+
+/** Who hears a login start failing or work again. */
+const listeners = new Set<(change: LoginHealthChange) => void>()
+
+/**
+ * Tells every listener of a change.
+ *
+ * @param change - the change
+ */
+function tell(change: LoginHealthChange): void {
+  for (const listener of listeners) listener(change)
+}
+
+/**
+ * Hears each login start failing or work again.
+ *
+ * @param listener - called once per change, as it happens
+ * @returns a function that unsubscribes the listener
+ */
+export function onLoginHealthChange(listener: (change: LoginHealthChange) => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 /**
  * Records that a login's credential worked.
@@ -48,9 +86,10 @@ const health = new Map<string, Omit<LoginHealth, 'status'>>()
  */
 export function noteCredentialOk(login: string, now: number = Date.now()): void {
   const before = loginHealth(login)
-  health.set(login, { lastOk: now, lastFailure: before.lastFailure })
+  health.set(login, { lastOk: now, lastFailure: before.lastFailure, failingSince: undefined })
   if (before.status === 'failing') {
     healthLogger.info('The credential of {login} works again', { login })
+    tell({ login, status: 'working' })
   }
 }
 
@@ -67,9 +106,14 @@ export function noteCredentialFailure(
   now: number = Date.now()
 ): void {
   const before = loginHealth(login)
-  health.set(login, { lastOk: before.lastOk, lastFailure: { at: now, reason } })
+  health.set(login, {
+    lastOk: before.lastOk,
+    lastFailure: { at: now, reason },
+    failingSince: before.failingSince ?? now
+  })
   if (before.status !== 'failing') {
     healthLogger.warn('The credential of {login} fails: {reason}', { login, reason })
+    tell({ login, status: 'failing', reason })
   }
 }
 
@@ -77,16 +121,21 @@ export function noteCredentialFailure(
  * Reports what is known of a login's credential.
  *
  * @param login - the login
- * @returns its status, its last good result and its last failure
+ * @returns its status, its last good result, its last failure, and since when it fails
  */
 export function loginHealth(login: string): LoginHealth {
   const known = health.get(login)
   const lastOk = known?.lastOk
   const lastFailure = known?.lastFailure
   if (lastFailure !== undefined && (lastOk === undefined || lastFailure.at >= lastOk)) {
-    return { status: 'failing', lastOk, lastFailure }
+    return { status: 'failing', lastOk, lastFailure, failingSince: known?.failingSince }
   }
-  return { status: lastOk === undefined ? 'unknown' : 'working', lastOk, lastFailure }
+  return {
+    status: lastOk === undefined ? 'unknown' : 'working',
+    lastOk,
+    lastFailure,
+    failingSince: undefined
+  }
 }
 
 /**

@@ -1997,6 +1997,8 @@ no setting loosens them.
 
 **Proxy token (#430).** `POST /admin/api/proxy-token` makes a new token with the console's generator (`src/config/auth-token.ts`), saves it as `authToken` (the file is written first: a failed save changes nothing), and applies it to the API listener's proxy auth, the switch the console changes, at once. It answers the token once. `DELETE /admin/api/proxy-token` turns auth off the same way, refused while the API listener binds beyond localhost (`isLoopbackHost` on the running host). A token a flag or env var sets refuses both, as a setting's write does. Each change is audited in the activity record as `authToken` changed or off, never by value.
 
+**Login again (#484).** When a proxy on a remote machine loses its only working login (its OAuth refresh refused), an editor can log that login in again from the Accounts page, without a shell on the machine. It is off unless `adminUi.allowLogin` (or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`) is on, read at start or at an admin reload; no admin route writes it (a `PUT` of it is refused `400` `not_from_admin_ui`), and `GET /admin/api/settings` shows it as `allowLogin`. `src/admin/login-again.ts` holds the one flow that may run: `POST /admin/api/logins/{login}/login-again` starts it (refused `403` `login_not_allowed` with the switch off, its message naming the console command; `404` `unknown_login`; `409` `not_an_account_login` for an API key login; `409` `login_in_progress` while another runs), `GET /admin/api/login-again` reads it (`flow` only for the editor who started it, kept 10 minutes after it ends; `busy` names who holds it), `POST /admin/api/login-again/answer` answers a prompt (`{ flow, prompt, value }`), and `DELETE /admin/api/login-again/{flow}` cancels it. pi runs its own flow (`ModelRuntime.login`) in the proxy's process through `src/pi/login-flow.ts`, which the console's `runLogin` uses too; the module relays pi's sign-in address, device code, choices and progress, and passes the answer back. A prompt for a secret ends the flow; the flow ends on its own after 10 minutes; the pasted code goes to pi once and is never stored, logged or echoed. The start and the end are logged under `admin.audit`, and the end is recorded in the activity record as `login.signin` with how it ended. A login that works again has its cooldowns ended (an operator's pause stays). `src/admin/login-alerts.ts` makes the failing logins loud: each login's credential status on `GET /admin/api/accounts` (`credential`: `working`, `failing` or `unknown`, with its last success and failure), and on `GET /admin/api/status` the `logins` block (`allowLogin`, the console's `howTo`, the `failing` logins and the `providersDown` with no enabled login that works) that the alert over every page shows. The OTLP usage export sends `login.failing` and `login.working` records (`src/stats/otlp-export.ts`; the user docs in [`docs/configuration.md`](docs/configuration.md#usage-export)).
+
 Status: phase 1 is built: the listener, sign-in, the read API and the read-only pages (constitution 3.13.0
 admits them). The first slice moved the settings model the console's Settings view renders into
 `src/config/settings.ts`, so the console and the admin UI share one list of settings, their
@@ -2041,8 +2043,9 @@ Doctor; Setup: Connect, Activity, Settings), each with its tone icon and an atte
 top bar with the page's title, the proxy's port, proxy auth, the time and who is signed in; and
 the page in one column of panels built from `src/admin/web/kit.tsx`. The console's status strip
 and sidebar have no place in it: their facts are on Overview and Requests, and the safety alerts
-show over the page only while something is wrong. How a login is added (a terminal command,
-never the web) is on Connect. The top bar's and Overview's data come from
+show over the page only while something is wrong. How a login is added (a terminal command)
+is on Connect; a login that already exists may be logged in again from Accounts where
+`adminUi.allowLogin` is on (#484). The top bar's and Overview's data come from
 `GET /admin/api/status` (`src/admin/status.ts`), from the console's own counters.
 
 **Where it runs.** On a separate admin listener (for example `:4142`), off by default and bound
@@ -2085,7 +2088,7 @@ foreign `Host` requests are logged under `admin.audit`.
 
 | Asset | Threat | Control |
 |---|---|---|
-| Provider logins and credentials (pi's `auth.json`) | Read, added or changed over the web | Never reachable: no admin route shows, accepts or changes a credential (constitution I, III). Logins stay `pi auth login` in a terminal. |
+| Provider logins and credentials (pi's `auth.json`) | Read, added or changed over the web | No admin route shows or accepts a credential (constitution I, III). Logins are added with `pi auth login` or the console, in a terminal. The one exception, login again (#484), is off unless the config file or environment turns it on (never an admin route); editors only; an existing OAuth login only, never an API key, a new login or a logout; a prompt for a secret ends it; one flow, its owner's only, ended after 10 minutes; pi runs it and writes the credential; the pasted code is never stored, logged or echoed; the start and end are audited. |
 | The proxy token | A client that holds it reconfigures the proxy | The proxy token admits to no admin route. A GitHub session admits to no `/v1` route. An editor makes a new token (shown once; the old one stops working at once) or turns auth off, only while the API listens on this machine (`src/admin/proxy-token.ts`, #430). No route accepts a token typed in, or shows one again (constitution III). |
 | The proxy's configuration | A web page drives an operator's browser to change it (CSRF, DNS rebinding) | `SameSite=Lax` cookies. An `Origin` check on every write. The host/origin guard (`src/server/host-origin-guard.ts`) always on for the admin listener. |
 | The proxy's configuration | Anyone on the network signs in | Bound to loopback by default. The proxy refuses to start with the admin listener beyond loopback unless sign-in is configured. Roles come from GitHub teams; no team, no session. |
@@ -2096,7 +2099,8 @@ foreign `Host` requests are logged under `admin.audit`.
 | Availability | GitHub unreachable | The console is the break-glass (`docker exec -it <container> pi-switchboard tui`). The container needs outbound `github.com` for sign-in only. |
 
 **Writes (editor role).** What the console changes except the proxy token: the settings in
-`src/config/settings.ts`, aliases, the logins' order, disabled list and labels, and cooldowns.
+`src/config/settings.ts`, aliases, the logins' order, disabled list and labels, and cooldowns;
+and, where `adminUi.allowLogin` is on, logging an existing account login in again (#484).
 Values are validated with the same Zod schemas `proxy-config.json` is parsed with
 (`src/config/schema.ts`).
 
@@ -2632,7 +2636,7 @@ everything in memory and needs no HTTP surface of its own. Quitting it stops the
   is logged at info with the alias name. pi's selector has no initial index, so after a checkbox
   is ticked the cursor returns to the top.
 - **Logins** (constitution 3.5.0: Scope and principle III). pi runs every flow and stores every
-  credential; the console only shows pi's own screens, in a local terminal, never over HTTP.
+  credential; the console only shows pi's own screens, in a local terminal, never over HTTP. The one exception is the admin UI's login again (#484), an existing account login's credential replaced by pi's own flow in the proxy's process, which is off unless `adminUi.allowLogin` is on.
   `n` opens pi's provider selector (`OAuthSelectorComponent`, every account and API-key login pi
   offers); the login runs on pi's `LoginDialogComponent`, with pi's `ExtensionSelectorComponent`
   for a choice such as the login method, driving `ModelRuntime.login` on the runtime the server

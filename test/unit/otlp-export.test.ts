@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Usage } from '@earendil-works/pi-ai'
 import { resetSync } from '@logtape/logtape'
 import { configureLogging } from '@proxy/logging'
+import { clearLoginHealth, noteCredentialFailure, noteCredentialOk } from '@proxy/pi/login-health'
 import {
   clearRouteTotals,
   type RouteKey,
@@ -272,6 +273,7 @@ afterEach(async () => {
   for (const running of exports.splice(0)) await running.stop()
   for (const collector of collectors.splice(0)) await collector.close()
   clearRouteTotals()
+  clearLoginHealth()
   resetSync()
 })
 
@@ -342,6 +344,33 @@ describe('the usage export', () => {
       'switchboard.login': { stringValue: 'anthropic-2' },
       'switchboard.model': { stringValue: 'anthropic/claude-x' },
       'switchboard.failure_class': { stringValue: 'rate_limit' }
+    })
+  })
+
+  // Catches a dead login no collector hears of (#484): the first failure sends one ERROR record
+  // with the login and reason, repeats send none, and working again sends one INFO record.
+  test('posts a login.failing record when a login starts failing and login.working when it recovers', async () => {
+    const collector = await startCollector()
+    const running = startTestExport(collector.origin)
+    noteCredentialOk('anthropic-3', NOW_MS - 1)
+    noteCredentialFailure('anthropic-3', 'OAuth refresh failed', NOW_MS)
+    noteCredentialFailure('anthropic-3', 'OAuth refresh failed', NOW_MS + 1)
+    noteCredentialOk('anthropic-3', NOW_MS + 2)
+    await running.stop()
+
+    const [failing, working, ...rest] = postedRecords(collector.posts)
+    expect(rest).toEqual([])
+    expect(field(failing, 'severityText')).toBe('ERROR')
+    expect(field(field(failing, 'body'), 'stringValue')).toBe('login.failing')
+    expect(attributeMap(field(failing, 'attributes'))).toEqual({
+      'switchboard.event': { stringValue: 'login.failing' },
+      'switchboard.login': { stringValue: 'anthropic-3' },
+      'switchboard.reason': { stringValue: 'OAuth refresh failed' }
+    })
+    expect(field(working, 'severityText')).toBe('INFO')
+    expect(attributeMap(field(working, 'attributes'))).toEqual({
+      'switchboard.event': { stringValue: 'login.working' },
+      'switchboard.login': { stringValue: 'anthropic-3' }
     })
   })
 

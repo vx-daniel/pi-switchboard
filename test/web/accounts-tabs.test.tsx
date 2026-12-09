@@ -118,6 +118,13 @@ describe("a login's routing tab", () => {
         aliasDiagnostics: [],
         available: 0,
         modelsJsonError: null,
+        logins: {
+          allowLogin: false,
+          howTo: 'run the console',
+          command: 'pi-switchboard tui',
+          failing: [],
+          providersDown: []
+        },
         options: { models: [], families: [], failures: [] }
       }
     })

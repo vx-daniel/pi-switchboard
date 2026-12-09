@@ -171,7 +171,11 @@ function SettingsSection(section: {
         ))}
         {look.id === 'admin' ? (
           <>
-            <AdminFacts enabled={settings.adminEnabled} githubUrl={settings.githubUrl} />
+            <AdminFacts
+              enabled={settings.adminEnabled}
+              githubUrl={settings.githubUrl}
+              allowLogin={settings.allowLogin}
+            />
             <AdminNote owners={settings.owners} address={settings.adminAddress} />
           </>
         ) : null}

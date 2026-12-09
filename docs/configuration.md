@@ -66,7 +66,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Project budgets](projects.md#budgets) | — | — | `budgets` | `{}` | Project → US dollars per stats window (`today`, `week`, `all`); reported, never enforced |
 | [Lifetime](pi-extension.md#settings-panel) (pi package) | — | — | `lifetime` | `detached` | `detached` (outlives the pi session), `session` |
 | [Zed sync](pi-extension.md#zed-sync) (pi package) | — | — | `zed.providerName`, `zed.autoSync` | `"Pi Proxy"`, `false` | A name; `true`, `false` |
-| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS`, `_ADMIN_OWNERS` (environment only) | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers` | off, `127.0.0.1:4142` | See [The admin UI](admin-ui.md#every-setting) |
+| [Admin UI](admin-ui.md#every-setting) | — | `PI_SWITCHBOARD_ADMIN_UI`, `_ADMIN_HOST`, `_ADMIN_PORT`, `_ADMIN_URL`, `_ADMIN_EDITORS`, `_ADMIN_VIEWERS`, `_ADMIN_ALLOW_LOGIN`, `_ADMIN_OWNERS` (environment only) | `adminUi.enabled`, `.host`, `.port`, `.publicUrl`, `.githubUrl`, `.editors`, `.viewers`, `.allowLogin` | off, `127.0.0.1:4142`, login again off | See [The admin UI](admin-ui.md#every-setting) |
 | [Shared credential store](shared-credentials.md) | — | — | `credentialStore.backend`, `.table`, `.region`, `.pool`, `.label` | absent, off | `dynamodb`; a table; a region; a pool name (`default`); this proxy's label |
 | [Usage export](#usage-export) | — | — | `usageExport.otlp.endpoint`, `.headers` | absent, off | an OTLP/HTTP collector's base URL; headers sent with each post |
 
@@ -131,7 +131,8 @@ Every key is optional; one left out takes its default. JSON has no comments, so 
     "publicUrl": "",
     "githubUrl": "https://github.com",
     "editors": [],
-    "viewers": []
+    "viewers": [],
+    "allowLogin": false
   }
 }
 ```
@@ -330,7 +331,8 @@ Off unless `usageExport` is set. The proxy then sends each upstream call's usage
 }
 ```
 
-- **What a record holds:** `switchboard.event` (`usage` or `failure`), `switchboard.job` and `switchboard.project` when the request named them ([Usage by job](api.md#usage-by-job)), `switchboard.alias`, `switchboard.login`, `switchboard.model`; for usage `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `switchboard.cache_read_tokens`, `switchboard.cache_write_tokens` and `switchboard.cost_usd`; for a failure `switchboard.failure_class`. The resource names `service.name` `pi-switchboard`, its version and this proxy's instance ID. Never message content, tool arguments or a credential.
+- **What a record holds:** `switchboard.event` (`usage` or `failure`, or a login record below), `switchboard.job` and `switchboard.project` when the request named them ([Usage by job](api.md#usage-by-job)), `switchboard.alias`, `switchboard.login`, `switchboard.model`; for usage `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `switchboard.cache_read_tokens`, `switchboard.cache_write_tokens` and `switchboard.cost_usd`; for a failure `switchboard.failure_class`. The resource names `service.name` `pi-switchboard`, its version and this proxy's instance ID. Never message content, tool arguments or a credential.
+- **Login records.** When a login's credential starts failing, a `login.failing` record goes out at severity ERROR, with `switchboard.login` and `switchboard.reason`; when it works again, a `login.working` record at INFO, with `switchboard.login`. The reason is never the credential. These are the signals the admin UI shows as well ([Logging a login in again](admin-ui.md#logging-a-login-in-again)).
 - **It never slows a request.** Records go out in batches of 200 or every 5 seconds, one post at a time, each given 10 seconds. At most 5,000 wait; past that, new ones are dropped. A batch the collector refuses or can't be reached for is dropped, not retried. Every drop is counted, and a warning names the count and the collector's status or error code at most once a minute.
 - **The header values may be secrets:** they are read from this file only and never logged. The endpoint may not carry a user name or password. A plain `http` endpoint beyond this machine is allowed, for a collector on a network you trust, but with headers set the proxy warns at startup that they cross the network in clear text.
 - **Read at startup.** An invalid section turns the export off and is reported like any repaired field. On a stop, what is queued gets one last post, given 2 seconds, the forced stop after the shutdown timeout included.

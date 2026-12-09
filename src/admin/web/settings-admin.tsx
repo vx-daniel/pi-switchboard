@@ -13,16 +13,19 @@ import type { ReactElement } from 'react'
  * runs it sign in as anyone, and turning the listener off leaves no way in, so the config file
  * changes them, never the page (#428).
  *
- * @param facts - whether the listener is on, and the GitHub URL
+ * @param facts - whether the listener is on, the GitHub URL, and whether editors may log a login in
+ *   again here (#484)
  * @param facts.enabled - whether the admin listener is on
  * @param facts.githubUrl - the GitHub address the console signs in with
+ * @param facts.allowLogin - whether logging in again from the admin UI is allowed (read only)
  * @returns the facts
  */
 export function AdminFacts(facts: {
   readonly enabled: boolean
   readonly githubUrl: string
+  readonly allowLogin: boolean
 }): ReactElement {
-  const { enabled, githubUrl } = facts
+  const { enabled, githubUrl, allowLogin } = facts
   return (
     <div className="flex flex-col gap-2 py-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -36,6 +39,21 @@ export function AdminFacts(facts: {
           readOnly
         />
         <span className="text-xs text-base-content/50">read only</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">Log in from the admin UI</span>
+        <input
+          type="checkbox"
+          className="toggle toggle-sm"
+          aria-label="Log in from the admin UI"
+          checked={allowLogin}
+          disabled
+          readOnly
+        />
+        <span className="text-xs text-base-content/50">
+          read only: adminUi.allowLogin in proxy-config.json or PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN
+          changes it
+        </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">GitHub URL</span>

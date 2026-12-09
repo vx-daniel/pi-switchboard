@@ -33,6 +33,13 @@ const MODELS = {
   aliasDiagnostics: [],
   available: 3,
   modelsJsonError: null,
+  logins: {
+    allowLogin: false,
+    howTo: 'run the console',
+    command: 'pi-switchboard tui',
+    failing: [],
+    providersDown: []
+  },
   options: { models: [], families: [], failures: [] }
 }
 
@@ -147,6 +154,7 @@ describe('the Connect page', () => {
         owners: [],
         adminAddress: 'http://127.0.0.1:4142',
         adminEnabled: false,
+        allowLogin: false,
         githubUrl: 'https://github.com',
         configFile: null
       }

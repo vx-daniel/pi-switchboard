@@ -51,7 +51,14 @@ export const STATUS = {
   perMinute: [...Array.from({ length: SPARK_MINUTES - 1 }, () => 0), CURRENT_RATE],
   saturated: false,
   todayCostUsd: 1.5,
-  session: { since: 0, totals: [] }
+  session: { since: 0, totals: [] },
+  logins: {
+    allowLogin: false,
+    howTo: 'run the console',
+    command: 'pi-switchboard tui',
+    failing: [],
+    providersDown: []
+  }
 }
 
 /** What the shell reads on every page, unless a test scripts another answer. */
@@ -74,6 +81,7 @@ const SHELL_ANSWERS: Readonly<Record<string, Answer>> = {
     owners: [],
     adminAddress: 'http://127.0.0.1:4142',
     adminEnabled: false,
+    allowLogin: false,
     githubUrl: 'https://github.com',
     configFile: null
   }

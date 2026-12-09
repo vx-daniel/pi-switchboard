@@ -52,4 +52,22 @@ describe('loginHealth', () => {
 
     expect(loginHealth('anthropic').status).toBe('unknown')
   })
+
+  // Catches "failing since" moving with every retry, which would hide how long a login has been
+  // dead (#484): it is the first failure after the login last worked, and clears when it works.
+  test('failingSince is the first failure since the login last worked', () => {
+    noteCredentialOk('anthropic', NOW)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 1000)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 2000)
+
+    expect(loginHealth('anthropic')).toMatchObject({
+      status: 'failing',
+      failingSince: NOW + 1000,
+      lastFailure: { at: NOW + 2000 }
+    })
+
+    noteCredentialOk('anthropic', NOW + 3000)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 4000)
+    expect(loginHealth('anthropic').failingSince).toBe(NOW + 4000)
+  })
 })

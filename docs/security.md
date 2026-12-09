@@ -19,3 +19,4 @@
 - Upstream calls aborted after 120 seconds without any data from the provider
 - Secrets are never included in error responses
 - Client disconnects abort upstream work immediately
+- The admin UI's login again is off by default. `adminUi.allowLogin` (or its environment variable) turns it on in the file or the environment, never through an admin route. With it on, only an editor may start it, only for an existing account (OAuth) login: no API key, new login or logout is reachable over HTTP. A prompt for a secret ends the flow; one flow runs at a time, owned by the editor who started it, and ends after 10 minutes; the pasted code is never stored, logged or echoed; the start and the end are audited ([Logging a login in again](admin-ui.md#logging-a-login-in-again)).

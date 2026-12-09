@@ -13,6 +13,7 @@
  */
 
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import { type LoginAlerts, loginAlerts } from '@proxy/admin/login-alerts'
 import type { AdminServerFacts } from '@proxy/admin/reads'
 import { isLoopbackHost } from '@proxy/config/schema'
 import { computeModelExposure } from '@proxy/openai/model-exposure'
@@ -53,6 +54,11 @@ export interface StatusSnapshot {
   readonly todayCostUsd: number | null
   /** The traffic since the proxy started (#70), per route. */
   readonly session: { readonly since: number; readonly totals: readonly RouteTotals[] }
+  /**
+   * Logins whose credential fails, providers left with none that works, and how to log in again
+   * (#484).
+   */
+  readonly logins: LoginAlerts
 }
 
 /**
@@ -88,6 +94,7 @@ export async function statusSnapshot(
     perMinute,
     saturated,
     todayCostUsd,
-    session: { since: routeTotalsSince(), totals: routeTotals() }
+    session: { since: routeTotalsSince(), totals: routeTotals() },
+    logins: await loginAlerts(server.running.adminUi.allowLogin)
   }
 }

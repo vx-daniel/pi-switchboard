@@ -73,6 +73,11 @@ export interface AdminUiSettings {
   readonly viewers: readonly string[]
   /** Logins that are editors whatever the lists say (#428): from the environment only. */
   readonly owners: readonly string[]
+  /**
+   * Whether an editor may log an existing account login in again from the admin UI (#484): from
+   * the config file or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`, never from an admin route.
+   */
+  readonly allowLogin: boolean
   /** The sign-in secrets; `undefined` when any is missing (see {@link adminUiProblems}). */
   readonly signIn?: AdminSignIn
   /** Why a secret could not be read, by its env var; never its value. */
@@ -282,6 +287,11 @@ export function resolveAdminUi(file: AdminUiConfig, env: Env): AdminUiSettings {
       file.viewers
     ),
     owners,
+    allowLogin: parseBoolean(
+      'PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN',
+      env['PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN'],
+      file.allowLogin
+    ),
     ...(signIn === undefined ? {} : { signIn }),
     secretProblems: problems
   }

@@ -22,12 +22,8 @@ import { loginLabels, saveLoginLabel } from '@proxy/config/login-routing'
 import type { LoginLabels } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { parseAccountProviderId } from '@proxy/pi/account-provider'
-import {
-  isBuiltinProvider,
-  nextAccountSlot,
-  registerAccountProvider,
-  unregisterAccountProvider
-} from '@proxy/pi/accounts'
+import { isBuiltinProvider, nextAccountSlot, unregisterAccountProvider } from '@proxy/pi/accounts'
+import { runPiLogin } from '@proxy/pi/login-flow'
 import { forgetLoginHealth } from '@proxy/pi/login-health'
 import { recordConsoleEvent } from '@proxy/server/console-events'
 
@@ -62,8 +58,8 @@ export interface LoginScreens {
 /** Logger for logins in the console. */
 const loginLogger = proxyLogger('tui', 'login')
 
-/** How long the catalog refresh after a login, or listing the stored credentials, may take. */
-const CATALOG_REFRESH_MS = 15_000
+/** How long listing the stored credentials may take. */
+const LIST_CREDENTIALS_MS = 15_000
 
 /**
  * Returns a provider's display name, or its ID when pi does not know it.
@@ -189,7 +185,7 @@ export async function logoutOptions(
   runtime: ModelRuntime,
   labels: LoginLabels = {}
 ): Promise<LoginOption[]> {
-  const stored = await runtime.listCredentials({ signal: AbortSignal.timeout(CATALOG_REFRESH_MS) })
+  const stored = await runtime.listCredentials({ signal: AbortSignal.timeout(LIST_CREDENTIALS_MS) })
   return stored.map(({ providerId, type }) => ({
     id: providerId,
     name: labelled(providerName(runtime, providerId), labels[providerId]),
@@ -253,13 +249,8 @@ function show({ dialog }: LoginScreens, event: AuthEvent): void {
 }
 
 /**
- * Runs pi's login for one provider on the given screens, then refreshes its model list.
- *
- * @remarks
- * pi stores the credential in its `auth.json` and updates the runtime the server answers from, so
- * the provider's models are served at once, with no restart. A failed catalog refresh is logged
- * and keeps the cached list, as pi does. A login slot (`anthropic-2`, #227) is registered
- * as a provider first, and dropped again if its login fails or is cancelled.
+ * Runs pi's login for one provider on the given screens, then refreshes its model list
+ * ({@link runPiLogin}).
  *
  * @param runtime - the proxy's model runtime
  * @param login - the provider, the login type, and this installation's device ID
@@ -271,38 +262,11 @@ export async function runLogin(
   login: { readonly providerId: string; readonly type: AuthType; readonly deviceId: () => string },
   screens: LoginScreens
 ): Promise<void> {
-  const { providerId, type, deviceId } = login
-  const registered = registerAccountProvider(runtime, providerId)
-  try {
-    await runtime.login(
-      providerId,
-      type,
-      {
-        signal: screens.dialog.signal,
-        prompt: (prompt) => answer(screens, prompt),
-        notify: (event) => show(screens, event)
-      },
-      { getDeviceId: deviceId }
-    )
-  } catch (error) {
-    if (registered) unregisterAccountProvider(runtime, providerId)
-    throw error
-  }
-  loginLogger.info('Logged in to {provider} ({type})', { provider: providerId, type })
-  recordConsoleEvent(`Logged in to ${providerId} (${type})`)
-  forgetLoginHealth(providerId)
-  const refreshed = await runtime.refresh({
-    providers: [providerId],
-    signal: AbortSignal.timeout(CATALOG_REFRESH_MS)
+  await runPiLogin(runtime, login, {
+    signal: screens.dialog.signal,
+    prompt: (prompt) => answer(screens, prompt),
+    notify: (event) => show(screens, event)
   })
-  if (refreshed.aborted || refreshed.errors.size > 0) {
-    loginLogger.warn(
-      'Model catalog for {provider} not refreshed after login; using cached models',
-      {
-        provider: providerId
-      }
-    )
-  }
 }
 
 /**
