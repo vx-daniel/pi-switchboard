@@ -484,16 +484,16 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
 
 /**
  * Adds the login-again routes (#484): an editor starts logging an account login in again, reads
- * the flow, answers pi's prompts, or cancels it. Each checks `adminUi.allowLogin` as the proxy runs
- * now: while it is off, a start or an answer is refused and a flow that runs is stopped, so a
- * reload that turns it off ends the flow at once (this API is made again on each reload).
+ * the flow, answers pi's prompts, or cancels it. Each reads `adminUi.allowLogin` as the proxy runs
+ * at the moment it acts (the facts follow a reload once it commits), after any wait: while it is
+ * off, a start or an answer is refused, and a read or an answer stops a flow that runs. The reload
+ * itself stops the flow when it commits a config that turns the setting off.
  *
  * @param api - the API app
  * @param deps - what the API reads with
  */
 function addLoginAgain(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
-  const allowed = deps.server.running.adminUi.allowLogin
-  if (!allowed) revokeLoginAgain()
+  const allowed = (): boolean => deps.server.running.adminUi.allowLogin
 
   api.post('/logins/:login/login-again', async (context) => {
     const started = await startLoginAgain({
@@ -507,17 +507,18 @@ function addLoginAgain(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
   })
 
   api.get('/login-again', (context) => {
-    if (!allowed) revokeLoginAgain()
+    if (!allowed()) revokeLoginAgain()
     return context.json(readLoginAgain(context.get('session').login, deps.now()))
   })
 
   api.post('/login-again/answer', async (context) => {
-    if (!allowed) {
+    const body = await bodyOf(context, LoginAgainAnswerSchema)
+    // Read after the body: a reload may have turned the setting off while it arrived.
+    if (!allowed()) {
       revokeLoginAgain()
       const refusal = loginNotAllowed()
       return context.json(refusal.body, refusal.status)
     }
-    const body = await bodyOf(context, LoginAgainAnswerSchema)
     if (body === undefined) {
       return invalidBody(context, 'Send { "flow": "…", "prompt": 1, "value": "…" }.')
     }

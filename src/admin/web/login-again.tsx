@@ -337,8 +337,13 @@ function EndNote(end: { readonly flow: LoginAgainView }): ReactElement | null {
   const { flow } = end
   if (flow.state === 'done') {
     return (
-      <div role="status" className="alert alert-success alert-soft">
-        Logged in again. The login is ready to use.
+      <div
+        role="status"
+        className={`alert alert-soft ${flow.reason === null ? 'alert-success' : 'alert-warning'}`}
+      >
+        {flow.reason === null
+          ? 'Logged in again. The login is ready to use.'
+          : `Logged in again. ${flow.reason}`}
       </div>
     )
   }

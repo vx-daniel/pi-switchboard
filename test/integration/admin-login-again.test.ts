@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { CredentialSynchronizationError } from '@earendil-works/pi-coding-agent'
 import { resetSync } from '@logtape/logtape'
 import { readActivity } from '@proxy/activity/trail'
 import {
@@ -28,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 
 import { adminApp, adminRequest, auditRecords } from '../fixtures/admin-app'
 import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir'
+import { deferred } from '../fixtures/deferred'
 import { testConfig } from '../helpers'
 
 /** The account provider the tests register: its login asks for a method, then a code. */
@@ -44,30 +46,6 @@ const ERROR_BODY = 'notarealsecret-token-endpoint-body'
 const REFUSED_CODE = 'refuse-notarealsecret-code'
 
 let agentDir: FixtureAgentDir
-
-/** A promise the test settles by hand. */
-interface Deferred {
-  readonly promise: Promise<void>
-  readonly resolve: () => void
-  readonly reject: (error: Error) => void
-}
-
-/**
- * Makes a promise the test settles by hand, standing in for pi's exchange or catalog refresh.
- *
- * @returns the promise and its settlers
- */
-function deferred(): Deferred {
-  let settle: Pick<Deferred, 'resolve' | 'reject'> = {
-    resolve: () => undefined,
-    reject: () => undefined
-  }
-  // The executor form: Promise.withResolvers is ES2024, and the project's lib is ES2023.
-  const promise = new Promise<void>((resolve, reject) => {
-    settle = { resolve, reject }
-  })
-  return { promise, ...settle }
-}
 
 let lines: string[]
 
@@ -220,6 +198,7 @@ beforeEach(async () => {
 afterEach(() => {
   resetLoginAgain()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   resetSync()
   agentDir.remove()
 })
@@ -453,11 +432,12 @@ describe('a login flow pi drives', () => {
     const view = await startLoginAgain({
       operator: 'alice',
       login: PROVIDER,
-      allowed: true,
+      allowed: () => true,
       now: Date.now(),
       accountLogin: async () => true,
       run: async (_login, interaction) => {
         await interaction.prompt({ type: 'secret', message: 'API key' })
+        return 'synchronized'
       }
     })
     if ('status' in view) throw new Error('refused')
@@ -476,7 +456,7 @@ describe('a login flow pi drives', () => {
     const view = await startLoginAgain({
       operator: 'alice',
       login: PROVIDER,
-      allowed: true,
+      allowed: () => true,
       now: Date.now(),
       accountLogin: async () => true,
       run: async (_login, interaction) => {
@@ -484,6 +464,7 @@ describe('a login flow pi drives', () => {
           aborted = true
         })
         await interaction.prompt({ type: 'manual_code', message: 'Paste the code' })
+        return 'synchronized'
       }
     })
     if ('status' in view) throw new Error('refused')
@@ -501,12 +482,13 @@ describe('a login flow pi drives', () => {
     const view = await startLoginAgain({
       operator: 'alice',
       login: PROVIDER,
-      allowed: true,
+      allowed: () => true,
       now: Date.now(),
       accountLogin: async () => true,
       run: async (_login, interaction) => {
         await interaction.prompt({ type: 'manual_code', message: 'Paste the code' })
         await exchange.promise
+        return 'synchronized'
       }
     })
     if ('status' in view) throw new Error('refused')
@@ -523,7 +505,7 @@ describe('a login flow pi drives', () => {
     const second = await startLoginAgain({
       operator: 'alice',
       login: PROVIDER,
-      allowed: true,
+      allowed: () => true,
       now: Date.now(),
       accountLogin: async () => true
     })
@@ -540,12 +522,13 @@ describe('a login flow pi drives', () => {
     const view = await startLoginAgain({
       operator: 'alice',
       login: PROVIDER,
-      allowed: true,
+      allowed: () => true,
       now: Date.now(),
       accountLogin: async () => true,
       run: async (_login, _interaction, onStored) => {
         onStored()
         await refresh.promise
+        return 'synchronized'
       }
     })
     if ('status' in view) throw new Error('refused')
@@ -556,6 +539,50 @@ describe('a login flow pi drives', () => {
     })
     refresh.resolve()
     await vi.waitFor(() => expect(aliceFlow()).toMatchObject({ state: 'done' }))
+  })
+
+  // Catches a login pi committed reported as "not changed" because pi's own state failed to
+  // follow (its CredentialSynchronizationError): the store really changes, pi then rejects, and
+  // the flow ends done, saying the model list did not follow, and quoting nothing of the error.
+  test('a login pi stored but could not synchronize ends done, saying so', async () => {
+    const runtime = getRuntime()
+    const login = runtime.login.bind(runtime)
+    vi.spyOn(runtime, 'login').mockImplementationOnce(
+      async (provider, type, interaction, options) => {
+        const credential = await login(provider, type, interaction, options)
+        throw new CredentialSynchronizationError(provider, 'login', credential, {
+          cause: new Error(`sync failed ${ERROR_BODY}`)
+        })
+      }
+    )
+    const app = appWith(true)
+    await adminRequest(app, {
+      method: 'POST',
+      path: `/logins/${PROVIDER}/login-again`,
+      role: 'editor'
+    })
+    const choice = await promptOf(app, 'choose')
+    await adminRequest(app, {
+      method: 'POST',
+      path: '/login-again/answer',
+      role: 'editor',
+      body: { flow: choice.flow['id'], prompt: choice.prompt['id'], value: 'paste' }
+    })
+    const code = await promptOf(app, 'text')
+    await adminRequest(app, {
+      method: 'POST',
+      path: '/login-again/answer',
+      role: 'editor',
+      body: { flow: code.flow['id'], prompt: code.prompt['id'], value: CODE }
+    })
+
+    const ended = await endedFlow(app)
+    expect(ended).toMatchObject({ state: 'done' })
+    expect(String(ended['reason'])).toContain('could not update its model list')
+    expect(stored(PROVIDER)).toMatchObject({ access: `paste:${CODE}` })
+    const everything = `${JSON.stringify(ended)}\n${lines.join('\n')}`
+    expect(everything).not.toContain(ERROR_BODY)
+    expect(everything).not.toContain(CODE)
   })
 })
 

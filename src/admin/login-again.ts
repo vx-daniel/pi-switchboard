@@ -36,7 +36,7 @@ import { notFound, type Refusal, refused } from '@proxy/admin/answers'
 import { switchboardAgentDir } from '@proxy/config/agent-dir'
 import { proxyLogger } from '@proxy/logging'
 import { clearCooldownsFor } from '@proxy/pi/cooldowns'
-import { runPiLogin } from '@proxy/pi/login-flow'
+import { type PiLoginOutcome, runPiLogin } from '@proxy/pi/login-flow'
 import { getCredentialStatuses, getLoginDeviceId, getRuntime } from '@proxy/pi/registry'
 import { HTTP_CONFLICT, HTTP_FORBIDDEN } from '@proxy/server/http-status'
 import { MS_PER_MINUTE } from '@proxy/utils/time'
@@ -61,6 +61,9 @@ const SECRET_REASON =
   'pi asked for a secret, which the admin UI never takes; log in from the console instead.'
 /** Why a flow stopped when logging in from the admin UI was turned off. */
 const REVOKED_REASON = 'Logging in from the admin UI was turned off.'
+/** What a done flow says when pi stored the credential but its own state did not follow. */
+const UNSYNCHRONIZED_REASON =
+  "pi stored the new credential, but could not update its model list; if the login's models are missing, reload the proxy."
 
 /** How a flow ended, or that it still runs. */
 export type LoginAgainState = 'running' | 'done' | 'failed' | 'cancelled' | 'expired'
@@ -162,19 +165,21 @@ let current: Flow | undefined
 
 /**
  * How a flow's login runs: pi's login in production, a script in tests. It calls `onStored` once
- * pi has stored the credential, before anything that follows (the catalog refresh).
+ * pi has stored the credential, before anything that follows (the catalog refresh), and settles
+ * with whether pi's own state followed it.
  */
 export type LoginRunner = (
   login: string,
   interaction: AuthInteraction,
   onStored: () => void
-) => Promise<void>
+) => Promise<PiLoginOutcome>
 
 /** What a start needs: who, which login, whether it is allowed, and the clock. */
 export interface LoginAgainStart {
   readonly operator: string
   readonly login: string
-  readonly allowed: boolean
+  /** Whether logging in from the admin UI is on, read as the proxy runs at each check. */
+  readonly allowed: () => boolean
   readonly now: number
   /** Runs the login; pi's own flow by default. */
   readonly run?: LoginRunner
@@ -188,13 +193,14 @@ export interface LoginAgainStart {
  * @param login - the login
  * @param interaction - where pi's prompts and events go
  * @param onStored - called once pi has stored the credential
+ * @returns whether pi's own state followed the stored credential
  */
-async function piLogin(
+function piLogin(
   login: string,
   interaction: AuthInteraction,
   onStored: () => void
-): Promise<void> {
-  await runPiLogin(
+): Promise<PiLoginOutcome> {
+  return runPiLogin(
     getRuntime(),
     { providerId: login, type: 'oauth', deviceId: getLoginDeviceId },
     interaction,
@@ -428,30 +434,32 @@ function viewOf(flow: Flow): LoginAgainView {
 }
 
 /**
- * Waits for pi's login to settle, then ends the flow. Settled with the credential stored, it is
- * done, with the login's cooldowns ended (an operator's pause stays), whatever stop was asked;
- * stopped by pi, it ends as it was asked to stop, or failed, in fixed words. Never rejects.
+ * Waits for pi's login to settle, then ends the flow. A login pi stored is done, with the login's
+ * cooldowns ended (an operator's pause stays), whatever stop was asked; when pi's own state did not
+ * follow, the flow says so beside it. A login pi stopped ends as it was asked to stop, or failed,
+ * in fixed words. Never rejects.
  *
  * @param flow - the flow
  * @param login - pi's login, running
  * @param clock - the time now
  */
-async function settleFlow(flow: Flow, login: Promise<void>, clock: () => number): Promise<void> {
-  let settledStored = true
-  try {
-    await login
-  } catch {
-    // pi's error text may quote a token endpoint's answer: it is neither shown nor logged. A
-    // failure after pi stored the credential (none today) still leaves the new credential.
-    settledStored = flow.stored
-  }
-  if (!settledStored) {
+async function settleFlow(
+  flow: Flow,
+  login: Promise<PiLoginOutcome>,
+  clock: () => number
+): Promise<void> {
+  // pi's error text may quote a token endpoint's answer: it is neither shown nor logged. A runner
+  // that fails after pi stored the credential still leaves the new credential.
+  const outcome: PiLoginOutcome | undefined = await login.catch(() =>
+    flow.stored ? 'stored-unsynchronized' : undefined
+  )
+  if (outcome === undefined) {
     if (flow.stop === null) endFlow(flow, 'failed', FAILED_REASON, clock())
     else endFlow(flow, flow.stop.kind, flow.stop.reason, clock())
     return
   }
   clearCooldownsFor({ provider: flow.login, keepPauses: true })
-  endFlow(flow, 'done', null, clock())
+  endFlow(flow, 'done', outcome === 'synchronized' ? null : UNSYNCHRONIZED_REASON, clock())
 }
 
 /**
@@ -462,8 +470,10 @@ async function settleFlow(flow: Flow, login: Promise<void>, clock: () => number)
  * @returns the flow's view, or why it was refused
  */
 export async function startLoginAgain(start: LoginAgainStart): Promise<LoginAgainView | Refusal> {
-  if (!start.allowed) return loginNotAllowed()
+  if (!start.allowed()) return loginNotAllowed()
   const account = await (start.accountLogin ?? isAccountLogin)(start.login)
+  // The setting may have changed while the login was looked up (a reload).
+  if (!start.allowed()) return loginNotAllowed()
   if (account === undefined) return notFound('unknown_login', `There is no login ${start.login}.`)
   if (!account) {
     return refused(
