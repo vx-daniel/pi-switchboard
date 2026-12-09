@@ -16,6 +16,7 @@
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { readLoginTestTimes } from '@proxy/activity/trail'
 import { type AliasOptions, aliasOptions } from '@proxy/admin/aliases'
+import { type CredentialHealthView, credentialHealthView } from '@proxy/admin/login-alerts'
 import type { ServerConfig } from '@proxy/config/env'
 import { type LoginPlace, loginPlaces } from '@proxy/config/login-routing'
 import type { AliasTarget, FamilyTarget } from '@proxy/config/schema'
@@ -105,6 +106,8 @@ export interface AccountSnapshot extends ProviderCredentialStatus {
    * since the proxy started (a restart forgets it).
    */
   readonly lastTest: LoginTestResult | null
+  /** Whether its credential works, from the last request, verification or test (#388, #484). */
+  readonly credential: CredentialHealthView
 }
 
 /** The Models page: the exposed models and aliases, and what the config says about them. */
@@ -181,7 +184,8 @@ export async function accountsSnapshot(now: number): Promise<AccountSnapshot[]> 
     cooldowns: cooldowns.filter((cooldown) => cooldown.provider === account.provider),
     place: places.get(account.provider) ?? null,
     traffic: traffic.get(account.provider) ?? null,
-    lastTest: lastLoginTest(account.provider) ?? null
+    lastTest: lastLoginTest(account.provider) ?? null,
+    credential: credentialHealthView(account.provider)
   }))
 }
 

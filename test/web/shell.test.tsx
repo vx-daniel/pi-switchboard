@@ -124,6 +124,7 @@ describe('the page rail (#438)', () => {
       base: provider,
       type: 'oauth',
       availableModelCount: 1,
+      credential: { status: 'unknown', lastOk: null, lastFailure: null, failingSince: null },
       label: null,
       quota: null,
       belowReserve: null,
@@ -146,6 +147,7 @@ describe('the page rail (#438)', () => {
         owners: [],
         adminAddress: 'http://127.0.0.1:4142',
         adminEnabled: false,
+        allowLogin: false,
         githubUrl: 'https://github.com',
         configFile: null
       }
@@ -175,6 +177,7 @@ describe('the jump palette (#438)', () => {
         owners: [],
         adminAddress: 'http://127.0.0.1:4142',
         adminEnabled: false,
+        allowLogin: false,
         githubUrl: 'https://github.com',
         configFile: null
       }
@@ -228,6 +231,7 @@ describe('the jump palette (#438)', () => {
       owners: [],
       adminAddress: 'http://127.0.0.1:4142',
       adminEnabled: false,
+      allowLogin: false,
       githubUrl: 'https://github.com',
       configFile: null
     }

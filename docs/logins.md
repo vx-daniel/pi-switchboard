@@ -33,3 +33,12 @@ By default a provider's logins are tried base first, then `-2`, `-3` by number. 
 - **In the admin UI.** On the Accounts page, an editor moves a login earlier or later with **↑** and **↓**; each move writes the provider's whole order, so a third login can be put second.
 - **What it reports.** `/v1/switchboard/models` lists each model's logins in the order routing tries them, then its disabled logins, each with `disabled`. A name that is no login of its provider (a typo, or a login you have since logged out of) is ignored, never an error: `/healthz/models` lists it in `loginDiagnostics` as `unknown-login`, and the log warns once. A provider whose every login is disabled is listed there as `all-logins-disabled`, so its missing models are no mystery. Neither fails the check. An invalid value (a list where a map belongs, a name that is not text) is dropped with a warning, like any other setting.
 - **Names stay until you remove them.** Logging out of a login leaves its name in `disabled` and in its provider's `order`, so it comes back as it was if you log in again; until then it shows as `unknown-login`. **Use first** rewrites that provider's `order` from the logins pi has now, which drops its stale names; other providers' entries are left alone. A name counts as known when pi has models for that login, whether or not your exposure config shows them.
+
+## Logging a login in again
+
+When a login's credential stops working, because the provider refuses its refresh, log that login in again. It replaces the login's credential and nothing else: the login keeps its name.
+
+- **In the console:** `pi-switchboard tui`, then Accounts (`2`), select the login, press Enter, and choose Log in again. pi's own login screens run on the proxy's machine.
+- **In the admin UI,** where an operator has turned on `adminUi.allowLogin` (or `PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN`): an editor logs the login in again from Accounts. The page shows pi's sign-in address and asks for the code the provider shows ([Logging a login in again](admin-ui.md#logging-a-login-in-again)).
+
+A login whose credential fails shows as failing on Accounts, with its last failure and since when.

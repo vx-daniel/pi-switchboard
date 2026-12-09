@@ -6,9 +6,12 @@
 import {
   clearLoginHealth,
   forgetLoginHealth,
+  type LoginHealthChange,
   loginHealth,
   noteCredentialFailure,
-  noteCredentialOk
+  noteCredentialOk,
+  noteCredentialReplaced,
+  onLoginHealthChange
 } from '@proxy/pi/login-health'
 import { beforeEach, describe, expect, test } from 'vite-plus/test'
 
@@ -51,5 +54,42 @@ describe('loginHealth', () => {
     forgetLoginHealth('anthropic')
 
     expect(loginHealth('anthropic').status).toBe('unknown')
+  })
+
+  // Catches "failing since" moving with every retry, which would hide how long a login has been
+  // dead (#484): it is the first failure after the login last worked, and clears when it works.
+  test('failingSince is the first failure since the login last worked', () => {
+    noteCredentialOk('anthropic', NOW)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 1000)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 2000)
+
+    expect(loginHealth('anthropic')).toMatchObject({
+      status: 'failing',
+      failingSince: NOW + 1000,
+      lastFailure: { at: NOW + 2000 }
+    })
+
+    noteCredentialOk('anthropic', NOW + 3000)
+    noteCredentialFailure('anthropic', 'OAuth refresh failed', NOW + 4000)
+    expect(loginHealth('anthropic').failingSince).toBe(NOW + 4000)
+  })
+
+  // Catches a collector's incident never closed after a re-login (#484): the sign-in alone tells
+  // nothing, the first success after it tells working once.
+  test('a login logged in again while failing tells working on its first success', () => {
+    const told: LoginHealthChange[] = []
+    const unsubscribe = onLoginHealthChange((change) => told.push(change))
+    noteCredentialFailure('anthropic-3', 'OAuth refresh failed', NOW)
+
+    noteCredentialReplaced('anthropic-3')
+    expect(loginHealth('anthropic-3').status).toBe('unknown')
+    noteCredentialOk('anthropic-3', NOW + 1000)
+    noteCredentialOk('anthropic-3', NOW + 2000)
+    unsubscribe()
+
+    expect(told).toEqual([
+      { login: 'anthropic-3', status: 'failing', reason: 'OAuth refresh failed' },
+      { login: 'anthropic-3', status: 'working' }
+    ])
   })
 })

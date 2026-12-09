@@ -50,6 +50,6 @@ pi-switchboard tui            # takes the same flags as pi-switchboard
 - **Clear cooldowns (`c`).** In the Accounts and Models views, ends every [cooldown](routing.md#cooldowns) at once, for a limit you know has lifted. To end one login's or one model's, use `DELETE /v1/switchboard/cooldowns`.
 - **Colors.** The console is in [Tokyo Night Storm](https://github.com/folke/tokyonight.nvim), and so are pi's login screens inside it. The header, the tab bar and the sidebar sit on a background of their own, and the current tab is a pill in the accent color. A terminal without true color gets the nearest of 256 colors; `NO_COLOR=1` turns colors off.
 
-Logins are only ever offered in this local console, never over HTTP.
+Logins are only ever offered in this local console, never over HTTP. The one exception is the admin UI's login again for an existing account login, which is off unless `adminUi.allowLogin` is on ([Logging a login in again](admin-ui.md#logging-a-login-in-again)).
 
 Where the requests, the stats and the quota the console shows come from: [Architecture](architecture.md#where-the-numbers-come-from).

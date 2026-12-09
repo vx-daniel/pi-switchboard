@@ -6,6 +6,10 @@
  * The exporter listens to the route totals ({@link onRouteTotalsChange}) and queues one log record
  * per `usage` and `failure` event. A record carries the job, project, alias, login, model, tokens,
  * cache tokens and cost of that event, and never message content, tool arguments or a credential.
+ * It also listens to the logins' credential health ({@link onLoginHealthChange}, #484) and queues
+ * a `login.failing` record (ERROR) when a login starts failing and a `login.working` record (INFO)
+ * when it works again, with the login and, for a failure, the summary a response may carry, so a
+ * collector can alert on a dead login.
  * The header values in the config are sent with each post and never logged.
  *
  * Policy: a request never waits for the export. Records queue in a buffer of
@@ -22,6 +26,7 @@
 import { isLoopbackHost } from '@proxy/config/schema'
 import type { OtlpExportConfig } from '@proxy/config/usage-export-schema'
 import { proxyLogger } from '@proxy/logging'
+import { type LoginHealthChange, onLoginHealthChange } from '@proxy/pi/login-health'
 import { onRouteTotalsChange, type RouteEvent, type RouteKey } from '@proxy/server/route-totals'
 import { errorCode, isRecord } from '@proxy/utils/guards'
 
@@ -47,10 +52,15 @@ const NS_PER_MS = 1_000_000n
 const SERVICE_NAME = 'pi-switchboard'
 /** The OTLP/HTTP logs path, appended to the configured endpoint. */
 const LOGS_PATH = '/v1/logs'
-/** OpenTelemetry severity for a usage record (INFO) and a failed attempt (WARN). */
+/**
+ * OpenTelemetry severity for a usage record (INFO), a failed attempt (WARN), a login that starts
+ * failing (ERROR) and one that works again (INFO).
+ */
 const SEVERITY = {
   usage: { number: 9, text: 'INFO' },
-  failure: { number: 13, text: 'WARN' }
+  failure: { number: 13, text: 'WARN' },
+  failing: { number: 17, text: 'ERROR' },
+  working: { number: 9, text: 'INFO' }
 } as const
 
 /** An OTLP JSON `AnyValue`: 64-bit integers are strings in the JSON encoding. */
@@ -150,6 +160,34 @@ function routeLogRecord(event: ExportedRouteEvent, timeMs: number): OtlpLogRecor
     severityNumber: severity.number,
     severityText: severity.text,
     body: { stringValue: event.kind },
+    attributes
+  }
+}
+
+/**
+ * Turns a login that starts failing or works again into one OTLP log record, timed at `timeMs`.
+ *
+ * @param change - the login and its new status, with the failure's summary
+ * @param timeMs - when the change was seen, in epoch milliseconds
+ * @returns the record: `login.failing` or `login.working`, with the login and the reason
+ */
+function loginLogRecord(change: LoginHealthChange, timeMs: number): OtlpLogRecord {
+  const name = `login.${change.status}`
+  const attributes = [
+    stringAttribute('switchboard.event', name),
+    stringAttribute('switchboard.login', change.login)
+  ]
+  if (change.status === 'failing') {
+    attributes.push(stringAttribute('switchboard.reason', change.reason))
+  }
+  const time = (BigInt(timeMs) * NS_PER_MS).toString()
+  const severity = SEVERITY[change.status]
+  return {
+    timeUnixNano: time,
+    observedTimeUnixNano: time,
+    severityNumber: severity.number,
+    severityText: severity.text,
+    body: { stringValue: name },
     attributes
   }
 }
@@ -433,10 +471,13 @@ export function startUsageExport(
   const url = `${config.endpoint.replace(/\/+$/u, '')}${LOGS_PATH}`
   const batcher = new UsageBatcher(url, config.headers ?? {}, options)
   const now = options.now ?? Date.now
-  const unsubscribe = onRouteTotalsChange((event) => {
+  const unsubscribeRoutes = onRouteTotalsChange((event) => {
     if (event.kind === 'usage' || event.kind === 'failure') {
       batcher.enqueue(routeLogRecord(event, now()))
     }
+  })
+  const unsubscribeLogins = onLoginHealthChange((change) => {
+    batcher.enqueue(loginLogRecord(change, now()))
   })
   const timer = setInterval(() => {
     batcher.tick()
@@ -447,7 +488,8 @@ export function startUsageExport(
   const exporting: UsageExport = {
     stop: async () => {
       running.delete(exporting)
-      unsubscribe()
+      unsubscribeRoutes()
+      unsubscribeLogins()
       clearInterval(timer)
       await batcher.stop()
     }

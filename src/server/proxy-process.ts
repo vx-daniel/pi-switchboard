@@ -28,6 +28,7 @@ import { refused, type ReloadAnswer, type Refusal } from '@proxy/admin/answers'
 import { createAdminApp } from '@proxy/admin/app'
 import { adminAssets } from '@proxy/admin/assets'
 import { openAdminServer } from '@proxy/admin/listen'
+import { revokeLoginAgain } from '@proxy/admin/login-again'
 import type { AdminServerFacts } from '@proxy/admin/reads'
 import { type AdminUiSettings, adminUiProblems } from '@proxy/config/admin'
 import { type InvalidAuthCause, type ServerConfig, UnusableProxyAuthError } from '@proxy/config/env'
@@ -469,6 +470,8 @@ class Proxy implements ProxyProcess {
     this.options.proxyAuth.set(next.proxyAuth)
     this.swapStats(next)
     this.running.config = next
+    // Logging in from the admin UI turned off: a flow that runs stops now, not on its next request.
+    if (!next.adminUi.allowLogin) revokeLoginAgain()
     this.options.logAs(next)
     logEffectiveConfig(next)
 

@@ -10,10 +10,10 @@ import type { Account } from '@proxy/admin/web/api'
 import { hourMinute, percent } from '@proxy/admin/web/format'
 
 /**
- * What a login's status is: disabled, paused by an operator, cooling after a failure, below its
- * quota reserve, or healthy.
+ * What a login's status is: a failing credential, disabled, paused by an operator, cooling after a
+ * failure, below its quota reserve, or healthy.
  */
-export type StatusKind = 'disabled' | 'paused' | 'cooling' | 'below' | 'ok'
+export type StatusKind = 'failing' | 'disabled' | 'paused' | 'cooling' | 'below' | 'ok'
 
 /** A login's status, as the table names it: the pill's word, and the line under it, if any. */
 interface LoginStatus {
@@ -35,6 +35,7 @@ export interface SortState {
 /** The filter chips: every login, or those of one status (a pause counts as a cooldown). */
 export const STATUS_FILTERS = [
   { id: 'all', label: 'All' },
+  { id: 'failing', label: 'Credential failing' },
   { id: 'below', label: 'Below reserve' },
   { id: 'cooling', label: 'In cooldown' },
   { id: 'disabled', label: 'Disabled' },
@@ -62,11 +63,12 @@ export const NO_FILTER: RowFilter = {
 
 /** How much a status ranks when sorting: a disabled login sorts last. */
 const STATUS_RANK: Readonly<Record<StatusKind, number>> = {
-  ok: 0,
-  below: 1,
-  cooling: 2,
-  paused: 3,
-  disabled: 4
+  failing: 0,
+  ok: 1,
+  below: 2,
+  cooling: 3,
+  paused: 4,
+  disabled: 5
 }
 
 /**
@@ -106,13 +108,29 @@ function liveStatus(
 }
 
 /**
- * Says where a login's status stands: disabled first, then a pause by an operator, then the
+ * Says what a login with a failing credential shows under its status: when it started failing and
+ * why, and that routing passes it over too when it is disabled.
+ *
+ * @param account - the login, whose credential fails
+ * @returns the line under its status
+ */
+function failingDetail(account: Account): string {
+  const { credential } = account
+  const reason = credential.lastFailure?.reason ?? 'unknown reason'
+  const since =
+    credential.failingSince === null ? '' : `since ${hourMinute(credential.failingSince)} · `
+  const disabled = isDisabled(account) ? 'disabled · ' : ''
+  return `${disabled}${since}${reason}`
+}
+
+/**
+ * Says where a login stands for routing: disabled first, then a pause by an operator, then the
  * login's own cooldown that lasts longest, then below its reserve, else healthy.
  *
  * @param account - the login
- * @returns its status
+ * @returns its routing status
  */
-export function statusOf(account: Account): LoginStatus {
+function routingStatus(account: Account): LoginStatus {
   if (isDisabled(account)) return { kind: 'disabled', text: 'disabled', detail: undefined }
   const cooldowns = account.cooldowns.toSorted((left, right) => right.until - left.until)
   const paused = cooldowns.find((cooldown) => cooldown.reason === 'paused')
@@ -129,6 +147,20 @@ export function statusOf(account: Account): LoginStatus {
     }
   }
   return liveStatus(account, cooldowns[0])
+}
+
+/**
+ * Says what a login's status is: a failing credential first, since routing still calls it and its
+ * requests fail (#484), then where it stands for routing.
+ *
+ * @param account - the login
+ * @returns its status
+ */
+export function statusOf(account: Account): LoginStatus {
+  if (account.credential.status === 'failing') {
+    return { kind: 'failing', text: 'credential failing', detail: failingDetail(account) }
+  }
+  return routingStatus(account)
 }
 
 /**
@@ -151,6 +183,7 @@ function chipOf(account: Account): Exclude<StatusFilter, 'all'> {
 export function chipCounts(accounts: readonly Account[]): Record<StatusFilter, number> {
   const counts: Record<StatusFilter, number> = {
     all: accounts.length,
+    failing: 0,
     below: 0,
     cooling: 0,
     disabled: 0,
@@ -161,13 +194,14 @@ export function chipCounts(accounts: readonly Account[]): Record<StatusFilter, n
 }
 
 /**
- * Says whether routing may call a login now: not disabled, paused or cooling.
+ * Says whether routing may call a login now: not disabled, paused or cooling. A failing credential
+ * does not stop routing from calling it.
  *
  * @param account - the login
  * @returns whether it is eligible
  */
 export function isEligible(account: Account): boolean {
-  const kind = statusOf(account).kind
+  const kind = routingStatus(account).kind
   return kind === 'ok' || kind === 'below'
 }
 

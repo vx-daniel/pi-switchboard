@@ -19,6 +19,14 @@ import { aliasDryRun } from '@proxy/admin/alias-dry-run'
 import { AliasBodySchema, changeAlias, removeAlias } from '@proxy/admin/aliases'
 import { notFound, type Refusal, type ReloadAnswer } from '@proxy/admin/answers'
 import { readBudgets, setBudget } from '@proxy/admin/budgets'
+import {
+  answerLoginAgain,
+  cancelLoginAgain,
+  loginNotAllowed,
+  readLoginAgain,
+  revokeLoginAgain,
+  startLoginAgain
+} from '@proxy/admin/login-again'
 import { testLogin } from '@proxy/admin/login-test'
 import {
   endCooldowns,
@@ -240,6 +248,18 @@ const PauseBodySchema = z.object({ minutes: z.number() }).strict()
 
 /** What ordering a provider's logins sends: every one of its logins, first called first. */
 const OrderBodySchema = z.object({ order: z.array(z.string().trim()).min(1) }).strict()
+
+/** The most a login-again answer may be: a pasted code or redirect address is far shorter. */
+const MAX_ANSWER_LENGTH = 8192
+
+/** What answering a login-again prompt sends (#484): the flow, the prompt, and the answer. */
+const LoginAgainAnswerSchema = z
+  .object({
+    flow: z.string().trim().min(1),
+    prompt: z.int(),
+    value: z.string().trim().min(1).max(MAX_ANSWER_LENGTH)
+  })
+  .strict()
 
 /** The API's request context. */
 type ApiContext = Context<AdminApiEnv>
@@ -463,6 +483,58 @@ function addLogins(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
 }
 
 /**
+ * Adds the login-again routes (#484): an editor starts logging an account login in again, reads
+ * the flow, answers pi's prompts, or cancels it. Each reads `adminUi.allowLogin` as the proxy runs
+ * at the moment it acts (the facts follow a reload once it commits), after any wait: while it is
+ * off, a start or an answer is refused, and a read or an answer stops a flow that runs. The reload
+ * itself stops the flow when it commits a config that turns the setting off.
+ *
+ * @param api - the API app
+ * @param deps - what the API reads with
+ */
+function addLoginAgain(api: Hono<AdminApiEnv>, deps: AdminApiDeps): void {
+  const allowed = (): boolean => deps.server.running.adminUi.allowLogin
+
+  api.post('/logins/:login/login-again', async (context) => {
+    const started = await startLoginAgain({
+      operator: context.get('session').login,
+      login: context.req.param('login'),
+      allowed,
+      now: deps.now()
+    })
+    if ('status' in started) return context.json(started.body, started.status)
+    return context.json(started)
+  })
+
+  api.get('/login-again', (context) => {
+    if (!allowed()) revokeLoginAgain()
+    return context.json(readLoginAgain(context.get('session').login, deps.now()))
+  })
+
+  api.post('/login-again/answer', async (context) => {
+    const body = await bodyOf(context, LoginAgainAnswerSchema)
+    // Read after the body: a reload may have turned the setting off while it arrived.
+    if (!allowed()) {
+      revokeLoginAgain()
+      const refusal = loginNotAllowed()
+      return context.json(refusal.body, refusal.status)
+    }
+    if (body === undefined) {
+      return invalidBody(context, 'Send { "flow": "…", "prompt": 1, "value": "…" }.')
+    }
+    const answered = answerLoginAgain({ operator: context.get('session').login, ...body })
+    if ('status' in answered) return context.json(answered.body, answered.status)
+    return context.json(answered)
+  })
+
+  api.delete('/login-again/:flow', (context) => {
+    const cancelled = cancelLoginAgain(context.get('session').login, context.req.param('flow'))
+    if ('status' in cancelled) return context.json(cancelled.body, cancelled.status)
+    return context.json(cancelled)
+  })
+}
+
+/**
  * Adds the budget routes (#366): the budgets, and an editor's change to one project's, or its
  * removal. Each write answers with the budgets after it. A project is URL-encoded in the path, as
  * a label may hold `/`.
@@ -630,6 +702,7 @@ export function createAdminApi(deps: AdminApiDeps): Hono<AdminApiEnv> {
   addReload(api, deps)
   addAliases(api, deps)
   addLogins(api, deps)
+  addLoginAgain(api, deps)
   addBudgets(api)
   addActivity(api)
   addOverview(api, { statsEnabled: deps.server.running.statsEnabled, now: deps.now })
