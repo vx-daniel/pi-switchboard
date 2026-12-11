@@ -115,7 +115,7 @@ function drawFailureDots(plot: UPlot): void {
 function axis(size?: number): UPlot.Axis {
   return {
     stroke: faded('--color-base-content', AXIS_PERCENT),
-    font: `${String(AXIS_FONT_PX)}px ${themeValue('--font-mono')}`,
+    font: `${String(AXIS_FONT_PX)}px ${themeValue('--font-sans')}`,
     grid: { stroke: faded('--color-line', GRID_PERCENT), width: 1 },
     ticks: { show: false },
     ...(size === undefined ? {} : { size })

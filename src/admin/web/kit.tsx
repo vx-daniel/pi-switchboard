@@ -1,8 +1,10 @@
 /**
- * The admin UI's building blocks, drawn after the redesign mock (`docs/design/admin-ui-mock.html`)
- * with daisyUI: the identity tones, the square icon badge, the panel with its head, the figure
- * tile, the status pill, the copyable ID chip and the window switch. Every page builds from these,
- * so a page looks like the mock by using them rather than by styling itself.
+ * The admin UI's building blocks, laid out after the redesign mock
+ * (`docs/design/admin-ui-mock.html`) in the Viaanix One UI kit's look
+ * (`docs/design/viaanix-ui-kit.html`), with daisyUI: the identity tones, the square icon badge,
+ * the panel with its head, the figure tile, the status pill, the copyable ID chip and the window
+ * switch. Every page builds from these, so a page looks right by using them rather than by
+ * styling itself. Selection is a tint with a border in its colour, never a bar on one edge.
  *
  * @packageDocumentation
  */
@@ -85,7 +87,7 @@ export function Panel(panel: {
 }): ReactElement {
   return (
     <section
-      className={`card min-w-0 rounded-box border border-line bg-base-300 ${panel.className ?? ''}`}
+      className={`card min-w-0 rounded-box border border-line bg-base-100 ${panel.className ?? ''}`}
     >
       <div className="card-body gap-0 p-4">
         <header className="mb-3.5 flex items-start gap-3">
@@ -93,7 +95,7 @@ export function Panel(panel: {
             <ToneIcon icon={panel.icon} tone={panel.tone} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold">{panel.title}</h2>
+            <h2 className="text-[15px] font-bold">{panel.title}</h2>
             {panel.sub === undefined ? null : (
               <p className="mt-0.5 text-[12.5px] text-base-content/60">{panel.sub}</p>
             )}
@@ -158,7 +160,7 @@ export function StatTile(tile: {
         )}
       </span>
       <span
-        className={`font-mono text-2xl font-semibold tracking-tight whitespace-nowrap ${FIGURE_CLASSES[tile.look ?? 'plain']}`}
+        className={`font-id text-[28px] leading-9 font-bold tracking-tight whitespace-nowrap ${FIGURE_CLASSES[tile.look ?? 'plain']}`}
       >
         {tile.value}
         {tile.unit === undefined ? null : (
@@ -172,7 +174,7 @@ export function StatTile(tile: {
       )}
     </>
   )
-  const frame = 'grid min-w-0 gap-1.5 rounded-box border border-line bg-base-300 px-4 py-3.5'
+  const frame = 'grid min-w-0 gap-1.5 rounded-box border border-line bg-base-100 px-4 py-3.5'
   if (tile.href === undefined) {
     return (
       <div className={frame} title={tile.title}>
@@ -277,7 +279,7 @@ export function CopyButton(copy: {
       className={
         compact
           ? 'btn btn-ghost btn-xs btn-square size-5 min-h-0 text-base-content/60 hover:text-base-content'
-          : 'btn btn-sm border-line bg-raise'
+          : 'btn btn-sm border-line-strong bg-base-100'
       }
       onClick={() => {
         void copyText(copy.text).then(setNote)
@@ -299,7 +301,7 @@ export function CopyButton(copy: {
  */
 export function Chip(chip: { readonly text: string; readonly copy?: boolean }): ReactElement {
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-field border border-line bg-raise py-1 pr-2 pl-2.5 font-mono text-xs">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-field border border-line bg-raise py-1 pr-2 pl-2.5 font-id text-xs">
       <span className="truncate">{chip.text}</span>
       {chip.copy === false ? null : <CopyButton text={chip.text} label={chip.text} compact />}
     </span>
@@ -327,7 +329,7 @@ export function Segmented<T extends string>(segmented: {
     <div
       role="group"
       aria-label={segmented.label}
-      className="tabs tabs-box tabs-sm shrink-0 rounded-full border border-line bg-base-200 p-1"
+      className="tabs tabs-box tabs-sm shrink-0 rounded-[10px] border border-line-strong bg-base-200 p-[3px]"
     >
       {segmented.options.map((option) => {
         const picked = option.value === segmented.value
@@ -336,7 +338,7 @@ export function Segmented<T extends string>(segmented: {
             key={option.value}
             type="button"
             aria-pressed={picked}
-            className={`tab h-7 rounded-full px-3 text-[13px] font-medium ${picked ? 'tab-active bg-primary/20! text-base-content' : 'text-base-content/70'}`}
+            className={`tab h-8 rounded-[7px] px-3 text-[13px] font-semibold ${picked ? 'tab-active bg-base-100! text-base-content shadow-sm' : 'text-base-content/70'}`}
             onClick={() => {
               segmented.onPick(option.value)
             }}

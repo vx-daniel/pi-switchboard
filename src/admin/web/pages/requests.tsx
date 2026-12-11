@@ -101,7 +101,7 @@ function RequestLine(line: {
   const alias = chat?.alias ?? ''
   return (
     <tr className="hover:bg-raise">
-      <td className="font-mono text-[12.5px] whitespace-nowrap">
+      <td className="font-id text-[12.5px] whitespace-nowrap">
         <button
           type="button"
           className="link link-hover"
@@ -119,18 +119,16 @@ function RequestLine(line: {
       </td>
       <td>{alias === '' ? null : <Chip text={alias} copy={false} />}</td>
       <td className="max-w-[320px]">
-        <div className="truncate font-mono text-[12.5px]">{chat?.model ?? '—'}</div>
-        <div className="truncate font-mono text-[11.5px] text-base-content/50">
+        <div className="truncate font-id text-[12.5px]">{chat?.model ?? '—'}</div>
+        <div className="truncate font-id text-[11.5px] text-base-content/50">
           {request.method} {request.path}
           {chat !== undefined && chat.attempt > 1 ? ` · attempt ${String(chat.attempt)}` : ''}
         </div>
       </td>
-      <td className="font-mono text-[12.5px]">{login ?? '—'}</td>
-      <td className="font-mono text-[12.5px]">{chat?.project ?? '—'}</td>
-      <td className="text-right font-mono text-[12.5px] whitespace-nowrap">
-        {duration(elapsedMs)}
-      </td>
-      <td className="text-right font-mono text-[12.5px] whitespace-nowrap">
+      <td className="font-id text-[12.5px]">{login ?? '—'}</td>
+      <td className="font-id text-[12.5px]">{chat?.project ?? '—'}</td>
+      <td className="text-right font-id text-[12.5px] whitespace-nowrap">{duration(elapsedMs)}</td>
+      <td className="text-right font-id text-[12.5px] whitespace-nowrap">
         {chat?.usage === undefined ? '—' : dollars(chat.usage.costUsd)}
       </td>
     </tr>
@@ -173,7 +171,7 @@ function EventLine(line: { readonly row: EventRow }): ReactElement {
   const { event } = line.row
   return (
     <tr>
-      <td className="font-mono text-xs whitespace-nowrap">{clock(event.at)}</td>
+      <td className="font-id text-xs whitespace-nowrap">{clock(event.at)}</td>
       <td className={`text-xs ${EVENT_TONE[event.level]}`}>{event.text}</td>
     </tr>
   )

@@ -100,8 +100,9 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
-    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/inter": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@limegrass/eslint-plugin-import-alias": "^1.6.1",
     "@logtape/lint": "^2.4.1",
     "@tailwindcss/vite": "^4.3.5",

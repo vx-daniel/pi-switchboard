@@ -32,7 +32,7 @@ export function Loading(): ReactElement {
 export function Failure(failure: { readonly error: Error }): ReactElement {
   if (failure.error instanceof NotSignedInError) {
     return (
-      <div role="alert" className="alert alert-warning">
+      <div role="alert" className="alert alert-warning alert-soft">
         <span>Your session has ended.</span>
         <a className="btn btn-sm" href="/admin/auth/sign-in">
           Sign in again
@@ -41,7 +41,7 @@ export function Failure(failure: { readonly error: Error }): ReactElement {
     )
   }
   return (
-    <div role="alert" className="alert alert-error">
+    <div role="alert" className="alert alert-error alert-soft">
       <span>{failure.error.message}</span>
     </div>
   )

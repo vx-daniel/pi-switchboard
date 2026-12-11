@@ -51,7 +51,7 @@ export function QuotaCell(cell: { readonly account: Account; readonly now: numbe
     <div className="flex min-w-[190px] flex-col gap-1">
       {report.windows.map((window) => (
         <div key={window.name} className="flex items-center gap-2 text-xs">
-          <span className="shrink-0 font-mono whitespace-nowrap text-base-content/60">
+          <span className="shrink-0 font-id whitespace-nowrap text-base-content/60">
             {window.name}
           </span>
           <progress
@@ -59,10 +59,10 @@ export function QuotaCell(cell: { readonly account: Account; readonly now: numbe
             value={Math.round(window.used * PROGRESS_MAX)}
             max={PROGRESS_MAX}
           />
-          <span className="font-mono whitespace-nowrap">{percent(window.used)}</span>
+          <span className="font-id whitespace-nowrap">{percent(window.used)}</span>
           {window.resetsAt === undefined ? null : (
             <span
-              className="font-mono whitespace-nowrap text-base-content/60"
+              className="font-id whitespace-nowrap text-base-content/60"
               title={`resets ${until(window.resetsAt, now)}`}
             >
               {compactDuration(window.resetsAt - now)}

@@ -108,7 +108,7 @@ export function RouterPage(page: PageView): ReactElement {
             </span>
           </p>
           {data.modelsJsonError === null ? null : (
-            <div role="alert" className="alert alert-warning">
+            <div role="alert" className="alert alert-warning alert-soft">
               models.json: {data.modelsJsonError}
             </div>
           )}

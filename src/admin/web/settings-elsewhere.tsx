@@ -82,7 +82,7 @@ export function ElsewhereSection(section: {
         tone="slate"
         title="Edited elsewhere"
         sub="config fields with their own screen"
-        actions={<span className="badge badge-sm font-mono">{fields.length}</span>}
+        actions={<span className="badge badge-sm font-id">{fields.length}</span>}
       >
         {fields.map((field) => (
           <div

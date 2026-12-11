@@ -179,7 +179,7 @@ function ProxyFacts(facts: { readonly status: Status }): ReactElement {
       <span className="flex items-center gap-2 text-[13px] text-base-content/80">
         <span
           aria-hidden="true"
-          className="size-2 rounded-full bg-success shadow-[0_0_8px_rgba(158,206,106,0.7)]"
+          className="size-2 rounded-full bg-success ring-3 ring-success/20"
         />
         proxy up · :{portOf(status.address)}
       </span>
@@ -188,7 +188,7 @@ function ProxyFacts(facts: { readonly status: Status }): ReactElement {
       </Pill>
       <span
         aria-hidden="true"
-        className="hidden min-w-[66px] text-right font-mono text-[12.5px] text-base-content/60 sm:inline"
+        className="hidden min-w-[66px] text-right font-id text-[12.5px] text-base-content/60 sm:inline"
       >
         {hourMinute(now)}
       </span>
@@ -221,7 +221,7 @@ function TopBar(bar: { readonly page: PageId; readonly session: Session }): Reac
         <div className="grid min-w-48 flex-1 gap-1.5">
           <ToneIcon icon={page.icon} tone={page.tone} size="lg" />
           <div className="min-w-0">
-            <h1 className="text-[17px] font-semibold tracking-tight">{page.title}</h1>
+            <h1 className="text-[22px] leading-7 font-bold">{page.title}</h1>
             <p className="mt-px truncate text-[13px] text-base-content/60">{page.subtitle}</p>
           </div>
         </div>
@@ -293,7 +293,7 @@ export function Shell(shell: { readonly session: Session }): ReactElement {
     editor: shell.session.role === 'editor'
   }
   return (
-    <div className="drawer h-screen bg-base-100 lg:drawer-open">
+    <div className="drawer h-screen bg-base-200 lg:drawer-open">
       <input
         ref={drawer}
         id={DRAWER_ID}

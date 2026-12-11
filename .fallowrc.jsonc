@@ -44,7 +44,8 @@
     "@tanstack/react-query",
     "uplot",
     "daisyui",
-    "@fontsource/ibm-plex-sans",
+    "@fontsource/inter",
+    "@fontsource/plus-jakarta-sans",
     "@fontsource/jetbrains-mono"
   ],
 

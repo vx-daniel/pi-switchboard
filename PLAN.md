@@ -2040,7 +2040,9 @@ terminal console. React with Tailwind CSS 4 and daisyUI 5, as j5's dashboard use
 (`Viaanix/number-5` `packages/dashboard`); TanStack Query (and `EventSource` for live requests),
 daisyUI tables, a small hash router and uPlot for the stats timeline. Built by Vite and served by
 Hono as static files from the proxy's own package: no second server, no CDN. It is drawn as the
-redesign mock (`docs/design/admin-ui-mock.html`) in daisyUI, never the mock's own CSS: a rail of
+redesign mock (`docs/design/admin-ui-mock.html`) in daisyUI, never the mock's own CSS, in the
+look of the Viaanix One UI kit (`docs/design/viaanix-ui-kit.html`; light and dark by the system's
+preference, selection and banners bordered in their color rather than barred on one edge): a rail of
 the pages in groups (Operate: Overview, Requests; Route: Router, Accounts; Understand: Stats,
 Doctor; Setup: Connect, Activity, Settings), each with its tone icon and an attention count; a
 top bar with the page's title, the proxy's port, proxy auth, the time and who is signed in; and

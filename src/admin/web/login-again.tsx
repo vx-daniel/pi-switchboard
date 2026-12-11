@@ -204,7 +204,7 @@ export function LoginAgainSection(section: {
               {controls.howTo}
             </p>
             <div className="flex items-start gap-2">
-              <code className="block min-w-0 flex-1 rounded-field bg-base-200 p-3 font-mono text-xs break-all">
+              <code className="block min-w-0 flex-1 rounded-field bg-base-300 p-3 font-mono text-xs break-all">
                 {controls.command}
               </code>
               <CopyButton text={controls.command} label="the console command" />
@@ -408,7 +408,7 @@ function SignInDetails(info: { readonly flow: LoginAgainView }): ReactElement {
       )}
       {flow.deviceCode === null ? null : (
         <p>
-          Enter the code <code className="font-mono text-base">{flow.deviceCode.userCode}</code> at{' '}
+          Enter the code <code className="font-id text-base">{flow.deviceCode.userCode}</code> at{' '}
           <a
             className="link break-all"
             href={flow.deviceCode.verificationUri}

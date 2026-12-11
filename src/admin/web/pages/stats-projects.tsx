@@ -109,7 +109,7 @@ function ProjectRow(row: {
   return (
     <li className="flex flex-col gap-2 border-b border-line/55 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[12.5px]">{project.project}</span>
+        <span className="font-id text-[12.5px]">{project.project}</span>
         <Pill kind={state.kind} dot={state.kind !== 'mute'}>
           {state.words}
         </Pill>

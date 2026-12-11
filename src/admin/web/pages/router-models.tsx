@@ -52,10 +52,10 @@ export function ModelsCatalogue(view: { readonly models: Models }): ReactElement
       >
         {models.models.map((model) => (
           <tr key={`${model.provider}/${model.id}`}>
-            <td className="font-mono text-xs">{model.id}</td>
+            <td className="font-id text-xs">{model.id}</td>
             <td>{model.provider}</td>
             <td>{model.context_window === undefined ? '' : tokens(model.context_window)}</td>
-            <td className="font-mono text-xs">{priceOf(model)}</td>
+            <td className="font-id text-xs">{priceOf(model)}</td>
             <td>
               <div className="flex flex-wrap gap-1">
                 {model.reasoning_efforts.map((effort) => (

@@ -8,13 +8,11 @@
 
 import type { ReactElement, ReactNode } from 'react'
 
-/** The mock's table look, laid over daisyUI's `table`. */
+/** The Viaanix One kit's table look (shaded headings, 44 px rows), laid over daisyUI's `table`. */
 const TABLE_CLASS =
-  'table table-sm min-w-[640px] text-[13.5px] ' +
-  '[&_th]:border-b [&_th]:border-line [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:tracking-[0.08em] [&_th]:whitespace-nowrap [&_th]:text-base-content/60 [&_th]:uppercase ' +
-  '[&_td]:border-b [&_td]:border-line/55 [&_td]:px-2.5 [&_td]:py-2 ' +
-  '[&_tr:last-child_td]:border-b-0 ' +
-  '[&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0'
+  'table table-sm min-w-[640px] text-sm ' +
+  '[&_th]:h-10 [&_th]:bg-raise [&_th]:px-3 [&_th]:py-0 [&_th]:text-[11px] [&_th]:font-bold [&_th]:tracking-[0.06em] [&_th]:whitespace-nowrap [&_th]:text-base-content/60 [&_th]:uppercase ' +
+  '[&_tr]:border-0 [&_td]:h-11 [&_td]:border-t [&_td]:border-line [&_td]:px-3 [&_td]:py-1.5'
 
 /**
  * Shows a table.
@@ -22,11 +20,11 @@ const TABLE_CLASS =
  * @param table - its headings and rows
  * @param table.headings - the column headings, `''` for a column without one; a heading may be a
  *   node, such as a sort button, which takes the headings' look
- * @param table.numeric - the columns that hold figures, right-aligned in mono, by index
+ * @param table.numeric - the columns that hold figures, right-aligned in tabular figures, by index
  * @param table.sort - the column the rows are sorted by, and which way, for assistive technology
  * @param table.sort.column - the column, by index
  * @param table.sort.direction - `ascending` or `descending`
- * @param table.children - the rows (`<tr>`); a figure cell carries `text-right font-mono` itself
+ * @param table.children - the rows (`<tr>`); a figure cell carries `text-right font-id` itself
  * @returns the table
  */
 export function DataTable(table: {
@@ -36,7 +34,7 @@ export function DataTable(table: {
   readonly children: ReactNode
 }): ReactElement {
   return (
-    <div className="-mx-1 overflow-x-auto px-1">
+    <div className="overflow-x-auto rounded-[10px] border border-line">
       <table className={TABLE_CLASS}>
         <thead>
           <tr>

@@ -181,11 +181,11 @@ function Provenance(tags: { readonly setting: Setting }): ReactElement {
   const names = sourceNames(setting)
   return (
     <div className="flex flex-wrap gap-1.5">
-      <span className="badge badge-ghost badge-sm font-mono">
+      <span className="badge badge-ghost badge-sm font-id">
         {setting.applies === 'restart' ? 'restart' : 'next request'}
       </span>
       {names.length === 0 ? null : (
-        <span className="badge badge-outline badge-sm font-mono">{names.join(' · ')}</span>
+        <span className="badge badge-sm border-line bg-raise font-mono">{names.join(' · ')}</span>
       )}
       {setting.override === undefined ? null : (
         <span className="badge badge-warning badge-soft badge-sm">set by {setting.override}</span>
@@ -306,7 +306,7 @@ export function SettingRow(row: {
       id={settingRowId(setting.key)}
       tabIndex={-1}
       aria-current={row.named ? 'location' : undefined}
-      className={`grid items-start gap-x-3 gap-y-2 py-3.5 outline-none aria-[current]:bg-primary/10 ${wide ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(0,1fr)_auto]'} ${ROW_STATE[state]}`}
+      className={`grid items-start gap-x-3 gap-y-2 py-3.5 outline-none aria-[current]:rounded-field aria-[current]:bg-primary/10 aria-[current]:px-3 aria-[current]:ring-1 aria-[current]:ring-primary/60 ${wide ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(0,1fr)_auto]'} ${ROW_STATE[state]}`}
     >
       <span className={wide ? 'row-span-2 -mt-0.5' : '-mt-0.5'}>
         <ToneIcon
