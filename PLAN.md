@@ -1342,7 +1342,11 @@ Supported subset:
     `multipleOf`, `const`
   - `boolean`: `const`
   - `array`: `minItems`, `maxItems`, `uniqueItems`
-  - `object`: `minProperties`, `maxProperties`, `additionalProperties` (boolean)
+  - `object`: `minProperties`, `maxProperties`, `additionalProperties` (a boolean, or a schema of
+    this subset, checked like any other node at `<path>.additionalProperties`: a typed map, as
+    Playwright MCP's `browser_drop` declares; refused before #489, which failed every request
+    offering the tool). pi's strict subset takes no typed map, so a `strict: true` tool with one
+    goes without strict, as for any schema outside that subset (see #44 below)
 - keyword values are checked by kind only: lengths and counts are non-negative integers, bounds
   are finite numbers, `pattern`/`format`/annotations are strings, flags are booleans, `examples`
   is an array. `const` is not checked against the node's type, and `pattern` is not compiled: a
@@ -1358,7 +1362,6 @@ Rejected (`422`, naming the keyword and its path; logged as a warning with the t
 - `if` / `then` / `else`
 - `patternProperties`
 - `not`
-- `additionalProperties` as a schema object
 - recursive schemas
 - non-string enum values
 - any other keyword (e.g. `x-*` extensions, OpenAPI `nullable`, `propertyNames`), or a supported
@@ -1434,9 +1437,9 @@ and logged, and any other keyword is rejected with `422` (see "Tool schema polic
 whose schemas use keywords outside the subset, which used to be silently dropped, now get a
 `422`.
 
-pi decides what each provider receives. For Anthropic it sends only the top-level `properties`
-and `required`, so a top-level `additionalProperties` does not reach Anthropic; nested schemas
-pass through unchanged. Google receives the schema as `parametersJsonSchema` (full JSON Schema).
+pi decides what each provider receives. For Anthropic it sends the top-level `properties`,
+`required` and `additionalProperties`; nested schemas pass through unchanged. Google receives the
+schema as `parametersJsonSchema` (full JSON Schema).
 
 ### `parallel_tool_calls` — resolved
 

@@ -138,6 +138,30 @@ describe('tool parameter schemas', () => {
     ])
   })
 
+  // Catches #489: a typed map (`additionalProperties` as a schema, as Playwright MCP's
+  // `browser_drop` declares) refused with 422, failing every request that offers the tool, or
+  // rewritten on its way upstream. pi's strict subset has no typed maps, so the strict tool goes
+  // without strict rather than failing.
+  test('a schema-valued additionalProperties reaches the provider as written', async () => {
+    const parameters = {
+      type: 'object',
+      properties: {
+        data: {
+          anyOf: [{ type: 'object', additionalProperties: { type: 'string' } }, { type: 'null' }]
+        }
+      }
+    }
+    const response = await chatWithTool(parameters)
+
+    expect(response.status).toBe(HTTP_OK)
+    expect(lastUpstreamTools()).toEqual([
+      {
+        type: 'function',
+        function: { name: 'get_weather', description: 'Weather', parameters, strict: false }
+      }
+    ])
+  })
+
   // Catches a `$schema` declaration (zod-to-json-schema adds one to every schema) being sent
   // upstream, rejected, or dropped without a trace an operator can find.
   test('$schema is dropped, and the drop is logged at debug', async () => {
