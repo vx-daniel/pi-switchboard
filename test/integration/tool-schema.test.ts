@@ -140,8 +140,7 @@ describe('tool parameter schemas', () => {
 
   // Catches #489: a typed map (`additionalProperties` as a schema, as Playwright MCP's
   // `browser_drop` declares) refused with 422, failing every request that offers the tool, or
-  // rewritten on its way upstream. pi's strict subset has no typed maps, so the strict tool goes
-  // without strict rather than failing.
+  // rewritten on its way upstream.
   test('a schema-valued additionalProperties reaches the provider as written', async () => {
     const parameters = {
       type: 'object',
@@ -150,6 +149,28 @@ describe('tool parameter schemas', () => {
           anyOf: [{ type: 'object', additionalProperties: { type: 'string' } }, { type: 'null' }]
         }
       }
+    }
+    const response = await chatWithTool(parameters)
+
+    expect(response.status).toBe(HTTP_OK)
+    expect(lastUpstreamTools()).toEqual([
+      {
+        type: 'function',
+        function: { name: 'get_weather', description: 'Weather', parameters, strict: false }
+      }
+    ])
+  })
+
+  // Catches a typed map sent with `strict: true` (pi's strict rewrite has no typed maps, so the
+  // provider would get a schema it cannot honor) or failing the request, instead of the tool
+  // going without strict. The union above would go without strict on its own (pi's strict subset
+  // has no object unions), so this map stands alone; with `additionalProperties: false` in its
+  // place the tool stays strict (first test).
+  test('a strict tool with a typed map goes without strict', async () => {
+    const parameters = {
+      type: 'object',
+      properties: { labels: { type: 'object', additionalProperties: { type: 'string' } } },
+      required: ['labels']
     }
     const response = await chatWithTool(parameters)
 
