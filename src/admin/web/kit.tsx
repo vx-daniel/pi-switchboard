@@ -90,11 +90,12 @@ export function Panel(panel: {
       className={`card min-w-0 rounded-box border border-line bg-base-100 ${panel.className ?? ''}`}
     >
       <div className="card-body gap-0 p-4">
-        <header className="mb-3.5 flex items-start gap-3">
+        {/* The actions wrap under the title on a narrow screen rather than squeeze it to nothing. */}
+        <header className="mb-3.5 flex flex-wrap items-start gap-3">
           <span className="-mt-0.5">
             <ToneIcon icon={panel.icon} tone={panel.tone} />
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-40 flex-1">
             <h2 className="text-[15px] font-bold">{panel.title}</h2>
             {panel.sub === undefined ? null : (
               <p className="mt-0.5 text-[12.5px] text-base-content/60">{panel.sub}</p>

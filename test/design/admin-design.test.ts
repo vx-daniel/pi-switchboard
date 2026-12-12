@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { createSealer } from '@proxy/admin/sealed'
+import { isRecord } from '@proxy/utils/guards'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
 
@@ -35,8 +36,8 @@ import {
   textChunks
 } from '../fixtures/mock-provider'
 import { designChromium, platformEnv } from '../fixtures/platform-env'
-import { edgeBars, lowContrast } from './kit-rules'
-import { auditPage } from './page-audit'
+import { edgeBars, lowContrast, rgbOf, strongestContrast } from './kit-rules'
+import { auditPage, axisPixels } from './page-audit'
 
 /** The built proxy the browser is pointed at. */
 const ENTRY = 'dist/index.mjs'
@@ -58,18 +59,32 @@ const SETTLE_MS = 800
 /** A browser test's budget: each page loads the built bundle and draws its charts. */
 const BROWSER_TEST_MS = 60_000
 
-/** The pages, by the address's hash. */
+/**
+ * The pages, by the address's hash, each with a text only that page shows once its reads have
+ * landed with the seeded data: a populated row or panel, never its empty state.
+ */
 const PAGES = [
-  'overview',
-  'requests',
-  'router',
-  'accounts',
-  'stats',
-  'doctor',
-  'connect',
-  'activity',
-  'settings'
+  ['overview', 'Where traffic went'],
+  ['requests', 'design/echo'],
+  ['router', 'design/echo'],
+  ['accounts', 'design-2'],
+  ['stats', 'By model'],
+  ['doctor', 'Findings'],
+  ['connect', 'Base URL'],
+  ['activity', 'Audit trail'],
+  ['settings', 'Config file']
 ] as const
+/** The seeded chats, and the status each must get: two answered, one failing, one refused. */
+const SEED = [
+  ['main', 200],
+  ['main', 200],
+  ['design/broken', 502],
+  ['design/locked', 502]
+] as const
+/** What the failing-login banner says, over every page once the refused chat is seen. */
+const BANNER = 'its credential fails'
+/** How long the stats get to record the seed: the recorder writes every 5 s. */
+const STATS_TIMEOUT_MS = 15_000
 /** The kit's colours a page is checked against, per theme, as the browser reports them. */
 const KIT = {
   light: { page: 'rgb(244, 246, 251)', surface: 'rgb(255, 255, 255)' },
@@ -81,6 +96,8 @@ const RAIL = KIT.dark.surface
 const PRIMARY_BUTTON = { background: '0,112,221', text: '255,255,255' }
 /** A 1 px ring (Tailwind's `ring-1`), which the browser may report a hair under 1 px. */
 const ONE_PX_RING = /0px 0px 0px (?:0\.9\d*|1)px/u
+/** WCAG AA's contrast for normal text: the chart's 10 px labels are normal text. */
+const NORMAL_TEXT = 4.5
 /** The widths checked: a desktop, and a phone where the rail becomes a drawer. */
 const WIDE = 1440
 const NARROW = 420
@@ -120,8 +137,9 @@ async function waitUntilServed(url: string): Promise<void> {
  *
  * @param apiUrl - the API listener's origin
  * @param model - the model or alias to ask
+ * @returns the HTTP status the proxy answered with
  */
-async function chat(apiUrl: string, model: string): Promise<void> {
+async function chat(apiUrl: string, model: string): Promise<number> {
   const response = await fetch(`${apiUrl}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-switchboard-project': 'webapp' },
@@ -129,6 +147,32 @@ async function chat(apiUrl: string, model: string): Promise<void> {
   })
   // Read to its end, so the request is over before the pages load.
   await response.arrayBuffer()
+  return response.status
+}
+
+/**
+ * Waits until the stats hold the seeded chats, so Stats and Overview show them, not their empty
+ * state.
+ *
+ * @param apiUrl - the API listener's origin
+ * @param count - how many requests the stats must hold
+ */
+async function waitForStats(apiUrl: string, count: number): Promise<void> {
+  const deadline = Date.now() + STATS_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const usage: unknown = await (await fetch(`${apiUrl}/v1/switchboard/usage`)).json()
+    const timeline = isRecord(usage) && Array.isArray(usage['timeline']) ? usage['timeline'] : []
+    const requests = timeline.reduce<number>(
+      (sum, bucket) =>
+        sum + (isRecord(bucket) && typeof bucket['requests'] === 'number' ? bucket['requests'] : 0),
+      0
+    )
+    if (requests >= count) return
+    await sleep(READY_POLL_MS)
+  }
+  throw new Error(
+    `the stats did not record ${String(count)} requests within ${String(STATS_TIMEOUT_MS)} ms`
+  )
 }
 
 /**
@@ -159,16 +203,39 @@ async function signedIn(
 }
 
 /**
- * Opens a page of the admin UI, and waits for the top bar and the page's reads.
+ * Opens a page of the admin UI, and waits for its seeded content, the failing-login banner and
+ * the fonts.
  *
  * @param page - the browser page
  * @param hash - the address's hash, without `#/`
+ * @param landmark - a text the page shows once its reads have landed, if any to wait for
  */
-async function open(page: Page, hash: string): Promise<void> {
+async function open(page: Page, hash: string, landmark?: string): Promise<void> {
   // A new query each time: the hash alone would keep the page that is open.
   await page.goto(`${adminUrl}/admin/?v=${String(Date.now())}#/${hash}`)
   await page.getByRole('button', { name: 'Sign out' }).waitFor()
+  if (landmark !== undefined) {
+    // Visible only: a filter's `<option>` carries the same text, hidden in its closed list.
+    await page.locator('main').getByText(landmark).filter({ visible: true }).first().waitFor()
+  }
+  await page.getByText(BANNER).first().waitFor()
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  // Charts and transitions settle after the data lands.
   await page.waitForTimeout(SETTLE_MS)
+}
+
+/**
+ * The strongest contrast the traffic chart's axis labels reach against the panel: their solid
+ * strokes, where a label is drawn at full colour.
+ *
+ * @param page - the browser page, showing a chart
+ * @param scheme - the theme the panel is drawn in
+ * @returns the ratio
+ */
+async function axisLabelContrast(page: Page, scheme: 'light' | 'dark'): Promise<number> {
+  return strongestContrast(await page.evaluate(axisPixels), rgbOf(KIT[scheme].surface))
 }
 
 /**
@@ -254,7 +321,14 @@ beforeAll(async () => {
   await waitUntilServed(`${apiUrl}/healthz`)
   await waitUntilServed(`${adminUrl}/admin/`)
   // Two answered, one the upstream fails, and one it refuses the credential of: a banner over every page.
-  for (const model of ['main', 'main', 'design/broken', 'design/locked']) await chat(apiUrl, model)
+  const statuses: number[] = []
+  for (const [model] of SEED) statuses.push(await chat(apiUrl, model))
+  // A seed that went wrong would turn every populated check below into an empty-state check.
+  const expected = SEED.map(([, status]) => status)
+  if (statuses.join() !== expected.join()) {
+    throw new Error(`the seeded chats answered ${statuses.join()}, not ${expected.join()}`)
+  }
+  await waitForStats(apiUrl, SEED.length)
   browser = await chromium.launch(designChromium())
   cleanups.push(async () => browser.close())
 }, READY_TIMEOUT_MS * 2)
@@ -293,21 +367,22 @@ describe.each(['light', 'dark'] as const)('the %s theme', (scheme) => {
     // marked by a bar on one edge, text too faint to read, or a request that failed.
     test.each(PAGES)(
       '#/%s follows the kit',
-      async (hash) => {
+      async (hash, landmark) => {
         failed.length = 0
-        await open(page, hash)
+        await open(page, hash, landmark)
         await page.screenshot({ path: `${SCREENSHOTS}/${scheme}-${String(width)}-${hash}.png` })
         const audit = await page.evaluate(auditPage)
 
         expect({
           page: audit.pageBackground,
-          panel: audit.panelBackground,
+          panels: audit.panelBackgrounds,
           rail: audit.railBackground
-        }).toEqual({ page: KIT[scheme].page, panel: KIT[scheme].surface, rail: RAIL })
+        }).toEqual({ page: KIT[scheme].page, panels: [KIT[scheme].surface], rail: RAIL })
         expect(audit.bodyFont).toMatch(/^Inter\b/u)
         expect(audit.titleFont).toMatch(/^"?Plus Jakarta Sans\b/u)
         expect(audit.loadedFonts).toEqual(expect.arrayContaining(['Inter', 'Plus Jakarta Sans']))
         expect(audit.overflowX).toBeLessThanOrEqual(0)
+        expect(audit.squeezedHeadings).toEqual([])
         expect(edgeBars(audit.elements)).toEqual([])
         expect(lowContrast(audit.elements)).toEqual([])
         expect(failed).toEqual([])
@@ -367,6 +442,29 @@ describe.each(['light', 'dark'] as const)('the %s theme', (scheme) => {
         await expect
           .poll(async () => setting.evaluate((named) => getComputedStyle(named).boxShadow))
           .toMatch(ONE_PX_RING)
+      } finally {
+        await context.close()
+      }
+    },
+    BROWSER_TEST_MS
+  )
+
+  // Catches the traffic chart's axis labels too faint to read (the canvas is out of the DOM text
+  // check's reach), or left in the old theme's colours when the system switches scheme with the
+  // chart open: a canvas keeps the colours it was drawn with until it is drawn again.
+  test(
+    'the traffic chart’s labels are readable, and follow a change of scheme',
+    async () => {
+      const other = scheme === 'light' ? 'dark' : 'light'
+      const { context, page } = await signedIn(scheme, WIDE)
+      try {
+        await open(page, 'overview', 'Where traffic went')
+        expect(await axisLabelContrast(page, scheme)).toBeGreaterThanOrEqual(NORMAL_TEXT)
+        await page.emulateMedia({ colorScheme: other })
+        await expect
+          .poll(async () => axisLabelContrast(page, other))
+          .toBeGreaterThanOrEqual(NORMAL_TEXT)
+        await page.screenshot({ path: `${SCREENSHOTS}/${scheme}-to-${other}-chart.png` })
       } finally {
         await context.close()
       }

@@ -184,5 +184,5 @@
    show there. */
 .modal-box,
 .dropdown-content {
-  border-color: var(--color-line-strong);
+  border: var(--border) solid var(--color-line-strong);
 }

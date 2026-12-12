@@ -48,8 +48,8 @@ export interface DrawnElement {
 export interface PageAudit {
   /** The page's ground: the shell's background colour, as `rgb(…)`. */
   readonly pageBackground: string
-  /** The first panel's background colour. */
-  readonly panelBackground: string
+  /** The distinct background colours of the page's panels. */
+  readonly panelBackgrounds: readonly string[]
   /** The rail's background colour. */
   readonly railBackground: string
   /** The body's font family list. */
@@ -60,8 +60,38 @@ export interface PageAudit {
   readonly loadedFonts: readonly string[]
   /** How far the document scrolls sideways, in pixels; 0 or less when it does not. */
   readonly overflowX: number
+  /** Headings with text but no width, squeezed out by what sits beside them. */
+  readonly squeezedHeadings: readonly string[]
   /** Every visible element. */
   readonly elements: readonly DrawnElement[]
+}
+
+/**
+ * Reads the distinct colours drawn in the traffic chart's left strip, where its requests axis
+ * writes its labels: what a reader sees of them, since a canvas's text is out of the DOM's reach.
+ *
+ * @remarks
+ * Pixels nothing was drawn on are left out; the panel shows through there.
+ *
+ * @returns each distinct colour, empty when no chart is drawn
+ */
+export function axisPixels(): Rgba[] {
+  const CHANNEL_MAX = 255
+  const CHANNELS = 4
+  const STRIP_CSS_PX = 40
+  const canvas = document.querySelector<HTMLCanvasElement>('.uplot canvas')
+  const context = canvas?.getContext('2d')
+  if (canvas === null || context === null || context === undefined) return []
+  const scale = canvas.width / canvas.clientWidth
+  const { data } = context.getImageData(0, 0, Math.round(STRIP_CSS_PX * scale), canvas.height)
+  const seen = new Map<string, Rgba>()
+  for (let offset = 0; offset < data.length; offset += CHANNELS) {
+    const [red = 0, green = 0, blue = 0, alpha = 0] = data.subarray(offset, offset + CHANNELS)
+    if (alpha > 0) {
+      seen.set(`${red},${green},${blue},${alpha}`, [red, green, blue, alpha / CHANNEL_MAX])
+    }
+  }
+  return [...seen.values()]
 }
 
 /**
@@ -148,7 +178,13 @@ export function auditPage(): PageAudit {
   const title = document.querySelector('h1')
   return {
     pageBackground: background('.drawer'),
-    panelBackground: background('main section'),
+    panelBackgrounds: [
+      ...new Set(
+        [...document.querySelectorAll('main section.card')].map(
+          (panel) => getComputedStyle(panel).backgroundColor
+        )
+      )
+    ],
     railBackground: background('aside[data-theme]'),
     bodyFont: getComputedStyle(document.body).fontFamily,
     titleFont: title === null ? null : getComputedStyle(title).fontFamily,
@@ -156,6 +192,10 @@ export function auditPage(): PageAudit {
       .filter((font) => font.status === 'loaded')
       .map((font) => font.family.replaceAll('"', '')),
     overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    squeezedHeadings: [...document.querySelectorAll('main h1, main h2, main h3')]
+      .filter((heading) => heading.textContent.trim() !== '')
+      .filter((heading) => heading.checkVisibility() && heading.getBoundingClientRect().width < 1)
+      .map((heading) => heading.textContent.trim()),
     elements
   }
 }

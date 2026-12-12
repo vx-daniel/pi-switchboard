@@ -128,6 +128,42 @@ function contrastOf(text: DrawnText): number {
 }
 
 /**
+ * Reads an `rgb(r, g, b)` colour, as the browser reports a computed colour.
+ *
+ * @param css - the colour
+ * @returns it, opaque
+ * @throws Error when it is not in that form
+ */
+export function rgbOf(css: string): Rgba {
+  const [red, green, blue] = (css.match(/\d+/gu) ?? []).map(Number)
+  if (red === undefined || green === undefined || blue === undefined) {
+    throw new Error(`not an rgb() colour: ${css}`)
+  }
+  return [red, green, blue, 1]
+}
+
+/**
+ * The strongest contrast any of these pixels makes against an opaque ground, each laid over it:
+ * for canvas text, the stroke a reader sees at its full colour.
+ *
+ * @param pixels - the drawn pixels, with their alpha
+ * @param ground - what is behind them
+ * @returns the highest ratio, or 1 when there are none
+ */
+export function strongestContrast(pixels: readonly Rgba[], ground: Rgba): number {
+  return pixels.reduce((strongest, pixel) => {
+    const ratio = contrastOf({
+      color: pixel,
+      backgrounds: [ground],
+      opacity: 1,
+      fontSize: 0,
+      fontWeight: 0
+    })
+    return Math.max(strongest, ratio)
+  }, 1)
+}
+
+/**
  * Finds the text below WCAG AA contrast: 4.5:1, or 3:1 for large text.
  *
  * @param elements - the page's visible elements
