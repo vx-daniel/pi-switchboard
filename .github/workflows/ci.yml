@@ -71,3 +71,34 @@ jobs:
 
       - name: Build the binary and run it against the fixtures
         run: pnpm run test:binary
+
+  # The admin UI against the Viaanix One UI kit (test/design): the built proxy serves the built pages
+  # and Playwright's Chromium draws each, light and dark, wide and narrow. It needs a browser, so it is
+  # its own job, never part of `check:all` or the pre-commit hook.
+  design:
+    name: design
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: '24'
+          cache: true
+        env:
+          VP_GIT_HOOKS: '0'
+
+      - name: Install Playwright's Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build and check the admin UI's design
+        run: pnpm run test:design
+
+      - name: Keep the screenshots of a failed check
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-screenshots
+          path: test-results/design/
+          retention-days: 7

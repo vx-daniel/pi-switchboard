@@ -1,6 +1,7 @@
 /**
- * The platform side of the binary tests (`test/binary`): which binary they run, and the
- * variables a process started with an otherwise empty environment needs.
+ * The platform side of the binary and design tests (`test/binary`, `test/design`): which binary
+ * and which browser they run, and the variables a process started with an otherwise empty
+ * environment needs.
  *
  * @packageDocumentation
  */
@@ -18,6 +19,18 @@ export function binaryUnderTest(): string {
   const host =
     process.platform === 'win32' ? 'dist-bin/pi-switchboard.exe' : 'dist-bin/pi-switchboard'
   return resolve(process.env['PI_SWITCHBOARD_BINARY'] ?? host)
+}
+
+/**
+ * Returns the browser the design tests launch: `PI_SWITCHBOARD_DESIGN_CHROMIUM` when set (a
+ * Chromium already installed on this machine), else Playwright's own, which
+ * `pnpm exec playwright install chromium` downloads.
+ *
+ * @returns Playwright's launch options for it
+ */
+export function designChromium(): { executablePath?: string } {
+  const executablePath = process.env.PI_SWITCHBOARD_DESIGN_CHROMIUM
+  return executablePath === undefined ? {} : { executablePath }
 }
 
 /**
