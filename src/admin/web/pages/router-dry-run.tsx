@@ -77,7 +77,7 @@ export function TargetLogins(logins: { readonly rows: DryRunTarget['rows'] }): R
           key={row.login}
           className="flex items-center gap-2 border-b border-line px-3 py-2 text-[13px] last:border-b-0"
         >
-          <span className="font-mono text-xs">{row.login}</span>
+          <span className="font-id text-xs">{row.login}</span>
           <span className="text-xs text-base-content/60">
             {place === 0 ? '· first login' : `· login fallback #${String(place)}`}
           </span>
@@ -109,8 +109,8 @@ export function DryRunNotes(view: { readonly run: AliasDryRun }): ReactElement {
           'No target is exposed: a request would fail.'
         ) : (
           <>
-            A request would call <span className="font-mono">{run.next.model}</span> on{' '}
-            <span className="font-mono">{run.next.login}</span> first.
+            A request would call <span className="font-id">{run.next.model}</span> on{' '}
+            <span className="font-id">{run.next.login}</span> first.
           </>
         )}
       </p>

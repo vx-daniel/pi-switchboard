@@ -64,7 +64,7 @@ function FallbackTags(list: { readonly classes: readonly string[] }): ReactEleme
   return (
     <>
       {list.classes.map((failure) => (
-        <span key={failure} className="badge badge-outline badge-sm">
+        <span key={failure} className="badge badge-sm border-line bg-raise">
           {failure.replaceAll('_', ' ')}
         </span>
       ))}
@@ -110,13 +110,13 @@ function TargetHead(head: {
   const { index, target, resolves } = head
   return (
     <div className="flex flex-wrap items-center gap-2 text-[13px]">
-      <span className="font-mono text-xs text-base-content/60">{String(index + 1)}</span>
+      <span className="font-id text-xs text-base-content/60">{String(index + 1)}</span>
       {target.kind === 'model' ? (
-        <span className="font-mono">{target.model}</span>
+        <span className="font-id">{target.model}</span>
       ) : (
         <>
-          <span className="font-mono">{target.family}</span>
-          <span className="badge badge-outline badge-sm">
+          <span className="font-id">{target.family}</span>
+          <span className="badge badge-sm border-line bg-raise">
             {target.pin === null ? 'newest' : `pinned to ${target.pin}`}
           </span>
         </>

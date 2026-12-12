@@ -75,6 +75,29 @@ describe('checkToolSchema', () => {
       'an anyOf with a sibling type',
       { type: 'string', anyOf: [{ type: 'string', format: 'date' }, { type: 'string' }] }
     ],
+    [
+      'an object with a schema-valued additionalProperties (#489)',
+      {
+        type: 'object',
+        properties: {
+          data: {
+            anyOf: [{ type: 'object', additionalProperties: { type: 'string' } }, { type: 'null' }]
+          }
+        },
+        additionalProperties: false
+      }
+    ],
+    [
+      'a typed map of objects',
+      {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          properties: { id: { type: 'integer' } },
+          additionalProperties: { type: ['string', 'null'] }
+        }
+      }
+    ],
     ['an unconstrained node', {}],
     ['an annotated unconstrained node', { description: 'anything' }]
   ])('%s goes to pi as written', (_label, schema) => {
@@ -270,8 +293,12 @@ describe('checkToolSchema', () => {
     [{ type: 'string', examples: 'a' }, "'examples' must be an array at p"],
     [{ type: 'string', description: 1 }, "'description' must be a string at p"],
     [
-      { type: 'object', additionalProperties: { type: 'string' } },
-      "'additionalProperties' must be a boolean at p"
+      { type: 'object', additionalProperties: 'yes' },
+      "'additionalProperties' must be a boolean or a schema at p"
+    ],
+    [
+      { type: 'object', additionalProperties: [{ type: 'string' }] },
+      "'additionalProperties' must be a boolean or a schema at p"
     ]
   ])('%j is refused with its keyword named', (schema, message) => {
     expect(checkToolSchema(schema, 'p')).toEqual({ ok: false, message, path: 'p' })
@@ -296,6 +323,18 @@ describe('checkToolSchema', () => {
       schema: { type: 'array', items: { type: 'date' } },
       path: undefined,
       expected: 'items'
+    },
+    {
+      at: 'an additionalProperties schema',
+      schema: { type: 'object', additionalProperties: { 'type': 'string', 'x-unit': 'm' } },
+      path: 'tools[0].function.parameters.data',
+      expected: 'tools[0].function.parameters.data.additionalProperties'
+    },
+    {
+      at: 'a root additionalProperties schema',
+      schema: { type: 'object', additionalProperties: { $ref: '#/bad' } },
+      path: undefined,
+      expected: 'additionalProperties'
     },
     {
       at: 'a root anyOf branch',

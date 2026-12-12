@@ -82,7 +82,7 @@ export function ElsewhereSection(section: {
         tone="slate"
         title="Edited elsewhere"
         sub="config fields with their own screen"
-        actions={<span className="badge badge-sm font-mono">{fields.length}</span>}
+        actions={<span className="badge badge-sm font-id">{fields.length}</span>}
       >
         {fields.map((field) => (
           <div
@@ -92,7 +92,7 @@ export function ElsewhereSection(section: {
             className="flex flex-wrap items-center gap-2 border-b border-line/50 py-3 last:border-b-0"
           >
             <span className="font-semibold">{field.label}</span>
-            <span className="font-mono text-[11px] text-base-content/50">{field.key}</span>
+            <span className="font-mono text-[11px] text-base-content/60">{field.key}</span>
             <span className="min-w-0 flex-1 text-[12.5px] text-base-content/60">{field.what}</span>
             <a className="btn btn-ghost btn-xs" href={pageHash(field.page)}>
               Edit in {field.pageName}

@@ -48,11 +48,11 @@ function SurfacePill(surface: { readonly surface: string }): ReactElement {
 function Change(change: { readonly entry: ActivityEntry }): ReactElement {
   const { before, after, refused } = change.entry
   if (refused !== null) {
-    return <span className="font-mono text-error">refused · {refused}</span>
+    return <span className="font-id text-error">refused · {refused}</span>
   }
-  if (before === null) return <span className="font-mono">{after ?? '—'}</span>
+  if (before === null) return <span className="font-id">{after ?? '—'}</span>
   return (
-    <span className="font-mono">
+    <span className="font-id">
       <span className="text-base-content/60">{before}</span> → {after ?? '—'}
     </span>
   )
@@ -70,7 +70,7 @@ function ActivityTable(list: { readonly entries: readonly ActivityEntry[] }): Re
     <DataTable headings={['When', 'Who', 'Surface', 'What', 'Change']}>
       {list.entries.map((activityEntry) => (
         <tr key={activityEntry.id}>
-          <td className="whitespace-nowrap font-mono text-[12.5px]">{dayTime(activityEntry.at)}</td>
+          <td className="whitespace-nowrap font-id text-[12.5px]">{dayTime(activityEntry.at)}</td>
           <td>{activityEntry.actor}</td>
           <td>
             <SurfacePill surface={activityEntry.surface} />

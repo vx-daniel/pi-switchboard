@@ -123,7 +123,7 @@ function LastErrorCell(cell: { readonly account: Account; readonly now: number }
       {failure === null || failure === undefined ? (
         <span className="text-xs text-base-content/60">none</span>
       ) : (
-        <span className="truncate font-mono text-xs text-error">
+        <span className="truncate font-id text-xs text-error">
           {`${failure.failure ?? 'failed'} · ${compactDuration(now - failure.at)} ago`}
         </span>
       )}
@@ -162,7 +162,9 @@ function AccountRow(row: {
     onOpen(account.provider)
   }
   return (
-    <tr className={`hover:bg-hover ${open ? 'bg-raise' : ''}`}>
+    <tr
+      className={`hover:bg-hover ${open ? 'bg-primary/10 outline-1 -outline-offset-1 outline-primary/60' : ''}`}
+    >
       <td className="max-w-[230px]">
         <button
           type="button"
@@ -173,21 +175,21 @@ function AccountRow(row: {
         >
           {name}
         </button>
-        <div className="mt-0.5 truncate font-mono text-[11.5px] text-base-content/60">
+        <div className="mt-0.5 truncate font-id text-[11.5px] text-base-content/60">
           {identityLine(account)}
         </div>
       </td>
       <td>
         <StatusCell account={account} />
       </td>
-      <td className="text-right font-mono whitespace-nowrap">
+      <td className="text-right font-id whitespace-nowrap">
         {orderText(account)}
         <div className="text-xs text-base-content/60">{account.base}</div>
       </td>
       <td>
         <QuotaCell account={account} now={now} />
       </td>
-      <td className="text-right font-mono whitespace-nowrap">
+      <td className="text-right font-id whitespace-nowrap">
         {traffic === null || traffic === undefined
           ? '—'
           : `${String(traffic.served)} / ${String(traffic.tried)}`}

@@ -14,7 +14,7 @@
  *
  * Supported subset:
  * - type: object, string, number, integer, boolean, array, null
- * - properties, required, items
+ * - properties, required, items; additionalProperties, a boolean or a schema of this subset
  * - enum (string enums)
  * - nullable via type: [T, "null"]
  * - anyOf for nullable types and simple unions (max 10 branches); a sibling `type` is carried
@@ -22,7 +22,7 @@
  * - constraints per type, carried over (see TYPE_RULES), also on a string enum:
  *   string minLength, maxLength, pattern, format, const; number and integer minimum, maximum,
  *   exclusiveMinimum, exclusiveMaximum, multipleOf, const; boolean const; array minItems,
- *   maxItems, uniqueItems; object minProperties, maxProperties, additionalProperties (boolean)
+ *   maxItems, uniqueItems; object minProperties, maxProperties
  * - values are checked by kind only: `const` is not checked against the type, nor `pattern`
  *   compiled
  *
@@ -30,7 +30,6 @@
  *
  * Rejected:
  * - $ref, oneOf, allOf, not, if/then/else, patternProperties (so no recursive schemas)
- * - additionalProperties as a schema (boolean true/false allowed)
  * - any other keyword, or a supported keyword with a value of the wrong kind
  *
  * @packageDocumentation
@@ -208,10 +207,9 @@ const TYPE_RULES: ReadonlyMap<string, TypeRule> = new Map<string, TypeRule>([
     {
       constraints: new Map([
         ['minProperties', 'count'],
-        ['maxProperties', 'count'],
-        ['additionalProperties', 'boolean']
+        ['maxProperties', 'count']
       ]),
-      structural: ['properties', 'required'],
+      structural: ['properties', 'required', 'additionalProperties'],
       check: checkObject
     }
   ]
@@ -696,7 +694,7 @@ function isRequiredList(rawRequired: unknown): boolean {
 }
 
 /**
- * Checks an `object` node and each of its properties.
+ * Checks an `object` node, each of its properties and its `additionalProperties`.
  *
  * @remarks
  * Property paths are `<path>.<name>`, without a `properties` segment. A `required` that is not an
@@ -706,7 +704,7 @@ function isRequiredList(rawRequired: unknown): boolean {
  * @param schema - the node
  * @param path - the node's path, for errors
  * @returns the node as carried, or the error for a non-object `properties`, a malformed
- *   `required` or a failing property
+ *   `required`, a failing property or a failing `additionalProperties`
  */
 function checkObject(schema: Record<string, unknown>, path: string): ToolSchemaResult {
   if (!isRequiredList(schema['required'])) {
@@ -717,9 +715,61 @@ function checkObject(schema: Record<string, unknown>, path: string): ToolSchemaR
     }
   }
 
-  const rawProperties = schema['properties']
+  const children: Record<string, unknown> = {}
+  const additional = checkAdditionalProperties(schema['additionalProperties'], path)
+  if (additional !== undefined) {
+    if (!additional.ok) return additional
+    children['additionalProperties'] = additional.schema
+  }
+
+  const properties = checkProperties(schema['properties'], path)
+  if (!properties.ok) return properties
+  if (properties.properties !== undefined) children['properties'] = properties.properties
+  return { ok: true, schema: carried(schema, children) }
+}
+
+/**
+ * Checks an object's `additionalProperties`: a boolean, or a schema of the supported subset (a
+ * typed map, e.g. `{ type: 'string' }` for string values; #489).
+ *
+ * @param rawAdditional - the `additionalProperties` value, or `undefined` when the node has none
+ * @param path - the object's path; the schema's path is `<path>.additionalProperties`
+ * @returns the schema as carried, `undefined` when absent or a boolean (carried as written), or
+ *   the error for any other value or a failing schema
+ */
+function checkAdditionalProperties(
+  rawAdditional: unknown,
+  path: string
+): ToolSchemaResult | undefined {
+  if (rawAdditional === undefined || typeof rawAdditional === 'boolean') return undefined
+  if (!isRecord(rawAdditional)) {
+    return {
+      ok: false,
+      message: `'additionalProperties' must be a boolean or a schema at ${path || 'root'}`,
+      path
+    }
+  }
+  return checkNode(
+    rawAdditional,
+    path.length > 0 ? `${path}.additionalProperties` : 'additionalProperties'
+  )
+}
+
+/** Checked `properties` of an object, as carried; `undefined` when the object has none. */
+type PropertiesResult =
+  | { readonly ok: true; readonly properties: Record<string, unknown> | undefined }
+  | ToolSchemaError
+
+/**
+ * Checks an object's `properties`, each by its own path.
+ *
+ * @param rawProperties - the `properties` value, or `undefined` when the node has none
+ * @param path - the object's path, for errors
+ * @returns the properties as carried, or the error for a non-object value or a failing property
+ */
+function checkProperties(rawProperties: unknown, path: string): PropertiesResult {
   if (rawProperties === undefined) {
-    return { ok: true, schema: carried(schema, {}) }
+    return { ok: true, properties: undefined }
   }
   if (!isRecord(rawProperties)) {
     return {
@@ -739,7 +789,7 @@ function checkObject(schema: Record<string, unknown>, path: string): ToolSchemaR
     }
     properties[key] = result.schema
   }
-  return { ok: true, schema: carried(schema, { properties }) }
+  return { ok: true, properties }
 }
 
 /**

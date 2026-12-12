@@ -146,7 +146,7 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
         role="dialog"
         aria-modal="true"
         aria-label="Jump to a page or setting"
-        className="modal-box max-w-[620px] overflow-hidden rounded-box border border-line-accent bg-base-300 p-0 shadow-2xl"
+        className="modal-box max-w-[620px] overflow-hidden rounded-box border border-line-strong bg-base-100 p-0 shadow-2xl"
       >
         <label className="input input-ghost h-[52px] w-full rounded-none border-0 border-b border-line px-4 focus-within:outline-none">
           <Icon name="search" className="size-4 text-base-content/60" />
@@ -181,7 +181,7 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
                   type="button"
                   aria-current={position === selected ? 'true' : undefined}
                   // The theme's own active color barely shows on the box: the choice must.
-                  className={`gap-2.5 rounded-[7px] py-2 text-sm ${position === selected ? 'menu-active bg-primary/20! text-base-content!' : 'text-base-content/85'}`}
+                  className={`gap-2.5 rounded-[7px] py-2 text-sm ${position === selected ? 'menu-active bg-accent/20! text-base-content! ring-1 ring-accent/60' : 'text-base-content/85'}`}
                   onClick={() => {
                     go(destination)
                   }}
@@ -191,7 +191,7 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
                     className={`size-4 ${position === selected ? 'text-primary' : 'text-base-content/60'}`}
                   />
                   <span className="flex-1 text-left">{destination.label}</span>
-                  <span className="font-mono text-[11px] text-base-content/50">
+                  <span className="font-mono text-[11px] text-base-content/60">
                     {destination.where}
                   </span>
                 </button>

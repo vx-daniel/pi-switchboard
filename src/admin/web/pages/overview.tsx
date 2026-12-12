@@ -86,7 +86,7 @@ function FigureTile(figure: { readonly tile: Tile }): ReactElement {
 function FiguresStrip(strip: { readonly overview: Overview }): ReactElement {
   const tiles = tilesOf(strip.overview)
   return (
-    <div className="grid grid-cols-2 gap-2.5 rounded-box border border-line bg-base-300 p-3 md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
       {tiles.map((tile) => (
         <FigureTile key={tile.label} tile={tile} />
       ))}

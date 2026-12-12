@@ -40,7 +40,7 @@ export function AccountDrawer(view: AccountDrawerView): ReactElement {
     <aside
       role="dialog"
       aria-label={`${account.provider} account detail`}
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[760px] flex-col gap-4 overflow-y-auto border-l border-line bg-base-100 p-5 shadow-2xl"
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[760px] flex-col gap-4 overflow-y-auto border-l border-line-strong bg-base-100 p-5 shadow-2xl"
       onKeyDown={(event) => {
         if (event.key === 'Escape') onClose()
       }}
@@ -50,7 +50,7 @@ export function AccountDrawer(view: AccountDrawerView): ReactElement {
           <h3 className="truncate text-lg font-semibold" title={displayName(account)}>
             {displayName(account)}
           </h3>
-          <p className="truncate font-mono text-xs text-base-content/60">{identityLine(account)}</p>
+          <p className="truncate font-id text-xs text-base-content/60">{identityLine(account)}</p>
         </div>
         <StatusPill account={account} />
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>

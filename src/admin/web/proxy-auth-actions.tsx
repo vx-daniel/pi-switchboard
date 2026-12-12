@@ -84,7 +84,7 @@ function TokenDialog(dialog: {
         <div role="alert" className="alert alert-warning alert-soft text-sm">
           This token is shown once. Copy it now: it won't be shown again.
         </div>
-        <code className="mt-3 block break-all rounded-field bg-base-200 p-3 font-mono text-sm">
+        <code className="mt-3 block break-all rounded-field bg-base-300 p-3 font-mono text-sm">
           {token}
         </code>
         <p className="pt-2 text-sm" aria-live="polite">

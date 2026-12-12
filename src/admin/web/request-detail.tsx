@@ -39,12 +39,12 @@ function AttemptCard(attempt: {
   const { step } = attempt
   const served = step.outcome === 'served'
   return (
-    <li className="flex items-start gap-3 rounded-box border border-line bg-base-200 px-3.5 py-3">
-      <span className="grid size-6 shrink-0 place-items-center rounded-field border border-line bg-raise font-mono text-xs">
+    <li className="flex items-start gap-3 rounded-box border border-line bg-base-300 px-3.5 py-3">
+      <span className="grid size-6 shrink-0 place-items-center rounded-field border border-line bg-raise font-id text-xs">
         {attempt.number}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate font-mono text-[12.5px]">
+        <div className="truncate font-id text-[12.5px]">
           {step.model} · {step.login}
         </div>
         <div className={`mt-0.5 text-xs ${served ? 'text-success' : 'text-error'}`}>
@@ -52,7 +52,7 @@ function AttemptCard(attempt: {
           {step.durationMs === undefined ? '' : ` · ${duration(step.durationMs)}`}
         </div>
       </div>
-      <time className="font-mono text-xs text-base-content/60">{clock(step.at)}</time>
+      <time className="font-id text-xs text-base-content/60">{clock(step.at)}</time>
     </li>
   )
 }
@@ -70,7 +70,7 @@ function ResultBox(result: { readonly row: RequestRow; readonly failed: boolean 
   const usage = chat?.usage
   return (
     <dl
-      className={`grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 rounded-box border bg-base-200 px-4 py-3 text-[13px] ${result.failed ? 'border-error/40' : 'border-line'}`}
+      className={`grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 rounded-box border bg-base-300 px-4 py-3 text-[13px] ${result.failed ? 'border-error/40' : 'border-line'}`}
     >
       {usage === undefined ? (
         <>
@@ -80,15 +80,15 @@ function ResultBox(result: { readonly row: RequestRow; readonly failed: boolean 
       ) : (
         <>
           <dt className="text-base-content/60">tokens</dt>
-          <dd className="font-mono">
+          <dd className="font-id">
             {tokens(usage.inputTokens)} in · {tokens(usage.outputTokens)} out
           </dd>
           <dt className="text-base-content/60">cost (est)</dt>
-          <dd className="font-mono">{dollars(usage.costUsd)}</dd>
+          <dd className="font-id">{dollars(usage.costUsd)}</dd>
         </>
       )}
       <dt className="text-base-content/60">total</dt>
-      <dd className="font-mono">{duration(elapsedMs)}</dd>
+      <dd className="font-id">{duration(elapsedMs)}</dd>
     </dl>
   )
 }
@@ -109,7 +109,7 @@ function HeadChips(chips: {
   if (chat === undefined) return <></>
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <span className="rounded-field border border-line bg-raise px-2 py-0.5 font-mono text-xs">
+      <span className="rounded-field border border-line bg-raise px-2 py-0.5 font-id text-xs">
         {chat.alias === null ? NO_ALIAS : chat.alias}
       </span>
       {chat.outcome === undefined ? null : (
@@ -119,7 +119,7 @@ function HeadChips(chips: {
       )}
       {isFallback(chat) ? <Pill kind="info">fallback</Pill> : null}
       {chat.project === null ? null : (
-        <span className="rounded-field border border-line bg-raise px-2 py-0.5 font-mono text-xs">
+        <span className="rounded-field border border-line bg-raise px-2 py-0.5 font-id text-xs">
           {chat.project}
         </span>
       )}
@@ -152,13 +152,13 @@ export function RequestDetail(detail: {
         role="dialog"
         aria-modal="true"
         aria-label={`Request ${request.requestId}`}
-        className="modal-box max-w-lg border border-line bg-base-300 p-5"
+        className="modal-box max-w-lg border border-line-strong bg-base-100 p-5"
         onKeyDown={(event) => {
           if (event.key === 'Escape') onClose()
         }}
       >
         <div className="flex items-start justify-between gap-3">
-          <h3 className="min-w-0 truncate font-mono text-sm font-semibold">
+          <h3 className="min-w-0 truncate font-id text-sm font-semibold">
             {request.requestId} · {clock(row.at)}
           </h3>
           <button type="button" className="btn btn-ghost btn-sm" autoFocus onClick={onClose}>

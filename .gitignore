@@ -18,3 +18,5 @@ dist-bin/
 .fallow/
 # test coverage, written by the gate for fallow (#83)
 coverage/
+# the design check's screenshots (test/design)
+test-results/

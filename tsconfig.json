@@ -25,6 +25,15 @@
     }
   },
   "include": ["**/*.ts"],
-  // The admin UI's pages and their tests run in a browser, under their own tsconfig.json files.
-  "exclude": ["node_modules", "dist", "dist-bin", "coverage", "src/admin/web", "test/web"]
+  // The admin UI's pages and their tests run in a browser, and the design check sends functions to
+  // one, so they type-check under their own tsconfig.json files.
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-bin",
+    "coverage",
+    "src/admin/web",
+    "test/web",
+    "test/design"
+  ]
 }

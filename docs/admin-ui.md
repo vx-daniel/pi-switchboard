@@ -143,7 +143,7 @@ Behind a reverse proxy every request comes from the reverse proxy's address, so 
 
 ## The pages
 
-`/admin/` is laid out as the redesign mock (`docs/design/admin-ui-mock.html`) has it, built with daisyUI in the console's Tokyo Night Storm colors, with its type (IBM Plex Sans and JetBrains Mono) served by the admin listener:
+`/admin/` is laid out as the redesign mock (`docs/design/admin-ui-mock.html`) has it, built with daisyUI in the Viaanix One UI kit's look (`docs/design/viaanix-ui-kit.html`): its colors, light or dark as the system prefers (the rail is dark in both), and its type (Plus Jakarta Sans for titles, Inter for the rest, JetBrains Mono for code), served by the admin listener. Where the kit marks a selected item or a banner with a bar on its left edge, the admin UI gives it a whole border in its color:
 
 - **The rail**, on the left (a drawer behind the menu button on a narrow screen): the pages grouped by what you do there (Operate: Overview, Requests; Route: Router, Accounts; Understand: Stats, Doctor; Setup: Connect, Activity, Settings), each with its icon. Overview and Doctor carry the count of the doctor's errors and warnings (Doctor's red when one is an error); Accounts the count of logins off healthy (cooling down, below their reserve, or disabled); Settings a dot while saved settings wait for a restart. At its foot, the version and **Ctrl K** to jump.
 - **The top bar**: the page's icon, name and what it shows; that the proxy is up and on which port, whether proxy auth is on (a warning when off, an error beyond this machine), the time, and who is signed in, with their role and **Sign out**.

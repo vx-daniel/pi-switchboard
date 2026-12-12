@@ -284,7 +284,7 @@ export function AliasEditor(editor: AliasEditorView): ReactElement {
   const [targets, setTargets] = useState<readonly DraftTarget[]>(editor.draft.targets)
   const [fallbackOn, setFallbackOn] = useState<readonly string[]>(editor.draft.fallbackOn)
   return (
-    <div className="rounded-box border border-line bg-base-200 p-3.5">
+    <div className="rounded-box border border-line bg-base-300 p-3.5">
       <div className="flex flex-col gap-3">
         <label className="flex items-center gap-2">
           <span className="w-24 text-sm">Name</span>
