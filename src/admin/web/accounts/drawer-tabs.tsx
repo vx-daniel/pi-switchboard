@@ -340,7 +340,7 @@ function ServedModels(props: {
     return <p className="text-sm text-base-content/60">No exposed model is served by this login.</p>
   }
   return (
-    <ul className="flex flex-col gap-1 font-mono text-xs">
+    <ul className="flex flex-col gap-1 font-id text-xs">
       {served.map((model) => (
         <li key={model.id}>{model.id}</li>
       ))}
@@ -403,7 +403,7 @@ function RoutingTab(tab: {
       </Panel>
       <Panel icon="chart" tone="green" title={`Order within ${account.base}`} sub={sub}>
         <Fact label="order">
-          <span className="flex items-center gap-2 font-mono text-xs">
+          <span className="flex items-center gap-2 font-id text-xs">
             {order
               .map((login) => (login === account.provider ? `${login} (this login)` : login))
               .join(' → ')}
@@ -430,7 +430,7 @@ function RoutingTab(tab: {
         {aliases.length === 0 ? (
           <p className="text-sm text-base-content/60">No configured alias names this login.</p>
         ) : (
-          <ul className="flex flex-col gap-1 font-mono text-xs">
+          <ul className="flex flex-col gap-1 font-id text-xs">
             {aliases.map((alias) => (
               <li key={alias.name}>
                 {alias.name} → {alias.text}

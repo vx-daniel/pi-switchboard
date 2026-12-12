@@ -96,7 +96,7 @@ function ConfigFile(view: { readonly file: Record<string, unknown> | null }): Re
             There is no usable config file: pi-switchboard runs on its defaults.
           </p>
         ) : (
-          <pre className="max-h-[420px] overflow-auto rounded-box border border-line bg-base-200 p-3 font-mono text-xs">
+          <pre className="max-h-[420px] overflow-auto rounded-box border border-line bg-base-300 p-3 font-mono text-xs">
             {text}
           </pre>
         )}
@@ -119,10 +119,10 @@ function SectionTags(tags: {
 }): ReactElement {
   return (
     <>
-      <span className="badge badge-outline badge-sm font-mono">
+      <span className="badge badge-sm border-line bg-raise font-id">
         {tags.applies === 'restart' ? 'restart' : 'next request'}
       </span>
-      <span className="badge badge-sm font-mono">{tags.count}</span>
+      <span className="badge badge-sm font-id">{tags.count}</span>
     </>
   )
 }
@@ -268,7 +268,7 @@ function SettingsView(view: {
         {view.editor ? '' : ' · read only: only an editor may change them'}
       </p>
       {settings.fileProblem === null ? null : (
-        <div role="alert" className="alert alert-error">
+        <div role="alert" className="alert alert-error alert-soft">
           proxy-config.json {settings.fileProblem}: fix or remove it first; nothing is saved over
           it.
         </div>

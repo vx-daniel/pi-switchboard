@@ -338,7 +338,7 @@ export function LabelField(field: ControlView): ReactElement {
       }}
     >
       <input
-        className="input input-sm w-48 border-line bg-base-200"
+        className="input input-sm w-48 border-line-strong bg-base-100"
         aria-label={`Label for ${account.provider}`}
         placeholder="work, personal…"
         value={label}
@@ -584,10 +584,10 @@ export function RowMenu(view: RowMenuView): ReactElement {
         popover="auto"
         role="menu"
         aria-label={`Actions for ${account.provider}`}
-        className="menu dropdown z-30 w-60 rounded-box border border-line bg-base-300 p-1.5 shadow-xl"
+        className="menu dropdown z-30 w-60 rounded-box border border-line-strong bg-base-100 p-1.5 shadow-xl"
         style={{ positionAnchor: anchorName, positionArea: 'bottom span-left' }}
       >
-        <li className="menu-title font-mono text-xs">{account.provider}</li>
+        <li className="menu-title font-id text-xs">{account.provider}</li>
         {menuItems(view).map((menuItem) => (
           <li key={menuItem.key}>
             <button

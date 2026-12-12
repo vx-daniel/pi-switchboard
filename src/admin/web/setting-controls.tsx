@@ -62,7 +62,7 @@ export function TextControl(control: ControlProps<'text'>): ReactElement {
   return (
     <div className="flex gap-2">
       <input
-        className="input input-sm w-64 border-line bg-base-200 font-mono"
+        className="input input-sm w-64 border-line-strong bg-base-100 font-mono"
         aria-label={control.setting.label}
         value={text}
         onChange={(event) => {
@@ -98,7 +98,7 @@ export function LoginsControl(control: ControlProps<'logins'>): ReactElement {
         {names.map((login) => (
           <span
             key={login}
-            className="inline-flex items-center gap-1 rounded-field border border-line bg-raise py-0.5 pr-1 pl-2 font-mono text-xs"
+            className="inline-flex items-center gap-1 rounded-field border border-line bg-raise py-0.5 pr-1 pl-2 font-id text-xs"
           >
             {login}
             <button
@@ -116,7 +116,7 @@ export function LoginsControl(control: ControlProps<'logins'>): ReactElement {
       </div>
       <div className="flex flex-wrap gap-2">
         <input
-          className="input input-sm w-64 border-line bg-base-200 font-mono"
+          className="input input-sm w-64 border-line-strong bg-base-100 font-mono"
           aria-label={`Add to ${label}`}
           placeholder="login or org/team"
           value={draft}
@@ -154,7 +154,7 @@ export function IntControl(control: ControlProps<'int'>): ReactElement {
     <div className="flex items-center gap-2">
       <input
         type="number"
-        className="input input-sm w-24 border-line bg-base-200 text-right font-mono"
+        className="input input-sm w-24 border-line-strong bg-base-100 text-right font-id"
         aria-label={control.setting.label}
         min={min}
         max={max}
@@ -204,7 +204,7 @@ export function ChoiceControl(control: ControlProps<'choice'>): ReactElement {
   if (options.length > SEGMENT_LIMIT) {
     return (
       <select
-        className="select select-sm w-56 border-line bg-base-200"
+        className="select select-sm w-56 border-line-strong bg-base-100"
         aria-label={setting.label}
         value={current}
         disabled={busy}
@@ -228,7 +228,7 @@ export function ChoiceControl(control: ControlProps<'choice'>): ReactElement {
             type="button"
             aria-pressed={picked}
             disabled={busy}
-            className={`btn btn-sm join-item font-normal ${picked ? 'btn-primary btn-active' : 'btn-ghost border-line bg-base-200'}`}
+            className={`btn btn-sm join-item font-normal ${picked ? 'btn-primary btn-active' : 'btn-ghost border-line-strong bg-base-100'}`}
             onClick={() => {
               // Picking the value it already holds saves nothing.
               if (!picked) save(option)
@@ -274,7 +274,7 @@ function PickedList(list: {
         {[...list.ticked].map((pick) => (
           <span
             key={pick}
-            className="inline-flex items-center gap-1 rounded-field border border-line bg-raise py-0.5 pr-1 pl-2 font-mono text-xs"
+            className="inline-flex items-center gap-1 rounded-field border border-line bg-raise py-0.5 pr-1 pl-2 font-id text-xs"
           >
             {pick}
             <button
@@ -294,7 +294,7 @@ function PickedList(list: {
       </div>
       <div className="flex flex-wrap gap-2">
         <select
-          className="select select-sm w-80 border-line bg-base-200 font-mono"
+          className="select select-sm w-80 border-line-strong bg-base-100 font-mono"
           aria-label={`Add to ${list.label}`}
           value={draft}
           onChange={(event) => {
@@ -352,7 +352,7 @@ export function ManyControl(control: ControlProps<'many'>): ReactElement {
                 key={option}
                 type="button"
                 aria-pressed={on}
-                className={`btn btn-xs rounded-full font-mono font-normal ${on ? 'btn-primary btn-active' : 'btn-ghost border-line bg-base-200'}`}
+                className={`btn btn-xs rounded-full font-id font-normal ${on ? 'btn-primary btn-active' : 'btn-ghost border-line-strong bg-base-100'}`}
                 onClick={() => {
                   const next = new Set(ticked)
                   if (next.has(option)) next.delete(option)
@@ -408,7 +408,7 @@ function MapRow(row: {
   }
   return (
     <label className="flex items-center gap-3 text-sm">
-      <span className="w-44 truncate font-mono text-xs">{owner}</span>
+      <span className="w-44 truncate font-id text-xs">{owner}</span>
       {numbers ? (
         <input
           type="range"
@@ -429,7 +429,7 @@ function MapRow(row: {
         />
       )}
       {numbers ? (
-        <span className="w-12 text-right font-mono text-xs text-base-content/70">
+        <span className="w-12 text-right font-id text-xs text-base-content/70">
           {shareText(entered)}
         </span>
       ) : null}

@@ -142,7 +142,7 @@ function WindowBar(bar: {
     <div className="grid gap-0.5">
       <div className="flex justify-between gap-2 text-xs text-base-content/60">
         <span>{bar.name}</span>
-        <span className="font-mono">{percent(bar.used)} used</span>
+        <span className="font-id">{percent(bar.used)} used</span>
       </div>
       <progress
         className={`progress h-1.5 ${bar.warn ? 'progress-warning' : 'progress-success'}`}
@@ -168,12 +168,12 @@ function LoginWindows(row: { readonly account: Account }): ReactElement {
     <li className="grid gap-1.5 text-sm">
       <div className="flex items-baseline justify-between gap-2">
         <a
-          className="truncate font-mono text-[12.5px] font-medium hover:text-primary hover:underline"
+          className="truncate font-id text-[12.5px] font-medium hover:text-primary hover:underline"
           href={pageHash('accounts', account.provider)}
         >
           {account.provider}
         </a>
-        <span className="font-mono text-xs whitespace-nowrap text-base-content/60">
+        <span className="font-id text-xs whitespace-nowrap text-base-content/60">
           {fullest === undefined
             ? 'not reported yet'
             : `${percent(Math.max(0, 1 - fullest.used))} free`}
@@ -253,10 +253,10 @@ export function BudgetsCard(card: { readonly statsWindow: StatsWindow }): ReactE
             return (
               <li key={project.project} className="grid gap-1.5 text-sm">
                 <div className="flex justify-between gap-2">
-                  <span className="truncate font-mono text-[12.5px] font-medium">
+                  <span className="truncate font-id text-[12.5px] font-medium">
                     {project.project}
                   </span>
-                  <span className="font-mono text-xs whitespace-nowrap text-base-content/60">
+                  <span className="font-id text-xs whitespace-nowrap text-base-content/60">
                     {dollars(project.cost_usd)} of {dollars(project.budget)} est
                   </span>
                 </div>
@@ -303,7 +303,7 @@ export function RecentChangesCard(): ReactElement {
                   · {change.action} {change.target} · {dayTime(change.at)}
                 </span>
               </span>
-              <span className="font-mono text-xs text-base-content/60">
+              <span className="font-id text-xs text-base-content/60">
                 {change.refused === null
                   ? `${change.before ?? '—'} → ${change.after ?? '—'}`
                   : `refused · ${change.refused}`}
@@ -333,7 +333,7 @@ function Fact(fact: {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line py-2 text-[12.5px] last:border-b-0">
       <dt className="text-base-content/60">{fact.label}</dt>
-      <dd className="flex min-w-0 items-center gap-1.5 text-right font-mono text-xs">
+      <dd className="flex min-w-0 items-center gap-1.5 text-right font-id text-xs">
         {fact.children}
         {fact.copy === undefined ? null : (
           <CopyButton text={fact.copy} label={fact.label} compact />

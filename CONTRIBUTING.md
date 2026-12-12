@@ -16,6 +16,7 @@ pnpm run openai-spec:update <commit>  # Re-pin OpenAI's OpenAPI spec subset to a
 pnpm run build        # Build for npm (ESM + .d.ts, `vp pack`), then the admin UI's pages into dist/admin-ui (`vite.admin.config.ts`)
 pnpm run build:binary # Standalone binary for this machine (dist-bin/pi-switchboard), with the admin UI's pages embedded; needs Bun
 pnpm run test:binary  # Build it, then run it against the fixtures (test/binary); needs Bun, not in the gate
+pnpm run test:design  # Build, then draw the admin UI in Chromium and check it against the UI kit (test/design); not in the gate
 ```
 
 `dev` reads `.env.dev` when there is one (gitignored, like every `.env.*`), so the admin UI can be on in every dev run. It needs a GitHub App for sign-in ([`docs/admin-ui.md`](docs/admin-ui.md)); with the App's callback at `http://127.0.0.1:4142/admin/auth/callback`, the default admin port, a `.env.dev` like this opens the admin UI at `http://127.0.0.1:4142/admin/`:
@@ -38,6 +39,8 @@ Environment variables for the on-demand test runs:
 |---|---|---|
 | `PI_SWITCHBOARD_LIVE_TESTS` | `pnpm run test:live` | `1` adds the `live` test project (`test/conformance/`), which calls real providers with your pi login (`vite.config.ts`) |
 | `PI_SWITCHBOARD_BINARY_TESTS` | `pnpm run test:binary`, the `binary` CI job | `1` adds the `binary` test project (`test/binary/`), which runs the built standalone binary; build it first (`test:binary` does) |
+| `PI_SWITCHBOARD_DESIGN_TESTS` | `pnpm run test:design`, the `design` CI job | `1` adds the `design` test project (`test/design/`), which draws the built admin UI in Playwright's Chromium and checks it against `docs/design/viaanix-ui-kit.html`; build first (`test:design` does), and install the browser once with `pnpm exec playwright install chromium` |
+| `PI_SWITCHBOARD_DESIGN_CHROMIUM` | you, optionally | A Chromium already on this machine (such as `/usr/bin/chromium`) for `test:design` to use instead of Playwright's own |
 | `PI_SWITCHBOARD_RECORD_AGENT_DIR` | you, for `test:live:record` | The pi agent directory holding the logins made for recording |
 | `PI_SWITCHBOARD_RECORD_OUT_DIR` | you, optionally | Where recordings are saved instead of `test/fixtures/recordings/` |
 | `PI_SWITCHBOARD_RECORD_UPSTREAM` | the recorder's offline test | One origin every provider's recorder forwards to, instead of each provider's own (`https://api.anthropic.com`, `https://api.openai.com`); the test points it at its mock. Leave it unset to record real traffic |
@@ -51,7 +54,7 @@ Environment variables for the on-demand test runs:
 - **pnpm** — package manager, driven by `vp`
 - **Node.js** — runtime (`@hono/node-server`)
 - **commitlint** — conventional commits (`commit-msg` hook)
-- **GitHub Actions** — `ci.yml` (the gate on pull requests into `dev`/`main` and pushes to `dev`, plus the `binary` job, which builds and tests the standalone binary with Bun), `secret-scan.yml` (gitleaks on every pushed commit), `claude-pr-review.yml` (manual Claude review), `publish.yml` (the release, run by hand on `main`, then the image, package and binaries)
+- **GitHub Actions** — `ci.yml` (the gate on pull requests into `dev`/`main` and pushes to `dev`, plus the `binary` job, which builds and tests the standalone binary with Bun, and the `design` job, which checks the admin UI against the UI kit in Playwright's Chromium and keeps the screenshots of a failed run), `secret-scan.yml` (gitleaks on every pushed commit), `claude-pr-review.yml` (manual Claude review), `publish.yml` (the release, run by hand on `main`, then the image, package and binaries)
 - **Bun** — build-only: compiles the standalone binary (`scripts/build-binary.ts`, `src/standalone/main.ts`); nothing else runs on it
 
 ### Releasing

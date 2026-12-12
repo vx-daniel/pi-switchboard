@@ -68,7 +68,7 @@ export function ReloadBar(bar: {
         <div role="status" className="alert alert-success alert-soft text-sm">
           <span>
             Reloaded. Applied:{' '}
-            <span className="font-mono">
+            <span className="font-id">
               {reload.done.applied.length === 0 ? 'nothing new' : reload.done.applied.join(', ')}
             </span>
             .

@@ -96,7 +96,7 @@ function Selector(field: {
       {field.label}
       <select
         aria-label={field.label}
-        className="select select-sm w-40 border-line bg-base-200 text-[13px]"
+        className="select select-sm w-40 border-line-strong bg-base-100 text-[13px]"
         value={field.value}
         onChange={(event) => {
           field.onChange(field.name, event.target.value)
@@ -150,7 +150,7 @@ export function FilterBar(bar: {
           onChange={onChange}
         />
       ))}
-      <label className="input input-sm w-full border-line bg-base-200 sm:w-56">
+      <label className="input input-sm w-full border-line-strong bg-base-100 sm:w-56">
         <Icon name="search" className="size-3.5 text-base-content/60" />
         <input
           type="search"
@@ -163,7 +163,7 @@ export function FilterBar(bar: {
         />
       </label>
       <div className="ml-auto flex items-center gap-2">
-        <span className="font-mono text-xs text-base-content/60">
+        <span className="font-id text-xs text-base-content/60">
           {bar.shown} of {bar.total} in memory
         </span>
         {bar.activeCount === 0 ? null : (

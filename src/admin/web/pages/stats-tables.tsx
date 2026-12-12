@@ -16,7 +16,7 @@ import type { ReactElement, ReactNode } from 'react'
 type ModelUsage = Usage['models'][number]
 
 /** The class of a figure cell, as the mock's tables set it. */
-const FIGURE = 'text-right font-mono text-[12.5px] whitespace-nowrap'
+const FIGURE = 'text-right font-id text-[12.5px] whitespace-nowrap'
 /** A cache hit share under this is drawn as a warning: most of the prompt was not cached. */
 const LOW_CACHE_SHARE = 0.5
 /** The by-alias table's headings: the first is the alias, the rest are figures. */
@@ -148,7 +148,7 @@ export function ModelsPanel(panel: { readonly usage: Usage }): ReactElement {
       >
         {panel.usage.models.map((model) => (
           <tr key={model.model} className="hover:bg-hover">
-            <td className="font-mono text-[12.5px]">{model.model}</td>
+            <td className="font-id text-[12.5px]">{model.model}</td>
             {MODEL_COLUMNS.map((column) => (
               <td key={column.heading} className={FIGURE}>
                 {column.cell(model)}
@@ -178,7 +178,7 @@ export function AliasesPanel(panel: { readonly usage: Usage }): ReactElement {
       >
         {panel.usage.aliases.map((alias) => (
           <tr key={alias.alias ?? ''} className="hover:bg-hover">
-            <td className="font-mono text-[12.5px]">{alias.alias ?? '(named a model directly)'}</td>
+            <td className="font-id text-[12.5px]">{alias.alias ?? '(named a model directly)'}</td>
             <td className={FIGURE}>{alias.requests}</td>
             <td className={FIGURE}>
               <span className={alias.failed > 0 ? 'text-error' : ''}>{alias.failed}</span>

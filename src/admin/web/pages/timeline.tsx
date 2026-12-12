@@ -7,7 +7,7 @@
  */
 
 import type { Usage } from '@proxy/admin/web/api'
-import { type ReactElement, useEffect, useRef } from 'react'
+import { type ReactElement, useEffect, useRef, useSyncExternalStore } from 'react'
 import type UPlot from 'uplot'
 
 /** The chart's height, in pixels. */
@@ -28,8 +28,13 @@ const Y_AXIS_SIZE = 44
 const FILL_PERCENT = 14
 /** How much of the line colour the grid keeps, in percent: dim, as the mock draws it. */
 const GRID_PERCENT = 50
-/** How much of the text colour the axis labels keep, in percent: dim, as the mock draws them. */
-const AXIS_PERCENT = 55
+/**
+ * How much of the text colour the axis labels take, in percent, laid on the panel's own colour:
+ * dim, as the mock draws them, yet solid and above 4.5:1 in both themes (about 7:1 in light).
+ */
+const AXIS_PERCENT = 70
+/** The query the system's colour scheme answers; the theme, and so the chart's colours, follow it. */
+const DARK_SCHEME = '(prefers-color-scheme: dark)'
 
 /**
  * Reads a theme value for the canvas, which cannot read CSS variables itself.
@@ -50,6 +55,40 @@ function themeValue(name: string): string {
  */
 function faded(name: string, share: number): string {
   return `color-mix(in srgb, ${themeValue(name)} ${String(share)}%, transparent)`
+}
+
+/**
+ * Mixes a theme color into the panel's own color, for text that must stay solid on the canvas.
+ *
+ * @param name - the CSS variable, such as `--color-base-content`
+ * @param share - how much of it, in percent
+ * @returns a CSS color
+ */
+function onPanel(name: string, share: number): string {
+  return `color-mix(in srgb, ${themeValue(name)} ${String(share)}%, ${themeValue('--color-base-100')})`
+}
+
+/**
+ * Follows the system's colour scheme, so a chart drawn in one theme is drawn again in the other:
+ * a canvas keeps the colours it was drawn with.
+ *
+ * @remarks
+ * jsdom, the page tests' browser, has no `matchMedia`; there the scheme never changes.
+ *
+ * @returns whether the system prefers dark
+ */
+function usePrefersDark(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      if (typeof window.matchMedia !== 'function') return () => undefined
+      const query = window.matchMedia(DARK_SCHEME)
+      query.addEventListener('change', changed)
+      return () => {
+        query.removeEventListener('change', changed)
+      }
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(DARK_SCHEME).matches
+  )
 }
 
 /**
@@ -107,15 +146,15 @@ function drawFailureDots(plot: UPlot): void {
 }
 
 /**
- * An axis in the mock's look: dim mono labels, a dim grid, no ticks.
+ * An axis in the mock's look: dim labels, a dim grid, no ticks.
  *
  * @param size - the room kept for its labels, if not uPlot's default
  * @returns the axis
  */
 function axis(size?: number): UPlot.Axis {
   return {
-    stroke: faded('--color-base-content', AXIS_PERCENT),
-    font: `${String(AXIS_FONT_PX)}px ${themeValue('--font-mono')}`,
+    stroke: onPanel('--color-base-content', AXIS_PERCENT),
+    font: `${String(AXIS_FONT_PX)}px ${themeValue('--font-sans')}`,
     grid: { stroke: faded('--color-line', GRID_PERCENT), width: 1 },
     ticks: { show: false },
     ...(size === undefined ? {} : { size })
@@ -192,6 +231,7 @@ function Legend(): ReactElement {
  */
 export function Timeline(chart: { readonly timeline: Usage['timeline'] }): ReactElement {
   const container = useRef<HTMLDivElement>(null)
+  const prefersDark = usePrefersDark()
   useEffect(() => {
     const element = container.current
     if (element === null) return undefined
@@ -216,7 +256,8 @@ export function Timeline(chart: { readonly timeline: Usage['timeline'] }): React
       resized?.disconnect()
       void remove()
     }
-  }, [chart.timeline])
+    // The scheme is a dependency only so the chart is drawn again in the new theme's colours.
+  }, [chart.timeline, prefersDark])
   return (
     <div>
       <div ref={container} aria-label="Requests over time" />

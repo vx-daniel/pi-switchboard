@@ -46,6 +46,10 @@ declare namespace NodeJS {
     PI_SWITCHBOARD_LIVE_TESTS?: string | undefined
     /** `1` turns on the `binary` test project (test/binary); set by `pnpm run test:binary`. */
     PI_SWITCHBOARD_BINARY_TESTS?: string | undefined
+    /** `1` turns on the `design` test project (test/design); set by `pnpm run test:design`. */
+    PI_SWITCHBOARD_DESIGN_TESTS?: string | undefined
+    /** test/design: a Chromium already installed, used instead of Playwright's own. */
+    PI_SWITCHBOARD_DESIGN_CHROMIUM?: string | undefined
     /** scripts/record-fixtures.ts: the pi agent dir holding the login used for recording. */
     PI_SWITCHBOARD_RECORD_AGENT_DIR?: string | undefined
     /** scripts/record-fixtures.ts: where recordings are saved (default test/fixtures/recordings). */

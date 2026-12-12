@@ -1,62 +1,128 @@
 @import 'tailwindcss';
 @import 'uplot/dist/uPlot.min.css';
-/* The redesign's type (#438), bundled and served by the admin listener: no font CDN. Latin only.
-   IBM Plex Sans (© IBM) and JetBrains Mono (© JetBrains), SIL Open Font License 1.1, through
-   Fontsource; each font file carries the licence in its name table. */
-@import '@fontsource/ibm-plex-sans/latin-400.css';
-@import '@fontsource/ibm-plex-sans/latin-500.css';
-@import '@fontsource/ibm-plex-sans/latin-600.css';
-@import '@fontsource/ibm-plex-sans/latin-700.css';
+/* The Viaanix One UI kit's type (docs/design/viaanix-ui-kit.html), bundled and served by the admin
+   listener: no font CDN. Latin only. Plus Jakarta Sans for titles, Inter for everything else, and
+   JetBrains Mono for code (commands, config, addresses), which the kit has none of. SIL Open Font
+   License 1.1, through Fontsource; each font file carries the licence in its name table. */
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/plus-jakarta-sans/latin-600.css';
+@import '@fontsource/plus-jakarta-sans/latin-700.css';
+@import '@fontsource/plus-jakarta-sans/latin-800.css';
 @import '@fontsource/jetbrains-mono/latin-400.css';
 @import '@fontsource/jetbrains-mono/latin-500.css';
 @import '@fontsource/jetbrains-mono/latin-600.css';
 @theme {
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --font-head: 'Plus Jakarta Sans', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  /* The redesign mock's identity tones beyond daisyUI's roles, and its rule colour
-     (docs/design/admin-ui-mock.html: --teal, --orange, --border, --bg-raise, --bg-hover). */
-  --color-teal: #1abc9c;
-  --color-orange: #ff9e64;
-  --color-line: #3b4261;
-  --color-line-accent: #3d59a1;
-  --color-raise: #292e42;
-  --color-hover: #2c324a;
+  /* The kit's colours beyond daisyUI's roles, light values; each theme below sets its own.
+     line: Border (dividers); line-strong: Border strong (fields, controls, menus); line-accent:
+     Blue (focus, selection); raise: Surface alt (tiles, chips, table headings); hover: the kit's
+     hover layer; teal and orange: the identity tones Emerald and the second chart colour, which
+     in light are taken darker (an "ink" shade, as the kit derives them) so their text passes
+     4.5:1. */
+  --color-line: #c8d0de;
+  --color-line-strong: #8592a8;
+  --color-line-accent: #0088ff;
+  --color-raise: #e8ecf5;
+  --color-hover: color-mix(in srgb, #0a0e1a 6%, transparent);
+  --color-teal: #0f766e;
+  --color-orange: #9a3412;
 }
 @plugin "daisyui" {
   themes: false;
 }
-/* The console's palette (src/tui/tokyonight-storm.ts): Tokyo Night Storm. */
+/* The kit's light theme. Status and brand colours are the kit's "ink" shades, which pass contrast
+   as text on every surface; filled buttons take the kit's strong fills (below). */
 @plugin "daisyui/theme" {
-  name: 'storm';
+  name: 'vx-light';
   default: true;
+  color-scheme: light;
+
+  --color-base-100: #ffffff;
+  --color-base-200: #f4f6fb;
+  --color-base-300: #e8ecf5;
+  --color-base-content: #0a0e1a;
+  --color-primary: #0068cc;
+  --color-primary-content: #ffffff;
+  --color-secondary: #6d28d9;
+  --color-secondary-content: #ffffff;
+  --color-accent: #0088ff;
+  --color-accent-content: #ffffff;
+  --color-neutral: #0a0e1a;
+  --color-neutral-content: #f0f4ff;
+  --color-info: #005f80;
+  --color-info-content: #ffffff;
+  --color-success: #047857;
+  --color-success-content: #ffffff;
+  --color-warning: #92400e;
+  --color-warning-content: #ffffff;
+  --color-error: #b91c1c;
+  --color-error-content: #ffffff;
+
+  --color-line: #c8d0de;
+  --color-line-strong: #8592a8;
+  --color-line-accent: #0088ff;
+  --color-raise: #e8ecf5;
+  --color-hover: color-mix(in srgb, #0a0e1a 6%, transparent);
+  --color-teal: #0f766e;
+  --color-orange: #9a3412;
+
+  /* The kit's corners: 6 px on tags and checks, 8 on fields and buttons, 14 on cards. */
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.875rem;
+
+  /* 40 px controls on the web, 32 px small. */
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+
+  --border: 1px;
+
+  --depth: 0;
+  --noise: 0;
+}
+/* The kit's dark theme, taken when the system prefers dark; the rail always wears it. */
+@plugin "daisyui/theme" {
+  name: 'vx-dark';
   prefersdark: true;
   color-scheme: dark;
 
-  --color-base-100: #24283b;
-  --color-base-200: #1f2335;
-  --color-base-300: #1b1e2d;
-  --color-base-content: #c0caf5;
-  --color-primary: #7aa2f7;
-  --color-primary-content: #1f2335;
-  --color-secondary: #bb9af7;
-  --color-secondary-content: #1f2335;
-  --color-accent: #7dcfff;
-  --color-accent-content: #1f2335;
-  --color-neutral: #292e42;
-  --color-neutral-content: #c0caf5;
-  --color-info: #7dcfff;
-  --color-info-content: #1f2335;
-  --color-success: #9ece6a;
-  --color-success-content: #1f2335;
-  --color-warning: #e0af68;
-  --color-warning-content: #1f2335;
-  --color-error: #f7768e;
-  --color-error-content: #1f2335;
+  --color-base-100: #0f1424;
+  --color-base-200: #0a0e1a;
+  --color-base-300: #141929;
+  --color-base-content: #f0f4ff;
+  --color-primary: #3d9cff;
+  --color-primary-content: #0a0e1a;
+  --color-secondary: #c084fc;
+  --color-secondary-content: #0a0e1a;
+  --color-accent: #0088ff;
+  --color-accent-content: #ffffff;
+  --color-neutral: #1a2238;
+  --color-neutral-content: #f0f4ff;
+  --color-info: #00cfff;
+  --color-info-content: #0a0e1a;
+  --color-success: #00e08a;
+  --color-success-content: #0a0e1a;
+  --color-warning: #ff9f40;
+  --color-warning-content: #0a0e1a;
+  --color-error: #ff7088;
+  --color-error-content: #0a0e1a;
 
-  /* The mock's corners: 7px on controls, 10px on cards. */
-  --radius-selector: 0.4375rem;
-  --radius-field: 0.4375rem;
-  --radius-box: 0.625rem;
+  --color-line: #1e2940;
+  --color-line-strong: #5b6d8f;
+  --color-line-accent: #0088ff;
+  --color-raise: #141929;
+  --color-hover: color-mix(in srgb, #f0f4ff 8%, transparent);
+  --color-teal: #34d399;
+  --color-orange: #e76624;
+
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.875rem;
 
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
@@ -65,4 +131,58 @@
 
   --depth: 0;
   --noise: 0;
+}
+
+/* Identifiers and figures: Inter with tabular figures, a slashed zero and the disambiguated
+   l, 1 and I (the kit's "Identifier" and "KPI value" styles). */
+@utility font-id {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: 'tnum', 'zero', 'ss02';
+}
+
+@layer base {
+  :root {
+    background-color: var(--color-base-200);
+  }
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-head);
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* The kit's filled buttons, the same in both themes: Blue strong, and Destructive for a delete.
+   Only filled: a soft, ghost, outline or link button draws its text in the theme's ink colour. */
+.btn-primary:not(.btn-soft, .btn-ghost, .btn-outline, .btn-link) {
+  --btn-color: #0070dd;
+  --btn-fg: #ffffff;
+}
+.btn-error:not(.btn-soft, .btn-ghost, .btn-outline, .btn-link) {
+  --btn-color: #dc2626;
+  --btn-fg: #ffffff;
+}
+/* Banners: the kit's tint, with a whole border in the tone rather than a bar on the left. */
+.alert-soft {
+  --alert-border-color: color-mix(
+    in oklab,
+    var(--alert-color, var(--color-base-content)) 40%,
+    var(--color-base-100)
+  );
+}
+/* Menus and dialogs sit a level up: a strong edge, which dark mode needs as its shadows don't
+   show there. */
+.modal-box,
+.dropdown-content {
+  border: var(--border) solid var(--color-line-strong);
 }

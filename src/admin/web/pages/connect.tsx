@@ -91,7 +91,7 @@ function loginWays(agentDir: string): readonly {
  */
 function CodeBlock(block: { readonly code: string }): ReactElement {
   return (
-    <pre className="max-h-72 overflow-auto rounded-field border border-line bg-base-200 p-3 font-mono text-xs leading-relaxed">
+    <pre className="max-h-72 overflow-auto rounded-field border border-line bg-base-300 p-3 font-mono text-xs leading-relaxed">
       {block.code}
     </pre>
   )

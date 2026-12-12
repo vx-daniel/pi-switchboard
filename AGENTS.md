@@ -31,7 +31,7 @@ Before changing code:
 - `src/utils/` — type guards and small shared helpers
 - `extensions/proxy/` — Pi extension surface for the package
 - `scripts/` — the gate, fixture recording, spec pinning, binary build (plain Node)
-- `test/unit/`, `test/integration/`, `test/conformance/` — behavior checks; `test/binary/` runs the built binary (not in the gate)
+- `test/unit/`, `test/integration/`, `test/conformance/` — behavior checks; `test/binary/` runs the built binary, `test/design/` draws the built admin UI in Playwright's Chromium against the UI kit (neither in the gate)
 - `docs/` — the user documentation, from [`docs/README.md`](docs/README.md): install, configuration, the HTTP API, routing, the console, the pi extension; under it, supporting analysis and research that is not the main source of truth: `docs/reference/` compares the proxy with other implementations, `docs/engineering/` and `docs/discovery/` hold past analysis and client research, and `docs/archive/` holds the March 2026 plans that were not carried out
 
 ## Core constraints
@@ -115,7 +115,7 @@ Hook-backed workflow already exists (`.vite-hooks/`, installed by `vp config` on
 
 CI (`.github/workflows/`): `ci.yml` (`gate`, pull requests into `dev`/`main` and pushes to `dev`), `secret-scan.yml` (gitleaks over every pushed commit), `claude-pr-review.yml` (manual Claude review; needs the `CLAUDE_CODE_OAUTH_TOKEN` secret), `publish.yml` (the release, run by hand on `main` with the version; then `image.yml`, `package.yml` and `binary.yml` for the new tag).
 
-`gate` must pass before a pull request merges into `dev` (repository ruleset "dev: gate must pass", #200; the repository admin can bypass it). `binary` and `secret-scan` run but are advisory, and `main` has no rule: the release workflow pushes its own commit there. `ci.yml` runs on a pull request's open, push and reopen, not on a change of base, so a stacked pull request retargeted to `dev` gets its `gate` only after a new push or a close and reopen.
+`gate` must pass before a pull request merges into `dev` (repository ruleset "dev: gate must pass", #200; the repository admin can bypass it). `binary`, `design` and `secret-scan` run but are advisory, and `main` has no rule: the release workflow pushes its own commit there. `ci.yml` runs on a pull request's open, push and reopen, not on a change of base, so a stacked pull request retargeted to `dev` gets its `gate` only after a new push or a close and reopen.
 
 Do not weaken these hooks or workflows unless the user asks.
 

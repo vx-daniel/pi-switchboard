@@ -85,9 +85,10 @@ function SeverityCounts(counts: { readonly findings: readonly Finding[] }): Reac
         return (
           <span
             key={severity.id}
-            className={`rounded-full border border-line px-3 py-1 text-xs text-base-content/80 ${count === 0 ? 'opacity-50' : ''}`}
+            className={`rounded-full border border-line px-3 py-1 text-xs ${count === 0 ? 'text-base-content/60' : 'text-base-content/80'}`}
           >
-            <b className={`mr-1 font-mono ${severity.figure}`}>{count}</b> {severity.title}
+            <b className={`mr-1 font-id ${count === 0 ? '' : severity.figure}`}>{count}</b>{' '}
+            {severity.title}
           </span>
         )
       })}
@@ -113,7 +114,7 @@ function FindingRow(item: { readonly finding: Finding }): ReactElement {
       <div className="flex min-w-0 grow flex-col gap-0.5">
         <span className="text-sm">{finding.message}</span>
         <span className="flex flex-wrap gap-x-2 text-xs text-base-content/60">
-          <span className="font-mono">
+          <span className="font-id">
             {finding.subject === undefined
               ? finding.check
               : `${finding.check} · ${finding.subject}`}

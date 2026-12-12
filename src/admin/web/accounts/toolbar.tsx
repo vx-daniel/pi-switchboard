@@ -42,7 +42,7 @@ export function LoginsToolbar(view: ToolbarView): ReactElement {
               }}
             >
               {chip.label}
-              <span className="badge badge-xs badge-ghost font-mono">{counts[chip.id]}</span>
+              <span className="badge badge-xs badge-ghost font-id">{counts[chip.id]}</span>
             </button>
           )
         })}
@@ -60,7 +60,7 @@ export function LoginsToolbar(view: ToolbarView): ReactElement {
           Hide disabled
         </label>
         <select
-          className="select select-sm w-40 border-line bg-base-200"
+          className="select select-sm w-40 border-line-strong bg-base-100"
           aria-label="Filter by provider"
           value={filter.provider}
           onChange={(event) => {
@@ -74,8 +74,8 @@ export function LoginsToolbar(view: ToolbarView): ReactElement {
             </option>
           ))}
         </select>
-        <label className="input input-sm w-64 border-line bg-base-200">
-          <Icon name="search" className="size-3.5 text-base-content/50" />
+        <label className="input input-sm w-64 border-line-strong bg-base-100">
+          <Icon name="search" className="size-3.5 text-base-content/60" />
           <input
             type="search"
             aria-label="Search logins"

@@ -472,7 +472,10 @@ export default defineConfig({
     // (test/conformance) calls real providers with the developer's login and spends quota, so it
     // exists only on demand: `pnpm run test:live` sets PI_SWITCHBOARD_LIVE_TESTS=1. `binary`
     // (test/binary) runs the compiled standalone binary, so it needs Bun and a build first:
-    // `pnpm run test:binary` does both and sets PI_SWITCHBOARD_BINARY_TESTS=1. Neither is in the gate.
+    // `pnpm run test:binary` does both and sets PI_SWITCHBOARD_BINARY_TESTS=1. `design`
+    // (test/design) draws the built admin UI in Playwright's Chromium and checks it against the
+    // Viaanix One UI kit: `pnpm run test:design` builds and sets PI_SWITCHBOARD_DESIGN_TESTS=1.
+    // None of the three is in the gate; CI runs `binary` and `design` as their own jobs.
     projects: [
       {
         extends: true,
@@ -497,18 +500,20 @@ export default defineConfig({
       ...(process.env.PI_SWITCHBOARD_LIVE_TESTS === '1'
         ? [{ extends: true, test: { name: 'live', include: ['test/conformance/**/*.test.ts'] } }]
         : []),
-      ...(process.env.PI_SWITCHBOARD_BINARY_TESTS === '1'
-        ? [
-            {
-              extends: true,
-              test: {
-                name: 'binary',
-                include: ['test/binary/**/*.test.ts'],
-                setupFiles: ['test/setup/offline.ts']
-              }
-            }
-          ]
-        : [])
+      // `binary` and `design`, offline like `offline`, each in `test/<name>/`.
+      ...[
+        { name: 'binary', on: process.env.PI_SWITCHBOARD_BINARY_TESTS },
+        { name: 'design', on: process.env.PI_SWITCHBOARD_DESIGN_TESTS }
+      ]
+        .filter((project) => project.on === '1')
+        .map(({ name }) => ({
+          extends: true as const,
+          test: {
+            name,
+            include: [`test/${name}/**/*.test.ts`],
+            setupFiles: ['test/setup/offline.ts']
+          }
+        }))
     ],
     // Off by default; the gate's test step turns it on (`test:ci`, `--coverage`). fallow scores each
     // function's CRAP against it (#83). Every source tree is measured, so code no test runs is

@@ -63,7 +63,7 @@ export function BreakdownCard(card: {
               key={row.label}
               className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-center gap-3 text-[12.5px]"
             >
-              <a className="truncate font-mono hover:text-primary hover:underline" href={row.href}>
+              <a className="truncate font-id hover:text-primary hover:underline" href={row.href}>
                 {row.label}
               </a>
               <progress
@@ -71,7 +71,7 @@ export function BreakdownCard(card: {
                 value={(row.count / most) * FULL}
                 max={FULL}
               />
-              <span className="text-right font-mono text-xs whitespace-nowrap">
+              <span className="text-right font-id text-xs whitespace-nowrap">
                 {tokens(row.count)}
                 {row.costUsd === undefined ? '' : ` · ${dollars(row.costUsd)} est`}
               </span>
@@ -81,7 +81,7 @@ export function BreakdownCard(card: {
       )}
       <Hint>
         Cost is estimated from the model catalog at list prices ·{' '}
-        <span className="font-mono">est</span> everywhere it appears.
+        <span className="font-id">est</span> everywhere it appears.
       </Hint>
     </Panel>
   )

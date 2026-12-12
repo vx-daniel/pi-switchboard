@@ -103,7 +103,7 @@ function BudgetRow(row: BudgetRowView): ReactElement {
       <div className="min-w-44 flex-1">
         {row.project === undefined ? (
           <input
-            className="input input-sm w-56 border-line bg-base-200 font-mono"
+            className="input input-sm w-56 border-line-strong bg-base-100 font-mono"
             aria-label="New project"
             placeholder="owner/repository"
             value={project}
@@ -112,17 +112,17 @@ function BudgetRow(row: BudgetRowView): ReactElement {
             }}
           />
         ) : (
-          <span className="font-mono text-[12.5px]">{row.project}</span>
+          <span className="font-id text-[12.5px]">{row.project}</span>
         )}
       </div>
       {WINDOWS.map((window) => (
         <label
           key={window}
-          className="flex items-center gap-1.5 font-mono text-[12.5px] text-base-content/60"
+          className="flex items-center gap-1.5 font-id text-[12.5px] text-base-content/60"
         >
           $
           <input
-            className="input input-sm w-24 border-line bg-base-200"
+            className="input input-sm w-24 border-line-strong bg-base-100"
             inputMode="decimal"
             aria-label={`${window} budget for ${name}`}
             placeholder="none"
