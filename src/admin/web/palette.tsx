@@ -191,7 +191,7 @@ export function JumpPalette(palette: { readonly close: () => void }): ReactEleme
                     className={`size-4 ${position === selected ? 'text-primary' : 'text-base-content/60'}`}
                   />
                   <span className="flex-1 text-left">{destination.label}</span>
-                  <span className="font-mono text-[11px] text-base-content/50">
+                  <span className="font-mono text-[11px] text-base-content/60">
                     {destination.where}
                   </span>
                 </button>

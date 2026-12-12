@@ -47,11 +47,10 @@ export function SettingsSummary(summary: SettingsSummaryCounts): ReactElement {
   return (
     <div className="flex flex-wrap gap-2">
       {chips.map((chip) => (
-        <span key={chip.text} className={chip.count === 0 ? 'opacity-50' : undefined}>
-          <Pill kind={chip.kind}>
-            <span className="font-id font-semibold">{chip.count}</span> {chip.text}
-          </Pill>
-        </span>
+        // A count of none reads quiet rather than faded, so it keeps its contrast.
+        <Pill key={chip.text} kind={chip.count === 0 ? 'mute' : chip.kind}>
+          <span className="font-id font-semibold">{chip.count}</span> {chip.text}
+        </Pill>
       ))}
     </div>
   )
@@ -82,7 +81,7 @@ export function SettingsFilterBar(bar: {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-box border border-line bg-base-100 px-3 py-2.5">
       <label className="input input-sm min-w-0 flex-1 basis-60 border-line-strong bg-base-100">
-        <Icon name="search" className="size-3.5 text-base-content/50" />
+        <Icon name="search" className="size-3.5 text-base-content/60" />
         <span className="sr-only">Filter settings by label or key</span>
         <input
           type="search"

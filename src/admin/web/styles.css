@@ -21,14 +21,16 @@
   /* The kit's colours beyond daisyUI's roles, light values; each theme below sets its own.
      line: Border (dividers); line-strong: Border strong (fields, controls, menus); line-accent:
      Blue (focus, selection); raise: Surface alt (tiles, chips, table headings); hover: the kit's
-     hover layer; teal and orange: the identity tones Emerald and the second chart colour. */
+     hover layer; teal and orange: the identity tones Emerald and the second chart colour, which
+     in light are taken darker (an "ink" shade, as the kit derives them) so their text passes
+     4.5:1. */
   --color-line: #c8d0de;
   --color-line-strong: #8592a8;
   --color-line-accent: #0088ff;
   --color-raise: #e8ecf5;
   --color-hover: color-mix(in srgb, #0a0e1a 6%, transparent);
-  --color-teal: #059669;
-  --color-orange: #c2410c;
+  --color-teal: #0f766e;
+  --color-orange: #9a3412;
 }
 @plugin "daisyui" {
   themes: false;
@@ -66,8 +68,8 @@
   --color-line-accent: #0088ff;
   --color-raise: #e8ecf5;
   --color-hover: color-mix(in srgb, #0a0e1a 6%, transparent);
-  --color-teal: #059669;
-  --color-orange: #c2410c;
+  --color-teal: #0f766e;
+  --color-orange: #9a3412;
 
   /* The kit's corners: 6 px on tags and checks, 8 on fields and buttons, 14 on cards. */
   --radius-selector: 0.375rem;
@@ -160,12 +162,13 @@
   }
 }
 
-/* The kit's filled buttons, the same in both themes: Blue strong, and Destructive for a delete. */
-.btn-primary {
+/* The kit's filled buttons, the same in both themes: Blue strong, and Destructive for a delete.
+   Only filled: a soft, ghost, outline or link button draws its text in the theme's ink colour. */
+.btn-primary:not(.btn-soft, .btn-ghost, .btn-outline, .btn-link) {
   --btn-color: #0070dd;
   --btn-fg: #ffffff;
 }
-.btn-error {
+.btn-error:not(.btn-soft, .btn-ghost, .btn-outline, .btn-link) {
   --btn-color: #dc2626;
   --btn-fg: #ffffff;
 }

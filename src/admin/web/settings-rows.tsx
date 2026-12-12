@@ -317,7 +317,7 @@ export function SettingRow(row: {
       <div className="flex min-w-0 flex-col gap-1">
         <p>
           <span className="font-semibold">{setting.label}</span>
-          <span className="ml-1.5 font-mono text-[11px] text-base-content/50">{setting.key}</span>
+          <span className="ml-1.5 font-mono text-[11px] text-base-content/60">{setting.key}</span>
         </p>
         <p className="text-[12.5px] leading-relaxed text-base-content/60">{setting.help}</p>
         <Provenance setting={setting} />

@@ -120,7 +120,7 @@ function RequestLine(line: {
       <td>{alias === '' ? null : <Chip text={alias} copy={false} />}</td>
       <td className="max-w-[320px]">
         <div className="truncate font-id text-[12.5px]">{chat?.model ?? '—'}</div>
-        <div className="truncate font-id text-[11.5px] text-base-content/50">
+        <div className="truncate font-id text-[11.5px] text-base-content/60">
           {request.method} {request.path}
           {chat !== undefined && chat.attempt > 1 ? ` · attempt ${String(chat.attempt)}` : ''}
         </div>

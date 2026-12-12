@@ -85,9 +85,10 @@ function SeverityCounts(counts: { readonly findings: readonly Finding[] }): Reac
         return (
           <span
             key={severity.id}
-            className={`rounded-full border border-line px-3 py-1 text-xs text-base-content/80 ${count === 0 ? 'opacity-50' : ''}`}
+            className={`rounded-full border border-line px-3 py-1 text-xs ${count === 0 ? 'text-base-content/60' : 'text-base-content/80'}`}
           >
-            <b className={`mr-1 font-id ${severity.figure}`}>{count}</b> {severity.title}
+            <b className={`mr-1 font-id ${count === 0 ? '' : severity.figure}`}>{count}</b>{' '}
+            {severity.title}
           </span>
         )
       })}

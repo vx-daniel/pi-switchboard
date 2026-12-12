@@ -38,7 +38,7 @@ export function AdminFacts(facts: {
           disabled
           readOnly
         />
-        <span className="text-xs text-base-content/50">read only</span>
+        <span className="text-xs text-base-content/60">read only</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">Log in from the admin UI</span>
@@ -50,7 +50,7 @@ export function AdminFacts(facts: {
           disabled
           readOnly
         />
-        <span className="text-xs text-base-content/50">
+        <span className="text-xs text-base-content/60">
           read only: adminUi.allowLogin in proxy-config.json or PI_SWITCHBOARD_ADMIN_ALLOW_LOGIN
           changes it
         </span>
@@ -58,7 +58,7 @@ export function AdminFacts(facts: {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">GitHub URL</span>
         <span className="font-mono text-sm">{githubUrl}</span>
-        <span className="text-xs text-base-content/50">read only</span>
+        <span className="text-xs text-base-content/60">read only</span>
       </div>
       <p className="text-sm text-base-content/60">
         Change them in proxy-config.json: the admin UI never changes them.

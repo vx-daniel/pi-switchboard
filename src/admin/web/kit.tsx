@@ -156,7 +156,7 @@ export function StatTile(tile: {
         <ToneIcon icon={tile.icon} tone={tile.tone} size="sm" />
         {tile.label}
         {tile.href === undefined ? null : (
-          <Icon name="arrow-r" className="ml-auto size-3.5 text-base-content/50" />
+          <Icon name="arrow-r" className="ml-auto size-3.5 text-base-content/60" />
         )}
       </span>
       <span

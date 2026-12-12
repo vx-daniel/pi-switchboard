@@ -70,7 +70,7 @@ export function QuotaCell(cell: { readonly account: Account; readonly now: numbe
           )}
         </div>
       ))}
-      <span className="text-[11px] text-base-content/50">
+      <span className="text-[11px] text-base-content/60">
         read {compactDuration(now - report.observedAt)} ago
       </span>
     </div>

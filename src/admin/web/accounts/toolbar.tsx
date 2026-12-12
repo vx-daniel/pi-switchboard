@@ -75,7 +75,7 @@ export function LoginsToolbar(view: ToolbarView): ReactElement {
           ))}
         </select>
         <label className="input input-sm w-64 border-line-strong bg-base-100">
-          <Icon name="search" className="size-3.5 text-base-content/50" />
+          <Icon name="search" className="size-3.5 text-base-content/60" />
           <input
             type="search"
             aria-label="Search logins"

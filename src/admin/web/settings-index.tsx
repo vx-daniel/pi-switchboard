@@ -146,7 +146,7 @@ export function SettingsIndex(index: {
               title={`${section.edited} differ from their default`}
             />
           )}
-          <span className="min-w-3 text-right font-id text-[11.5px] text-base-content/50">
+          <span className="min-w-3 text-right font-id text-[11.5px] text-base-content/60">
             {section.count}
           </span>
         </button>

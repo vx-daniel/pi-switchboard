@@ -115,7 +115,7 @@ export function Rail(rail: {
           <div key={group} role="group" aria-label={group} className="flex flex-col gap-0.5">
             <span
               aria-hidden="true"
-              className="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold tracking-[0.1em] text-base-content/50 uppercase"
+              className="px-2.5 pt-4 pb-1.5 text-[11px] font-semibold tracking-[0.1em] text-base-content/60 uppercase"
             >
               {group}
             </span>
