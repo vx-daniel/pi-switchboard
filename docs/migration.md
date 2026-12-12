@@ -1,5 +1,17 @@
 # Upgrading
 
+## From 0.8.1 to 0.8.2
+
+Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes; one validation rule is relaxed (below).
+
+### API changes
+
+- **A tool schema may give `additionalProperties` as a schema (#489).** A typed map such as `{ "type": "object", "additionalProperties": { "type": "string" } }`, which Playwright MCP's `browser_drop` declares, was refused with `422`, failing every request that offered the tool. It is now checked like any other part of the schema and sent upstream as written. A `strict: true` tool with one goes without strict, as any schema outside pi's strict subset does. A schema-valued `additionalProperties` that uses something outside the supported subset (for example `$ref`) is still refused, with its path ([Tool schema policy](../PLAN.md#tool-schema-policy)).
+
+### Admin UI
+
+- **The Viaanix One UI kit's look (#491).** Light or dark as the system prefers (it used to be dark only), with the rail dark in both; Plus Jakarta Sans titles and Inter text, bundled and served by the admin listener as before. A selected row, the jump palette's current item, a setting opened by its address and the banners take a tint and a whole border in their colour. The traffic chart is drawn again when the system switches scheme. The layout and every page’s content are unchanged, apart from a panel’s buttons wrapping under its title on a narrow screen ([The pages](admin-ui.md#the-pages)).
+
 ## From 0.8.0 to 0.8.1
 
 Nothing to do to upgrade: no setting, file or route changes behaviour unless you turn it on. The stable HTTP surface is unchanged.
