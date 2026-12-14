@@ -522,11 +522,12 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   most 2 s (`BODY_READ_MS`). Reading it after returning would make `runAttempt` wait on it anyway.
   `resetAfterMs` takes the first source that gives a positive wait, in this order:
   1. `retry-after-ms`, then `retry-after` (seconds or an HTTP date);
-  2. body `resets_in_seconds`, `retry_after` or `resets_at` (Codex's usage limit);
+  2. body `resets_in_seconds`, `retry_after` or `resets_at` (Codex's usage limit), then Google's
+     `google.rpc.RetryInfo` `retryDelay` among `error.details` (a protobuf Duration, `"30s"`);
   3. the latest `*ratelimit*reset*` header (OpenAI's durations, Anthropic's timestamps), passing
      over a bucket whose `*-remaining` twin is above 0: those headers come for every bucket, full
      or not;
-  4. the message's "try again in …" wording.
+  4. the message's "try again in …" or "reset after …" wording.
 
   A number is read as seconds to wait, as a Unix time in seconds past 1e9, or in milliseconds past
   1e11. A date counts only as ISO 8601 or an HTTP date, as `Date.parse` reads odd text as dates.
@@ -535,8 +536,9 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   growing default: 60 s, 180 s, then doubling, counted per provider or model and reset by a
   stated time or a success. Its end is clamped to that same date, which a client naming a
   rate-limited model would pass after about 38 failures in a row. That bound is the limit of
-  `Date`, not a cap. pi's Google adapters refuse a custom `fetch`, so Google models always use
-  the default.
+  `Date`, not a cap. pi's Google adapters take the capturing `fetch` too: they hand Google's SDK
+  `fetch ?? globalThis.fetch`. Before #497 the proxy didn't wrap it, believing pi refused a custom
+  `fetch`, so Google models always used the default.
 - **Codex over SSE (#185).** pi's Codex adapter tries a WebSocket first (`transport: "auto"`),
   and `fetch` sees nothing of it. So the proxy passes `transport: "sse"` for
   `openai-codex-responses` (`transportOptions` in `src/pi/complete.ts`), and the 429 body's
@@ -627,8 +629,8 @@ and on 2026-10-28 for pi 1.4's ChatGPT sign-in (#238). GitHub Copilot is out of 
   The proxy reads the window fields, the overall status and the plan by name, and checks each
   for its type. A share outside 0–1 or a value that isn't a plain number is dropped.
 - **Where they come from.** The capturing `fetch` (#68) passes every response's headers on, success
-  or failure. Codex sends its headers only over SSE, which the proxy uses for Codex (#185). pi's
-  Google adapters refuse a custom `fetch`, so Google reports none.
+  or failure. Codex sends its headers only over SSE, which the proxy uses for Codex (#185). Google
+  sends none of the fields above, so Google reports none.
 - **Never made up.** A provider that reports nothing shows `null`, not zeros. A response without
   quota headers leaves the last report. A window whose reset has passed is left out, as its
   share is no longer known; with none left, the provider shows `null`. Once one window has

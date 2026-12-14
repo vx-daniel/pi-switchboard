@@ -27,7 +27,6 @@ import { canonicalModelId } from '@proxy/pi/model-id'
 import {
   ANTHROPIC_APIS,
   collectPayloadFields,
-  isGoogleApi,
   passthroughStrategy,
   payloadPatcher
 } from '@proxy/pi/payload-fields'
@@ -201,9 +200,11 @@ function passthroughHook(
  * response's headers to `options.onResponseHeaders` (#69): pi's `fetch`, or its `onResponse` hook
  * on Bedrock, whose adapter sends through the AWS SDK and since pi 1.9.0 fails a request given a
  * custom `fetch`, but calls the hook for failed responses too.
+ * pi's Google adapters take the `fetch` too: they hand it to Google's SDK
+ * (`google-generative-ai.js`, `google-vertex.js`: `fetch ?? globalThis.fetch`), which the Google
+ * cases in `test/integration/cooldowns.test.ts` hold for `google-generative-ai`.
  *
- * @param model - the pi model; pi's Google adapters refuse a custom fetch, so their 429s cool
- *   down for the default time instead, and they report no quota
+ * @param model - the pi model: Bedrock gets the hook
  * @param options - the per-request options
  * @returns `{ fetch }` or `{ onResponse }`, or nothing to add
  */
@@ -212,7 +213,6 @@ function captureOptions(
   options: CompletionOptions
 ): Pick<SimpleStreamOptions, 'fetch' | 'onResponse'> {
   const { onFailedResponse, onResponseHeaders } = options
-  if (isGoogleApi(model.api)) return {}
   if (onFailedResponse === undefined && onResponseHeaders === undefined) return {}
   if (model.api === 'bedrock-converse-stream') {
     return { onResponse: capturingResponseHook(onFailedResponse, onResponseHeaders) }

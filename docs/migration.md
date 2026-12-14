@@ -10,6 +10,10 @@
 - **On Google AI Ultra's models, `tool_choice`, `stop` and `seed` reach Google**, in the Interactions API's `generation_config`: `required` as `any`, a named function as the only allowed tool. pi has no option for them on that API, so without this a client that asked for no tool call could get one.
 - **Fixes the proxy gets from pi:** Qwen Token Plan's models with a thinking toggle (Qwen3.8, DeepSeek V4, Kimi K3.1) take effort `none` instead of running at `low`, from their new `thinkingLevelMap` in pi's catalogue.
 
+### Routing
+
+- **A Google rate limit cools for as long as Google says (#497).** A Google 429 used to cool its login for the growing default (60 s, then 180 s, …) whatever it said. The proxy now reads Google's response: the wait in its `RetryInfo` detail, else the message's "retry in …". A cooldown can now be shorter than 60 s, or as long as a quota's reset (an hour, a day), and a 429 the client gets carries that wait in `retry-after`, or is answered `insufficient_quota` when the wait is past the usage-limit threshold ([Cooldowns](routing.md#cooldowns)).
+
 ## From 0.8.1 to 0.8.2
 
 Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes; one validation rule is relaxed (below).

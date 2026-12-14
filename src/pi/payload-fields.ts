@@ -539,16 +539,6 @@ export function collectPayloadFields(
 }
 
 /**
- * Reports whether an API's payload is patched the Google way ({@link patchGooglePayload}).
- *
- * @param api - the model's pi API
- * @returns whether `api` is in {@link GOOGLE_APIS}
- */
-export function isGoogleApi(api: string): boolean {
-  return GOOGLE_APIS.has(api)
-}
-
-/**
  * Picks the function that patches an API's payload in place, for the APIs whose fields are not
  * flat ({@link collectPayloadFields} covers those).
  *
