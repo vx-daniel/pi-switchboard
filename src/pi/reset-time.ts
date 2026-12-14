@@ -5,7 +5,9 @@
  * @remarks
  * pi calls its `onResponse` hook only for a successful response on most APIs, so the proxy passes
  * pi a `fetch` ({@link capturingFetch}) that keeps a copy of every 429, 503 and 529: status, headers
- * and body. {@link resetAfterMs} reads a wait from it, first source found:
+ * and body. pi's Bedrock adapter takes no `fetch` but calls the hook for failures too, so there the
+ * hook keeps the copy ({@link capturingResponseHook}), without the body. {@link resetAfterMs} reads
+ * a wait from it, first source found:
  * 1. `retry-after-ms`, then `retry-after` (seconds or an HTTP date);
  * 2. the body's `resets_in_seconds`, `retry_after` or `resets_at` (Codex's usage limit sends these);
  * 3. the providers' reset headers, the latest of them: OpenAI's `x-ratelimit-reset-*` (durations
@@ -17,6 +19,7 @@
  * @packageDocumentation
  */
 
+import type { ProviderResponse } from '@earendil-works/pi-ai'
 import {
   HTTP_OVERLOADED,
   HTTP_SERVICE_UNAVAILABLE,
@@ -27,7 +30,7 @@ import { parsePlainNumber } from '@proxy/utils/numbers'
 import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE, MS_PER_SECOND } from '@proxy/utils/time'
 import * as z from 'zod'
 
-/** A failed upstream response, as {@link capturingFetch} kept it. */
+/** A failed upstream response, as {@link capturingFetch} or {@link capturingResponseHook} kept it. */
 export interface FailedResponse {
   readonly status: number
   readonly headers: Headers
@@ -346,5 +349,29 @@ export function capturingFetch(
       })
     }
     return response
+  }
+}
+
+/**
+ * Returns pi's `onResponse` hook for its Bedrock adapter, which takes no custom `fetch` (it sends
+ * through the AWS SDK, and since pi 1.9.0 fails a request given one) but calls the hook for every
+ * response, failed ones too. A 429, 503 or 529 is copied to `onFailure` as {@link capturingFetch}
+ * copies it, but with an empty body, which pi does not pass; every response's headers go to
+ * `onHeaders`.
+ *
+ * @param onFailure - receives each captured response, when set
+ * @param onHeaders - receives each response's headers, when set
+ * @returns the hook, for pi's `onResponse` stream option
+ */
+export function capturingResponseHook(
+  onFailure: ((response: FailedResponse) => void) | undefined,
+  onHeaders: ((headers: Headers) => void) | undefined
+): (response: ProviderResponse) => void {
+  return (response) => {
+    const headers = new Headers(response.headers)
+    if (onFailure !== undefined && CAPTURED_STATUSES.has(response.status)) {
+      onFailure({ status: response.status, headers, body: '' })
+    }
+    onHeaders?.(headers)
   }
 }

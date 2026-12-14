@@ -33,7 +33,7 @@ import {
 } from '@proxy/pi/payload-fields'
 import { observingFetch } from '@proxy/pi/quota'
 import { getRuntime } from '@proxy/pi/registry'
-import { capturingFetch, type FailedResponse } from '@proxy/pi/reset-time'
+import { capturingFetch, capturingResponseHook, type FailedResponse } from '@proxy/pi/reset-time'
 import { isAnthropicModel, upstreamTemperature } from '@proxy/pi/temperature'
 import { relayUpstreamActivity, startUpstreamIdleTimeout } from '@proxy/pi/upstream-idle'
 import { errorMessage, isRecord } from '@proxy/utils/guards'
@@ -57,7 +57,8 @@ export interface CompletionOptions {
   readonly upstreamTimeoutMs?: number | undefined
   /**
    * Receives a copy of the call's 429, 503 or 529 response (status, headers, body), for its reset
-   * time (#68). pi's `onResponse` only sees successes, so this goes through pi's `fetch` option.
+   * time (#68). pi's `onResponse` only sees successes on most APIs, so this goes through pi's
+   * `fetch` option; on Bedrock, which takes no `fetch`, through `onResponse`, without the body.
    */
   readonly onFailedResponse?: ((response: FailedResponse) => void) | undefined
   /** Which route and attempt the call is, for its upstream log lines (#70). */
@@ -196,21 +197,26 @@ function passthroughHook(
 }
 
 /**
- * Returns the `fetch` option that copies a failed response to `options.onFailedResponse` (#68)
- * and every response's headers to `options.onResponseHeaders` (#69).
+ * Returns the option that copies a failed response to `options.onFailedResponse` (#68) and every
+ * response's headers to `options.onResponseHeaders` (#69): pi's `fetch`, or its `onResponse` hook
+ * on Bedrock, whose adapter sends through the AWS SDK and since pi 1.9.0 fails a request given a
+ * custom `fetch`, but calls the hook for failed responses too.
  *
- * @param model - the pi model; pi's Google adapters and its Bedrock adapter (which sends through
- *   the AWS SDK's own request handler, and since pi 1.9.0 fails a request given a custom fetch)
- *   take none, so their 429s cool down for the default time instead, and they report no quota
+ * @param model - the pi model; pi's Google adapters refuse a custom fetch, so their 429s cool
+ *   down for the default time instead, and they report no quota
  * @param options - the per-request options
- * @returns `{ fetch }`, or nothing to add
+ * @returns `{ fetch }` or `{ onResponse }`, or nothing to add
  */
 function captureOptions(
   model: Model<Api>,
   options: CompletionOptions
-): Pick<SimpleStreamOptions, 'fetch'> {
+): Pick<SimpleStreamOptions, 'fetch' | 'onResponse'> {
   const { onFailedResponse, onResponseHeaders } = options
-  if (isGoogleApi(model.api) || model.api === 'bedrock-converse-stream') return {}
+  if (isGoogleApi(model.api)) return {}
+  if (onFailedResponse === undefined && onResponseHeaders === undefined) return {}
+  if (model.api === 'bedrock-converse-stream') {
+    return { onResponse: capturingResponseHook(onFailedResponse, onResponseHeaders) }
+  }
   let fetch: typeof globalThis.fetch | undefined
   if (onFailedResponse !== undefined) fetch = capturingFetch(onFailedResponse)
   if (onResponseHeaders !== undefined) {

@@ -586,9 +586,12 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   streak with the cooldown, so the next failure without a time waits 60 s again, and skips the
   send-time check a success makes. Each cooldown it ends is an info line (`Cooldown of {scope}
   {name} cleared by the operator`), names only.
-- **No hidden SDK retries.** pi 1.3.0 builds every SDK client with `maxRetries: 0` and defaults
-  its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429 therefore
-  reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was unneeded.
+- **No hidden SDK retries, but on Bedrock.** pi 1.3.0 builds every SDK client with `maxRetries: 0`
+  and defaults its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429
+  therefore reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was
+  unneeded. The exception (pi 1.10): pi's Bedrock adapter builds its AWS SDK client with the SDK's
+  default of 3 attempts, so a Bedrock throttle reaches the proxy after up to 3 calls and their
+  backoff (about 11 s against the mock); only pi can turn that off for one client.
 
 ### Quota (#69)
 
