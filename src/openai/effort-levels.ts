@@ -17,7 +17,7 @@ import { REASONING_EFFORTS, type ReasoningEffort } from '@proxy/openai/schemas'
  * `thinkingLevelMap` gives the level.
  *
  * @remarks
- * Mirrors pi-ai 1.8.0's `buildAdditionalModelRequestFields` (`api/bedrock-converse-stream.js`): a
+ * Mirrors pi-ai 1.10.0's `buildAdditionalModelRequestFields` (`api/bedrock-converse-stream.js`): a
  * reasoning model that is neither Claude (an ID or name with `anthropic.claude`,
  * `anthropic/claude`, or a name with `claude`) nor a GPT (`gpt-` in either) gets a flat
  * `reasoning_effort` only for a level its map names, and nothing otherwise. Ergo, Nova, Grok and

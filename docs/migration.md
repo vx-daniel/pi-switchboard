@@ -1,5 +1,14 @@
 # Upgrading
 
+## From 0.8.2 to the next release (unreleased)
+
+### pi 1.10.0, up from 1.8.0 (#495)
+
+- **New in pi's catalogue:** GPT-6.3 Astra (`openai/gpt-6.3-astra`, `openai-codex/gpt-6.3-astra`, `azure/gpt-6.3-astra`), which refuses effort `none` and `minimal`; the Google AI Ultra plan's models (`google-ai-ultra/…`, signed in with pi's `/login google-ai-ultra`); MiniMax M4, GLM 5.4 and GPT-5.4/5.5 on Bedrock, among others.
+- **Models gone from pi's catalogue** stop being listed; an alias target that names one is reported as `target-not-exposed`, as before. Among them: on `radius`, `balanced`, `cheap`, `precise`, `claude-opus-4-5` and `gemini-4-argon`; on `github-copilot`, `claude-fable-5`, `gemini-4-argon`, `gemini-3.8-flash`, `grok-4.6` and `kimi-k3`; OpenRouter's and Vercel AI Gateway's `openai/o3`, `o3-pro`, `gpt-5-pro` and batch variants; Qwen Token Plan's `glm-5`, `kimi-k2.5` and `MiniMax-M2.5`. Point such aliases at another model.
+- **Bedrock requests keep working.** Since pi 1.9.0 its Bedrock adapter fails a request given a custom `fetch`, which the proxy passes to read a failed response's headers. The proxy no longer passes one to Bedrock, which ignored it before: a Bedrock 429 still cools down for the default time, as on Google.
+- **Fixes the proxy gets from pi:** Qwen Token Plan's models with a thinking toggle (Qwen3.8, DeepSeek V4, Kimi K3.1) take effort `none` instead of running at `low`, from their new `thinkingLevelMap` in pi's catalogue.
+
 ## From 0.8.1 to 0.8.2
 
 Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes; one validation rule is relaxed (below).
