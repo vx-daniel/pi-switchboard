@@ -590,8 +590,9 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   and defaults its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429
   therefore reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was
   unneeded. The exception (pi 1.10): pi's Bedrock adapter builds its AWS SDK client with the SDK's
-  default of 3 attempts, so a Bedrock throttle reaches the proxy after up to 3 calls and their
-  backoff (about 11 s against the mock); only pi can turn that off for one client.
+  default of 3 attempts, whatever `maxRetries` says, so a Bedrock throttle reaches the proxy after
+  3 calls; the SDK waits between them, and honours `retry-after` (10 s for a 5 s `retry-after`
+  against a local mock). Only pi can turn that off for one client (earendil-works/pi#8681).
 
 ### Quota (#69)
 
