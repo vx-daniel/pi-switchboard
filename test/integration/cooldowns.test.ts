@@ -132,10 +132,8 @@ const bedrockThrottle: MockReply = (response) => {
 }
 
 beforeAll(async () => {
-  // The AWS SDK speaks HTTP/2 to Bedrock and retries a throttle itself, which pi does not turn
-  // off: one attempt, over the HTTP/1.1 the mock speaks.
+  // The AWS SDK speaks HTTP/2 to Bedrock; the mock is HTTP/1.1, which pi's switch selects.
   vi.stubEnv('AWS_BEDROCK_FORCE_HTTP1', '1')
-  vi.stubEnv('AWS_MAX_ATTEMPTS', '1')
   const answer = sse([...textChunks('ok'), finishChunk('stop')])
   mock = await startMockProvider({
     'limited-mock': failingWith(429, answer),
@@ -371,7 +369,9 @@ describe("Bedrock's adapter", () => {
   // Catches a Bedrock throttle answered as a 502 provider failure (pi's message, "Throttling
   // error: Too many tokens, …", reports no status), which no `fallbackOn: rate_limit` moves on
   // from; and its wait going unread, as Bedrock takes no custom fetch: pi's `onResponse` hook
-  // carries the response's `retry-after`, so the cooldown is the response's 30 s, not 60.
+  // carries the response's `retry-after`, so the cooldown is the response's 30 s, not 60. Also
+  // catches the AWS SDK retrying the throttle itself, 3 calls waiting out `retry-after` between
+  // them, which the patch on pi-ai (patches/, earendil-works/pi#8681) turns off.
   test('a throttle is a rate limit, cooling the provider as long as the response says', async () => {
     setAliases(agentDir.path, {
       bchain: {
@@ -379,8 +379,13 @@ describe("Bedrock's adapter", () => {
         fallbackOn: ['rate_limit']
       }
     })
+    const before = mock.requests.length
 
     expect((await ask('bchain')).status).toBe(200)
+    const bedrockCalls = mock.requests
+      .slice(before)
+      .filter((request) => request.path.includes('/converse'))
+    expect(bedrockCalls).toHaveLength(1)
     expect(await listedCooldowns()).toEqual([
       expect.objectContaining({
         provider: 'amazon-bedrock',

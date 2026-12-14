@@ -14,7 +14,10 @@ ARG NODE_IMAGE=node:24.22.0-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /src
+# patches/ holds the fixes applied to dependencies at install (pnpm-workspace.yaml's
+# patchedDependencies); the install fails without them.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 # No install scripts: `prepare` installs Git hooks, and no dependency may run code at build.
 RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json vite.config.ts vite.admin.config.ts ./
@@ -27,6 +30,7 @@ FROM ${NODE_IMAGE} AS dependencies
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 # Source maps, type declarations and TypeScript sources are never executed: about half of the
 # dependencies' size on disk (163 MB to 79 MB measured on 2026-10-21), for 10 MB less to pull.
 # Markdown stays, as some licenses ship as LICENSE.md. The runtime stage copies node_modules from

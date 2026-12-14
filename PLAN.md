@@ -586,13 +586,16 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   streak with the cooldown, so the next failure without a time waits 60 s again, and skips the
   send-time check a success makes. Each cooldown it ends is an info line (`Cooldown of {scope}
   {name} cleared by the operator`), names only.
-- **No hidden SDK retries, but on Bedrock.** pi 1.3.0 builds every SDK client with `maxRetries: 0`
-  and defaults its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429
-  therefore reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was
-  unneeded. The exception (pi 1.10): pi's Bedrock adapter builds its AWS SDK client with the SDK's
-  default of 3 attempts, whatever `maxRetries` says, so a Bedrock throttle reaches the proxy after
-  3 calls; the SDK waits between them, and honours `retry-after` (10 s for a 5 s `retry-after`
-  against a local mock). Only pi can turn that off for one client (earendil-works/pi#8681).
+- **No hidden SDK retries.** pi 1.3.0 builds every SDK client with `maxRetries: 0` and defaults
+  its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429 therefore
+  reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was unneeded.
+  The exception is pi's Bedrock adapter (pi 1.10): it builds its AWS SDK client with the SDK's
+  default of 3 attempts, whatever `maxRetries` says, and the SDK waits between them, honouring
+  `retry-after` (10 s for a 5 s `retry-after` against a local mock). The proxy carries a patch on
+  pi-ai for it (`patches/`, listed in `pnpm-workspace.yaml`'s `patchedDependencies`) that sets the
+  client's `maxAttempts` to `maxRetries + 1`, until earendil-works/pi#8681 lands. The patch names
+  pi-ai's exact version: bumping pi-ai fails `pnpm install` until the patch is regenerated for the
+  new version (`pnpm patch`, `pnpm patch-commit`) or dropped.
 
 ### Quota (#69)
 
