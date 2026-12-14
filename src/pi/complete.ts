@@ -199,8 +199,9 @@ function passthroughHook(
  * Returns the `fetch` option that copies a failed response to `options.onFailedResponse` (#68)
  * and every response's headers to `options.onResponseHeaders` (#69).
  *
- * @param model - the pi model; pi's Google adapters refuse a custom fetch, so their 429s cool
- *   down for the default time instead, and they report no quota
+ * @param model - the pi model; pi's Google adapters and its Bedrock adapter (which sends through
+ *   the AWS SDK's own request handler, and since pi 1.9.0 fails a request given a custom fetch)
+ *   take none, so their 429s cool down for the default time instead, and they report no quota
  * @param options - the per-request options
  * @returns `{ fetch }`, or nothing to add
  */
@@ -209,7 +210,7 @@ function captureOptions(
   options: CompletionOptions
 ): Pick<SimpleStreamOptions, 'fetch'> {
   const { onFailedResponse, onResponseHeaders } = options
-  if (isGoogleApi(model.api)) return {}
+  if (isGoogleApi(model.api) || model.api === 'bedrock-converse-stream') return {}
   let fetch: typeof globalThis.fetch | undefined
   if (onFailedResponse !== undefined) fetch = capturingFetch(onFailedResponse)
   if (onResponseHeaders !== undefined) {
