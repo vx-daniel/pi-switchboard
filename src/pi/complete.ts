@@ -27,13 +27,12 @@ import { canonicalModelId } from '@proxy/pi/model-id'
 import {
   ANTHROPIC_APIS,
   collectPayloadFields,
-  isGoogleApi,
   passthroughStrategy,
-  patchGooglePayload
+  payloadPatcher
 } from '@proxy/pi/payload-fields'
 import { observingFetch } from '@proxy/pi/quota'
 import { getRuntime } from '@proxy/pi/registry'
-import { capturingFetch, type FailedResponse } from '@proxy/pi/reset-time'
+import { capturingFetch, capturingResponseHook, type FailedResponse } from '@proxy/pi/reset-time'
 import { isAnthropicModel, upstreamTemperature } from '@proxy/pi/temperature'
 import { relayUpstreamActivity, startUpstreamIdleTimeout } from '@proxy/pi/upstream-idle'
 import { errorMessage, isRecord } from '@proxy/utils/guards'
@@ -57,7 +56,8 @@ export interface CompletionOptions {
   readonly upstreamTimeoutMs?: number | undefined
   /**
    * Receives a copy of the call's 429, 503 or 529 response (status, headers, body), for its reset
-   * time (#68). pi's `onResponse` only sees successes, so this goes through pi's `fetch` option.
+   * time (#68). pi's `onResponse` only sees successes on most APIs, so this goes through pi's
+   * `fetch` option; on Bedrock, which takes no `fetch`, through `onResponse`, without the body.
    */
   readonly onFailedResponse?: ((response: FailedResponse) => void) | undefined
   /** Which route and attempt the call is, for its upstream log lines (#70). */
@@ -152,14 +152,14 @@ function reasoningLevel(
  * @param model - the pi model; its `api` picks the strategy
  * @param request - the validated chat request
  * @returns the hook, or `undefined` when there is nothing to inject: the API gets no passthrough
- *   and no breakpoints, or (for a non-Google API) the request sets none of its fields
+ *   and no breakpoints, or (for an API patched flat) the request sets none of its fields
  */
 function passthroughHook(
   model: Model<Api>,
   request: ChatCompletionRequest
 ): SimpleStreamOptions['onPayload'] {
   const payloadFields = collectPayloadFields(request, model.api)
-  const needsGooglePatch = isGoogleApi(model.api)
+  const patchPayload = payloadPatcher(model.api)
   const placeBreakpoints = breakpointPatch(model, request.messages)
   const payloadFieldNames = payloadFields === undefined ? [] : Object.keys(payloadFields)
 
@@ -167,10 +167,10 @@ function passthroughHook(
     api: model.api,
     passthrough: passthroughStrategy(model.api),
     payloadFields: payloadFieldNames,
-    googlePatch: needsGooglePatch
+    payloadPatch: patchPayload !== undefined
   })
 
-  if (payloadFields === undefined && !needsGooglePatch && placeBreakpoints === undefined) {
+  if (payloadFields === undefined && patchPayload === undefined && placeBreakpoints === undefined) {
     return undefined
   }
   return (payload: unknown) => {
@@ -183,28 +183,40 @@ function passthroughHook(
     }
     // Flat field injection (OpenAI-compatible and Anthropic)
     if (payloadFields !== undefined) Object.assign(payload, payloadFields)
-    // Google: fields set on the payload's `config` object
-    const googlePatched = needsGooglePatch && patchGooglePayload(payload, request)
+    // Google: fields set on the payload's `config` (or, for Interactions, `generation_config`)
+    const patched = patchPayload?.(payload, request) ?? false
     placeBreakpoints?.(payload)
     completeLogger.debug('Patched upstream payload for {api}', {
       api: model.api,
       patchedFields: payloadFieldNames,
-      googlePatched
+      patched
     })
     return payload
   }
 }
 
 /**
- * Returns the `fetch` option that copies a failed response to `options.onFailedResponse` (#68)
- * and every response's headers to `options.onResponseHeaders` (#69). pi's Google adapters take it
- * too: they hand it to Google's SDK (`google-generative-ai.js`, `google-vertex.js`: `fetch ?? globalThis.fetch`), which the Google cases in `test/integration/cooldowns.test.ts` hold for `google-generative-ai`.
+ * Returns the option that copies a failed response to `options.onFailedResponse` (#68) and every
+ * response's headers to `options.onResponseHeaders` (#69): pi's `fetch`, or its `onResponse` hook
+ * on Bedrock, whose adapter sends through the AWS SDK and since pi 1.9.0 fails a request given a
+ * custom `fetch`, but calls the hook for failed responses too.
+ * pi's Google adapters take the `fetch` too: they hand it to Google's SDK
+ * (`google-generative-ai.js`, `google-vertex.js`: `fetch ?? globalThis.fetch`), which the Google
+ * cases in `test/integration/cooldowns.test.ts` hold for `google-generative-ai`.
  *
+ * @param model - the pi model: Bedrock gets the hook
  * @param options - the per-request options
- * @returns `{ fetch }`, or nothing to add
+ * @returns `{ fetch }` or `{ onResponse }`, or nothing to add
  */
-function captureOptions(options: CompletionOptions): Pick<SimpleStreamOptions, 'fetch'> {
+function captureOptions(
+  model: Model<Api>,
+  options: CompletionOptions
+): Pick<SimpleStreamOptions, 'fetch' | 'onResponse'> {
   const { onFailedResponse, onResponseHeaders } = options
+  if (onFailedResponse === undefined && onResponseHeaders === undefined) return {}
+  if (model.api === 'bedrock-converse-stream') {
+    return { onResponse: capturingResponseHook(onFailedResponse, onResponseHeaders) }
+  }
   let fetch: typeof globalThis.fetch | undefined
   if (onFailedResponse !== undefined) fetch = capturingFetch(onFailedResponse)
   if (onResponseHeaders !== undefined) {
@@ -379,7 +391,7 @@ async function buildStreamOptions(
   if (onPayload !== undefined) opts.onPayload = onPayload
 
   // Last, so nothing set above can put Codex back on the WebSocket (#185).
-  return { ...opts, ...captureOptions(options), ...transportOptions(model) }
+  return { ...opts, ...captureOptions(model, options), ...transportOptions(model) }
 }
 
 /**

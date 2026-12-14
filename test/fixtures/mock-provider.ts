@@ -47,7 +47,11 @@ export interface MockProvider {
    * @returns the provider entry, to put under `providers.<name>` in `models.json`
    */
   provider(
-    api?: 'openai-completions' | 'anthropic-messages' | 'google-generative-ai'
+    api?:
+      | 'openai-completions'
+      | 'anthropic-messages'
+      | 'google-generative-ai'
+      | 'google-interactions'
   ): Record<string, unknown>
   /**
    * How many WebSocket upgrades were asked for. The mock refuses each by closing the socket, as a
@@ -310,6 +314,28 @@ export function googleSse(...parts: string[]): MockReply {
       response.write(`data: ${JSON.stringify(event)}\n\n`)
     }
     response.end()
+  }
+}
+
+/**
+ * Builds a complete answer for pi's `google-interactions` API (Google AI Ultra): status 200, then
+ * the step events of one `model_output` step holding `text`, closed by `interaction.completed`
+ * and `[DONE]`, as Google sends them.
+ *
+ * @param text - the answer's text
+ * @returns the reply
+ */
+export function interactionsSse(text: string): MockReply {
+  return (response) => {
+    response.writeHead(HTTP_OK, { 'content-type': 'text/event-stream' })
+    const events = [
+      { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+      { event_type: 'step.delta', index: 0, delta: { type: 'text', text } },
+      { event_type: 'step.stop', index: 0 },
+      { event_type: 'interaction.completed', interaction: { id: 'mock-1', status: 'completed' } }
+    ]
+    for (const event of events) response.write(`data: ${JSON.stringify(event)}\n\n`)
+    response.end('data: [DONE]\n\n')
   }
 }
 

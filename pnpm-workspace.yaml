@@ -13,6 +13,8 @@ catalog:
   '@vitest/coverage-v8': 5.1.0
 overrides:
   vite@*: 'catalog:'
+patchedDependencies:
+  '@earendil-works/pi-ai@1.10.0': patches/@earendil-works__pi-ai@1.10.0.patch
 peerDependencyRules:
   allowAny:
     - vite

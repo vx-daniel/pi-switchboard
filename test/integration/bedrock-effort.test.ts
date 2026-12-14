@@ -4,7 +4,8 @@
  * `thinkingLevelMap` names it. Amazon Ergo has no map, so it runs at its own: the proxy lists no
  * effort for it, drops a requested one (reporting `applied: null`) and applies no default. GLM 5.3
  * maps low to max, so `none` is clamped to `low`. Each case checks the body pi sent, so a change in
- * pi's rule shows here, not only in the proxy's copy of it.
+ * pi's rule shows here, not only in the proxy's copy of it. Every case also fails with a 502 when
+ * the proxy hands pi's Bedrock adapter a custom `fetch`, which it refuses since pi 1.9.0.
  */
 
 import { createApp } from '@proxy/server/app'
