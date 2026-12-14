@@ -197,19 +197,14 @@ function passthroughHook(
 
 /**
  * Returns the `fetch` option that copies a failed response to `options.onFailedResponse` (#68)
- * and every response's headers to `options.onResponseHeaders` (#69).
+ * and every response's headers to `options.onResponseHeaders` (#69). pi's Google adapters take it
+ * too: they hand it to Google's SDK (checked in pi-ai 1.8.0 and 1.10.0).
  *
- * @param model - the pi model; pi's Google adapters refuse a custom fetch, so their 429s cool
- *   down for the default time instead, and they report no quota
  * @param options - the per-request options
  * @returns `{ fetch }`, or nothing to add
  */
-function captureOptions(
-  model: Model<Api>,
-  options: CompletionOptions
-): Pick<SimpleStreamOptions, 'fetch'> {
+function captureOptions(options: CompletionOptions): Pick<SimpleStreamOptions, 'fetch'> {
   const { onFailedResponse, onResponseHeaders } = options
-  if (isGoogleApi(model.api)) return {}
   let fetch: typeof globalThis.fetch | undefined
   if (onFailedResponse !== undefined) fetch = capturingFetch(onFailedResponse)
   if (onResponseHeaders !== undefined) {
@@ -384,7 +379,7 @@ async function buildStreamOptions(
   if (onPayload !== undefined) opts.onPayload = onPayload
 
   // Last, so nothing set above can put Codex back on the WebSocket (#185).
-  return { ...opts, ...captureOptions(model, options), ...transportOptions(model) }
+  return { ...opts, ...captureOptions(options), ...transportOptions(model) }
 }
 
 /**

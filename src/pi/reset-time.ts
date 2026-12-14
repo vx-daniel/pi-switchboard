@@ -7,10 +7,12 @@
  * pi a `fetch` ({@link capturingFetch}) that keeps a copy of every 429, 503 and 529: status, headers
  * and body. {@link resetAfterMs} reads a wait from it, first source found:
  * 1. `retry-after-ms`, then `retry-after` (seconds or an HTTP date);
- * 2. the body's `resets_in_seconds`, `retry_after` or `resets_at` (Codex's usage limit sends these);
+ * 2. the body's `resets_in_seconds`, `retry_after` or `resets_at` (Codex's usage limit sends these),
+ *    then Google's `google.rpc.RetryInfo` `retryDelay` among `error.details` (`"30s"`);
  * 3. the providers' reset headers, the latest of them: OpenAI's `x-ratelimit-reset-*` (durations
  *    such as `6m0s`) and Anthropic's `anthropic-ratelimit-*-reset` (timestamps);
- * 4. the message's own words: "try again in 1h2m", "retry after 30 seconds", "resets in 3 days".
+ * 4. the message's own words: "try again in 1h2m", "retry after 30 seconds", "resets in 3 days",
+ *    "reset after 49m30s".
  *
  * None found is `undefined`: the cooldown then uses its growing default (`src/pi/cooldowns.ts`).
  *
@@ -75,7 +77,7 @@ const DURATION_RUN = new RegExp(`^\\s*(?:${DURATION_PART.source}[\\s,]*(?:and\\s
 
 /** The phrases a message puts before the wait. */
 const WAIT_PHRASE =
-  /(?:try again in|retry after|retry in|resets? in|available again in|wait)\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*(?:and\s+)?)+)/i
+  /(?:try again in|retry after|retry in|resets? in|resets? after|available again in|wait)\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*(?:and\s+)?)+)/i
 
 /** A Unix time in seconds is past this; anything smaller is a number of seconds to wait. */
 const EPOCH_SECONDS_FLOOR = 1_000_000_000
@@ -213,6 +215,42 @@ function fromBodyFields(body: unknown, now: number): number | undefined {
   return undefined
 }
 
+/** Google's error detail that says when to retry: `google.rpc.RetryInfo`. */
+const GOOGLE_RETRY_INFO = 'type.googleapis.com/google.rpc.RetryInfo'
+
+/**
+ * Google's error body, as far as its retry delay goes: `error.details`, each detail typed by its
+ * `@type`, and RetryInfo's `retryDelay` a protobuf Duration in JSON (`"30s"`, `"2970.938s"`).
+ * Anything else in it is read as absent.
+ */
+const GoogleErrorDetailsSchema = z.object({
+  error: z.object({
+    details: z.array(
+      z
+        .object({
+          '@type': z.string().trim().optional(),
+          'retryDelay': z.string().trim().optional()
+        })
+        .catch({})
+    )
+  })
+})
+
+/**
+ * Reads the wait from Google's `RetryInfo` detail, which its 429 `RESOURCE_EXHAUSTED` carries.
+ *
+ * @param body - the parsed body
+ * @returns the wait in milliseconds, or `undefined`
+ */
+function fromGoogleRetryInfo(body: unknown): number | undefined {
+  const parsed = GoogleErrorDetailsSchema.safeParse(body)
+  if (!parsed.success) return undefined
+  const delay = parsed.data.error.details.find(
+    (detail) => detail['@type'] === GOOGLE_RETRY_INFO
+  )?.retryDelay
+  return delay === undefined ? undefined : parseDuration(delay)
+}
+
 /**
  * Says whether a reset header's bucket still has room, by its `*-remaining` twin
  * (`x-ratelimit-reset-tokens` → `x-ratelimit-remaining-tokens`).
@@ -276,10 +314,16 @@ export function resetAfterMs(
   response: FailedResponse,
   now: number = Date.now()
 ): number | undefined {
+  let body: { readonly parsed: unknown } | undefined
+  const parsedBody = (): unknown => {
+    body ??= { parsed: parseJsonOrUndefined(response.body) }
+    return body.parsed
+  }
   const sources: readonly (() => number | undefined)[] = [
     () => fromRetryAfterMs(response.headers),
     () => fromRetryAfter(response.headers, now),
-    () => fromBodyFields(parseJsonOrUndefined(response.body), now),
+    () => fromBodyFields(parsedBody(), now),
+    () => fromGoogleRetryInfo(parsedBody()),
     () => fromResetHeaders(response.headers, now),
     () => fromMessage(response.body)
   ]

@@ -1,5 +1,11 @@
 # Upgrading
 
+## From 0.8.2 to the next release (unreleased)
+
+### Routing
+
+- **A Google rate limit cools for as long as Google says (#497).** A Google 429 used to cool its login for the growing default (60 s, then 180 s, …) whatever it said. The proxy now reads Google's response: the wait in its `RetryInfo` detail, or "reset after …" in its message. A cooldown can now be shorter than 60 s, or as long as a quota's reset (an hour, a day), and a 429 the client gets carries that wait in `retry-after`, or is answered `insufficient_quota` when the wait is past the usage-limit threshold ([Cooldowns](routing.md#cooldowns)).
+
 ## From 0.8.1 to 0.8.2
 
 Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes; one validation rule is relaxed (below).
