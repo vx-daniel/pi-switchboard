@@ -1,6 +1,10 @@
 # Upgrading
 
-## From 0.8.2 to the next release (unreleased)
+## From 0.8.2 to 0.9.0
+
+Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes, but some upstream failures are answered differently: a Bedrock throttle is `429` `rate_limit` where it was `502` `upstream_error`, and a Google 429 now carries Google's wait in `retry-after`, or is `insufficient_quota` when that wait is past the usage-limit threshold (below). Aliases that name a model pi 1.10 dropped stop serving it (below).
+
+The image and the release binaries carry a patch on pi-ai (Bedrock retries, below). An install from the npm package gets pi-ai from its installer, unpatched: there, a Bedrock throttle still waits out the AWS SDK's own retries.
 
 ### pi 1.10.0, up from 1.8.0 (#495)
 
