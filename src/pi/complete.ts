@@ -29,7 +29,7 @@ import {
   collectPayloadFields,
   isGoogleApi,
   passthroughStrategy,
-  patchGooglePayload
+  payloadPatcher
 } from '@proxy/pi/payload-fields'
 import { observingFetch } from '@proxy/pi/quota'
 import { getRuntime } from '@proxy/pi/registry'
@@ -153,14 +153,14 @@ function reasoningLevel(
  * @param model - the pi model; its `api` picks the strategy
  * @param request - the validated chat request
  * @returns the hook, or `undefined` when there is nothing to inject: the API gets no passthrough
- *   and no breakpoints, or (for a non-Google API) the request sets none of its fields
+ *   and no breakpoints, or (for an API patched flat) the request sets none of its fields
  */
 function passthroughHook(
   model: Model<Api>,
   request: ChatCompletionRequest
 ): SimpleStreamOptions['onPayload'] {
   const payloadFields = collectPayloadFields(request, model.api)
-  const needsGooglePatch = isGoogleApi(model.api)
+  const patchPayload = payloadPatcher(model.api)
   const placeBreakpoints = breakpointPatch(model, request.messages)
   const payloadFieldNames = payloadFields === undefined ? [] : Object.keys(payloadFields)
 
@@ -168,10 +168,10 @@ function passthroughHook(
     api: model.api,
     passthrough: passthroughStrategy(model.api),
     payloadFields: payloadFieldNames,
-    googlePatch: needsGooglePatch
+    payloadPatch: patchPayload !== undefined
   })
 
-  if (payloadFields === undefined && !needsGooglePatch && placeBreakpoints === undefined) {
+  if (payloadFields === undefined && patchPayload === undefined && placeBreakpoints === undefined) {
     return undefined
   }
   return (payload: unknown) => {
@@ -184,13 +184,13 @@ function passthroughHook(
     }
     // Flat field injection (OpenAI-compatible and Anthropic)
     if (payloadFields !== undefined) Object.assign(payload, payloadFields)
-    // Google: fields set on the payload's `config` object
-    const googlePatched = needsGooglePatch && patchGooglePayload(payload, request)
+    // Google: fields set on the payload's `config` (or, for Interactions, `generation_config`)
+    const patched = patchPayload?.(payload, request) ?? false
     placeBreakpoints?.(payload)
     completeLogger.debug('Patched upstream payload for {api}', {
       api: model.api,
       patchedFields: payloadFieldNames,
-      googlePatched
+      patched
     })
     return payload
   }

@@ -42,6 +42,13 @@ export const ANTHROPIC_APIS = new Set(['anthropic-messages'])
 /** APIs whose passthrough fields are patched onto Google's `config` by {@link patchGooglePayload}. */
 const GOOGLE_APIS = new Set(['google-generative-ai', 'google-vertex'])
 
+/**
+ * Google's Interactions API (the Google AI Ultra plan, pi 1.10): its fields are patched onto the
+ * payload's `generation_config` by {@link patchGoogleInteractionsPayload}, a different shape from
+ * {@link GOOGLE_APIS}'.
+ */
+const GOOGLE_INTERACTIONS_API = 'google-interactions'
+
 // ---------------------------------------------------------------------------
 // OpenAI-compatible payload fields
 // ---------------------------------------------------------------------------
@@ -386,6 +393,70 @@ function collectGoogleGenerationFields(request: ChatCompletionRequest): Record<s
 }
 
 // ---------------------------------------------------------------------------
+// Google Interactions API payload translation
+// ---------------------------------------------------------------------------
+
+/**
+ * Translates OpenAI `tool_choice` to the Interactions API's `generation_config.tool_choice`.
+ *
+ * @remarks
+ * A mode keeps its name, `required` is `any`, and a named function is `allowed_tools` with mode
+ * `any` and that one name, so the model must call it and no other (Google's ToolChoiceConfig).
+ *
+ * @param toolChoice - the request's `tool_choice`
+ * @returns the Interactions API's `tool_choice`
+ */
+function translateToolChoiceForInteractions(
+  toolChoice: NonNullable<ChatCompletionRequest['tool_choice']>
+): string | Record<string, unknown> {
+  if (toolChoice === 'required') return 'any'
+  if (typeof toolChoice === 'string') return toolChoice
+  return { allowed_tools: { mode: 'any', tools: [toolChoice.function.name] } }
+}
+
+/**
+ * Patches the translated passthrough fields into an Interactions API payload, in place.
+ *
+ * @remarks
+ * pi 1.10.0 builds `{ model, store, stream, tools, generation_config, … }`
+ * (pi-ai dist/api/google-interactions.js, `buildRequest`) and sends `generation_config.tool_choice`
+ * only from its own `toolChoice` option, which takes no `any`; the proxy passes it none. Written:
+ * - tool_choice → `generation_config.tool_choice`, when the payload has tools (as pi does)
+ * - stop → `generation_config.stop_sequences` (always an array)
+ * - seed → `generation_config.seed`
+ *
+ * Skipped, as the API has no equivalent: top_p, frequency_penalty, presence_penalty,
+ * response_format, user, metadata, prediction, parallel_tool_calls.
+ *
+ * Exported for unit tests.
+ *
+ * @param payload - the payload pi built; changed in place
+ * @param request - the validated chat request
+ * @returns whether anything was patched
+ * @internal
+ */
+export function patchGoogleInteractionsPayload(
+  payload: Record<string, unknown>,
+  request: ChatCompletionRequest
+): boolean {
+  const fields: Record<string, unknown> = {}
+  const hasTools = Array.isArray(payload['tools']) && payload['tools'].length > 0
+  if (request.tool_choice !== undefined && hasTools) {
+    fields['tool_choice'] = translateToolChoiceForInteractions(request.tool_choice)
+  }
+  if (request.stop !== undefined) {
+    fields['stop_sequences'] = Array.isArray(request.stop) ? request.stop : [request.stop]
+  }
+  if (request.seed !== undefined) fields['seed'] = request.seed
+  if (Object.keys(fields).length === 0) return false
+
+  const config = isRecord(payload['generation_config']) ? payload['generation_config'] : {}
+  Object.assign(config, fields)
+  payload['generation_config'] = config
+  return true
+}
+
+// ---------------------------------------------------------------------------
 // Codex Responses API (restricted passthrough)
 // ---------------------------------------------------------------------------
 
@@ -435,7 +506,8 @@ export function collectCodexPayloadFields(
  * - OpenAI Responses: the fields it defines, in its shapes
  * - Codex: tool_choice and parallel_tool_calls only
  * - Anthropic: translated field names and formats
- * - Google: none here; `config` is patched in onPayload by {@link patchGooglePayload}
+ * - Google: none here; `config` is patched in onPayload by {@link patchGooglePayload}, and an
+ *   Interactions payload's `generation_config` by {@link patchGoogleInteractionsPayload}
  * - Others (Bedrock, …): no passthrough
  *
  * Exported for unit tests.
@@ -477,6 +549,22 @@ export function isGoogleApi(api: string): boolean {
 }
 
 /**
+ * Picks the function that patches an API's payload in place, for the APIs whose fields are not
+ * flat ({@link collectPayloadFields} covers those).
+ *
+ * @param api - the model's pi API
+ * @returns the Google patch ({@link patchGooglePayload}) or the Interactions one
+ *   ({@link patchGoogleInteractionsPayload}), or `undefined` for an API patched flat or not at all
+ */
+export function payloadPatcher(
+  api: string
+): ((payload: Record<string, unknown>, request: ChatCompletionRequest) => boolean) | undefined {
+  if (GOOGLE_APIS.has(api)) return patchGooglePayload
+  if (api === GOOGLE_INTERACTIONS_API) return patchGoogleInteractionsPayload
+  return undefined
+}
+
+/**
  * Names the payload passthrough strategy an API gets, for logging. Mirrors
  * {@link collectPayloadFields}.
  *
@@ -485,11 +573,12 @@ export function isGoogleApi(api: string): boolean {
  */
 export function passthroughStrategy(
   api: string
-): 'openai' | 'responses' | 'codex' | 'anthropic' | 'google' | 'none' {
+): 'openai' | 'responses' | 'codex' | 'anthropic' | 'google' | 'google-interactions' | 'none' {
   if (OPENAI_FULL_PASSTHROUGH_APIS.has(api)) return 'openai'
   if (OPENAI_RESPONSES_APIS.has(api)) return 'responses'
   if (CODEX_APIS.has(api)) return 'codex'
   if (ANTHROPIC_APIS.has(api)) return 'anthropic'
   if (GOOGLE_APIS.has(api)) return 'google'
+  if (api === GOOGLE_INTERACTIONS_API) return 'google-interactions'
   return 'none'
 }

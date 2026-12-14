@@ -1591,6 +1591,23 @@ how these fields were dropped before #110.
 | `metadata` | Skipped (not supported) |
 | `prediction` | Skipped (not supported) |
 
+#### Google Interactions API (`google-interactions`, Google AI Ultra)
+
+pi 1.10.0 builds `{ model, store, stream, tools, generation_config, … }` and sends
+`generation_config.tool_choice` only from its own `toolChoice` option, which has no `any`; the
+proxy passes it none and sets the fields below on `generation_config`, beside pi's
+`thinking_level` and `max_output_tokens`. A different shape from the two APIs above, so its own
+patch (`patchGoogleInteractionsPayload`).
+
+| OpenAI field | Interactions translation |
+|---|---|
+| `tool_choice: "auto"` / `"none"` | `generation_config.tool_choice: "auto"` / `"none"`, when the request has tools |
+| `tool_choice: "required"` | `generation_config.tool_choice: "any"` |
+| `tool_choice: { function: { name } }` | `generation_config.tool_choice: { allowed_tools: { mode: "any", tools: [name] } }` |
+| `stop` | `generation_config.stop_sequences` (always array) |
+| `seed` | `generation_config.seed` |
+| `top_p`, `frequency_penalty`, `presence_penalty`, `response_format`, `user`, `metadata`, `prediction`, `parallel_tool_calls` | Skipped (no equivalent in the API's `generation_config`) |
+
 #### Codex Responses API (`openai-codex-responses`)
 
 The Codex API is a restricted variant of the Responses API. It accepts only `tool_choice`
