@@ -109,30 +109,35 @@ const weeklyLimit: MockReply = (response) => {
   return undefined
 }
 
+/** A Gemini daily quota's wait, in seconds: past the usage-limit threshold (5 minutes). */
+const GOOGLE_DAILY_RESET_SECONDS = 3600
+
 /**
  * Answers as Google's API does when a quota runs out: 429 `RESOURCE_EXHAUSTED`, the wait only in
  * a `google.rpc.RetryInfo` detail, no `retry-after`.
  *
- * @param response - the mock's response
+ * @param seconds - the wait RetryInfo states
+ * @returns the reply
  */
-const googleQuotaLimit: MockReply = (response) => {
-  response.writeHead(429, { 'content-type': 'application/json' })
-  response.end(
-    JSON.stringify({
-      error: {
-        code: 429,
-        message: 'Resource has been exhausted (e.g. check quota).',
-        status: 'RESOURCE_EXHAUSTED',
-        details: [
-          {
-            '@type': 'type.googleapis.com/google.rpc.RetryInfo',
-            'retryDelay': `${String(RETRY_AFTER_SECONDS)}s`
-          }
-        ]
-      }
-    })
-  )
-  return undefined
+function googleQuotaLimit(seconds: number): MockReply {
+  return (response) => {
+    response.writeHead(429, { 'content-type': 'application/json' })
+    response.end(
+      JSON.stringify({
+        error: {
+          code: 429,
+          message: 'Resource has been exhausted (e.g. check quota).',
+          status: 'RESOURCE_EXHAUSTED',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+              'retryDelay': `${String(seconds)}s`
+            }
+          ]
+        }
+      })
+    )
+  }
 }
 
 /**
@@ -152,7 +157,8 @@ beforeAll(async () => {
     'limited-mock': failingWith(429, answer),
     'sibling-mock': answer,
     'answer-mock': answer,
-    'limited-gemini': googleQuotaLimit,
+    'limited-gemini': googleQuotaLimit(RETRY_AFTER_SECONDS),
+    'daily-gemini': googleQuotaLimit(GOOGLE_DAILY_RESET_SECONDS),
     'unavailable-mock': failingWith(503, answer),
     'overloaded-mock': failingWith(529, answer),
     'steady-mock': answer,
@@ -173,7 +179,10 @@ beforeAll(async () => {
         beta: provider(['answer-mock']),
         gamma: provider(['unavailable-mock', 'overloaded-mock', 'steady-mock']),
         delta: provider(['weekly-mock', 'bare-limited-mock']),
-        google: { ...mock.provider('google-generative-ai'), models: [{ id: 'limited-gemini' }] },
+        google: {
+          ...mock.provider('google-generative-ai'),
+          models: [{ id: 'limited-gemini' }, { id: 'daily-gemini' }]
+        },
         codex: {
           baseUrl: mock.origin,
           api: 'openai-codex-responses',
@@ -485,20 +494,27 @@ describe('what a 429 tells the client (#199)', () => {
   })
 
   // Catches a wait of a day passed on as retry-after, which a client honoring it sits out, or
-  // answered as a rate limit the SDKs retry at once.
-  test('a wait past the threshold is a usage limit, with no wait to sit out', async () => {
-    setAliases(agentDir.path, {})
+  // answered as a rate limit the SDKs retry at once: in `retry-after`, or in Google's RetryInfo
+  // (a Gemini daily quota's, in hours).
+  test.each([
+    ['in retry-after', 'delta/weekly-mock'],
+    ["in Google's RetryInfo", 'google/daily-gemini']
+  ])(
+    'a wait past the threshold %s is a usage limit, with no wait to sit out',
+    async (_case, model) => {
+      setAliases(agentDir.path, {})
 
-    const named = await ask('delta/weekly-mock')
+      const named = await ask(model)
 
-    expect(named.status).toBe(429)
-    expect(named.body).toMatchObject({ error: { code: 'insufficient_quota' } })
-    expect(retryHeaders(named.headers)).toEqual({
-      'retry-after': null,
-      'retry-after-ms': null,
-      'x-should-retry': 'false'
-    })
-  })
+      expect(named.status).toBe(429)
+      expect(named.body).toMatchObject({ error: { code: 'insufficient_quota' } })
+      expect(retryHeaders(named.headers)).toEqual({
+        'retry-after': null,
+        'retry-after-ms': null,
+        'x-should-retry': 'false'
+      })
+    }
+  )
 
   // Catches a wait made up when the response gives none.
   test('a rate limit with no readable wait has no retry headers', async () => {

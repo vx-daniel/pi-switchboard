@@ -90,8 +90,8 @@ describe('resetAfterMs', () => {
       3_720_000
     ],
     ['the message, in days', failed({}, 'Your weekly limit resets in 3 days 4 hours'), 273_600_000],
-    // Google's 429 RESOURCE_EXHAUSTED: a RetryInfo detail with a protobuf Duration, and a message
-    // that may name the reset itself.
+    // Google's 429 RESOURCE_EXHAUSTED: a RetryInfo detail with a protobuf Duration. The message
+    // wording after it is not Google's (none captured), only another way of naming a reset.
     [
       "Google's RetryInfo",
       failed(
@@ -113,11 +113,7 @@ describe('resetAfterMs', () => {
       ),
       2_970_938
     ],
-    [
-      "Google's message, reset after",
-      failed({}, 'Quota exceeded for quota metric. Your quota will reset after 49m30s.'),
-      2_970_000
-    ]
+    ['the message, reset after', failed({}, 'Your quota will reset after 49m30s.'), 2_970_000]
   ])('%s', (_case, response, expected) => {
     expect(resetAfterMs(response, NOW)).toBe(expected)
   })

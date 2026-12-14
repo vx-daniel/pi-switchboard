@@ -536,9 +536,9 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
   growing default: 60 s, 180 s, then doubling, counted per provider or model and reset by a
   stated time or a success. Its end is clamped to that same date, which a client naming a
   rate-limited model would pass after about 38 failures in a row. That bound is the limit of
-  `Date`, not a cap. pi's Google adapters take the capturing `fetch` too: they hand it to Google's
-  SDK. Before #497 the proxy passed them none, believing they refused it, so Google models always
-  used the default.
+  `Date`, not a cap. pi's Google adapters take the capturing `fetch` too: they hand Google's SDK
+  `fetch ?? globalThis.fetch`. Before #497 the proxy didn't wrap it, believing pi refused a custom
+  `fetch`, so Google models always used the default.
 - **Codex over SSE (#185).** pi's Codex adapter tries a WebSocket first (`transport: "auto"`),
   and `fetch` sees nothing of it. So the proxy passes `transport: "sse"` for
   `openai-codex-responses` (`transportOptions` in `src/pi/complete.ts`), and the 429 body's

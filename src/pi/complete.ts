@@ -198,7 +198,7 @@ function passthroughHook(
 /**
  * Returns the `fetch` option that copies a failed response to `options.onFailedResponse` (#68)
  * and every response's headers to `options.onResponseHeaders` (#69). pi's Google adapters take it
- * too: they hand it to Google's SDK (checked in pi-ai 1.8.0 and 1.10.0).
+ * too: they hand it to Google's SDK (`google-generative-ai.js`, `google-vertex.js`: `fetch ?? globalThis.fetch`), which the Google cases in `test/integration/cooldowns.test.ts` hold for `google-generative-ai`.
  *
  * @param options - the per-request options
  * @returns `{ fetch }`, or nothing to add
