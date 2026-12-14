@@ -313,6 +313,13 @@ describe('mapUpstreamError', () => {
       'Too many requests, please wait before trying again.',
       RATE_LIMITED
     ],
+    // pi's Bedrock adapter prefixes a ThrottlingException "Throttling error:" (pi 1.10); Bedrock's
+    // throttles also read "Too many tokens", which no other rate-limit wording matches.
+    [
+      'Bedrock throttling worded "too many tokens", no status',
+      'Throttling error: Too many tokens, please wait before trying again.',
+      RATE_LIMITED
+    ],
     [
       'Bedrock unavailable, no status',
       'ServiceUnavailableException: Service unavailable',

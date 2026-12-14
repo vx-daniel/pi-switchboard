@@ -1,0 +1,15 @@
+diff --git a/dist/api/bedrock-converse-stream.js b/dist/api/bedrock-converse-stream.js
+index 9834c6797d1362f0d1fb36bfd1f7c78cc446f757..f4fe0544a3c4dea51e283d66dcc8ef9426541f5d 100644
+--- a/dist/api/bedrock-converse-stream.js
++++ b/dist/api/bedrock-converse-stream.js
+@@ -55,6 +55,10 @@ export const stream = (model, context, options = {}) => {
+         const config = {
+             profile: optionsProfile || getProviderEnvValue("AWS_PROFILE", options.env),
+             customUserAgent: bedrockUserAgent(options.identity),
++            // pi-switchboard patch (earendil-works/pi#8681): the AWS SDK's own retries follow
++            // `maxRetries` (default 0), as the other adapters' SDK retries do, instead of the
++            // SDK's default of 3 attempts.
++            maxAttempts: (options.maxRetries ?? 0) + 1,
+         };
+         const configuredRegion = getConfiguredBedrockRegion(options);
+         const hasAmbientConfiguredProfile = Boolean(getProviderEnvValue("AWS_PROFILE"));

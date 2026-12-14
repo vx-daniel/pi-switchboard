@@ -446,7 +446,10 @@ const USAGE_LIMIT_WORDING = /usage[\s_-]?limits?(?![a-z])|"code"\s*:\s*"?1308(?!
  */
 const BY_WORDING: readonly (readonly [RegExp, MappedUpstreamError])[] = [
   [USAGE_LIMIT_WORDING, USAGE_LIMITED],
-  [/\brate[\s_-]?limit|\btoo many requests\b|\bresource[\s_-]?exhausted\b/i, RATE_LIMITED],
+  [
+    /\brate[\s_-]?limit|\btoo many requests\b|\bresource[\s_-]?exhausted\b|\bthrottl(?:ing|ed)/i,
+    RATE_LIMITED
+  ],
   [/\btime[ds]?[\s_-]?out\b|\bETIMEDOUT\b/i, TIMED_OUT],
   [/\bunauthori[sz]ed\b/i, AUTH_FAILED],
   [
@@ -498,7 +501,17 @@ const MODEL_NOT_FOUND_WORDING =
  */
 export function mapUpstreamError(err: unknown): MappedUpstreamError {
   const message = err instanceof Error ? err.message : ''
-  const status = upstreamStatusIn(message)
+  return mapByStatusOrWording(message, upstreamStatusIn(message))
+}
+
+/**
+ * Maps an upstream failure by its status, else by its wording ({@link mapUpstreamError}).
+ *
+ * @param message - the upstream error message
+ * @param status - the provider's HTTP status, or `undefined` when nothing reports one
+ * @returns the mapped failure; {@link PROVIDER_FAILED} when nothing identifies it
+ */
+function mapByStatusOrWording(message: string, status: number | undefined): MappedUpstreamError {
   // Codex's model refusal first: its phrase is specific, the credential words are not, so a
   // refusal that also mentions an account's credentials is still about the model.
   const statusAllowsRefusal = status === undefined || status === HTTP_BAD_REQUEST
@@ -515,6 +528,22 @@ export function mapUpstreamError(err: unknown): MappedUpstreamError {
   return PROVIDER_FAILED
 }
 
+/**
+ * Reads the HTTP status pi's Bedrock adapter records beside a failed call's message, which
+ * carries none ("Throttling error: Too many tokens, …"): its `bedrock_response_failure`
+ * diagnostic.
+ *
+ * @param message - the call's final assistant message
+ * @returns the recorded status, or `undefined` when there is none
+ */
+function recordedStatus(message: AssistantMessage): number | undefined {
+  const failure = message.diagnostics?.find(
+    (diagnostic) => diagnostic.type === 'bedrock_response_failure'
+  )
+  const status = failure?.details?.['status']
+  return typeof status === 'number' ? status : undefined
+}
+
 /** The statuses a provider reports a context overflow with: 400, and 413 for a too-large body. */
 const OVERFLOW_STATUSES: ReadonlySet<number> = new Set([HTTP_BAD_REQUEST, HTTP_PAYLOAD_TOO_LARGE])
 
@@ -523,7 +552,8 @@ const OVERFLOW_STATUSES: ReadonlySet<number> = new Set([HTTP_BAD_REQUEST, HTTP_P
  *
  * @remarks
  * A context overflow, as pi recognizes it across providers (`isContextOverflow`), is OpenAI's 400
- * `context_length_exceeded`; anything else maps as {@link mapUpstreamError} does. A reported
+ * `context_length_exceeded`; anything else maps as {@link mapUpstreamError} does, with the status
+ * pi's Bedrock adapter records beside the message when the message reports none. A reported
  * status other than 400 or 413 rules overflow out: a 429 that says "too many tokens" is a rate
  * limit.
  *
@@ -532,12 +562,12 @@ const OVERFLOW_STATUSES: ReadonlySet<number> = new Set([HTTP_BAD_REQUEST, HTTP_P
  */
 export function mapFailedCall(message: AssistantMessage): MappedUpstreamError {
   const errorText = message.errorMessage ?? ''
-  const status = upstreamStatusIn(errorText)
+  const status = upstreamStatusIn(errorText) ?? recordedStatus(message)
   const statusAllowsOverflow = status === undefined || OVERFLOW_STATUSES.has(status)
   if (statusAllowsOverflow && isContextOverflow(message)) {
     return CONTEXT_OVERFLOW
   }
-  return mapUpstreamError(new Error(errorText))
+  return mapByStatusOrWording(errorText, status)
 }
 
 /**

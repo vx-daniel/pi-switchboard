@@ -589,6 +589,13 @@ State is in memory (`src/pi/cooldowns.ts`), and routing on it is in `src/server/
 - **No hidden SDK retries.** pi 1.3.0 builds every SDK client with `maxRetries: 0` and defaults
   its own retry loop (`retryProviderRequest`) to 0, as does its Codex adapter. A 429 therefore
   reaches the proxy at once. #68's proposal to set `maxRetries: 0` per candidate was unneeded.
+  The exception is pi's Bedrock adapter (pi 1.10): it builds its AWS SDK client with the SDK's
+  default of 3 attempts, whatever `maxRetries` says, and the SDK waits between them, honouring
+  `retry-after` (10 s for a 5 s `retry-after` against a local mock). The proxy carries a patch on
+  pi-ai for it (`patches/`, listed in `pnpm-workspace.yaml`'s `patchedDependencies`) that sets the
+  client's `maxAttempts` to `maxRetries + 1`, until earendil-works/pi#8681 lands. The patch names
+  pi-ai's exact version: bumping pi-ai fails `pnpm install` until the patch is regenerated for the
+  new version (`pnpm patch`, `pnpm patch-commit`) or dropped.
 
 ### Quota (#69)
 
@@ -1583,6 +1590,23 @@ how these fields were dropped before #110.
 | `response_format` | Skipped (Google uses `responseMimeType` / `responseSchema`) |
 | `metadata` | Skipped (not supported) |
 | `prediction` | Skipped (not supported) |
+
+#### Google Interactions API (`google-interactions`, Google AI Ultra)
+
+pi 1.10.0 builds `{ model, store, stream, tools, generation_config, … }` and sends
+`generation_config.tool_choice` only from its own `toolChoice` option, which has no `any`; the
+proxy passes it none and sets the fields below on `generation_config`, beside pi's
+`thinking_level` and `max_output_tokens`. A different shape from the two APIs above, so its own
+patch (`patchGoogleInteractionsPayload`).
+
+| OpenAI field | Interactions translation |
+|---|---|
+| `tool_choice: "auto"` / `"none"` | `generation_config.tool_choice: "auto"` / `"none"`, when the request has tools |
+| `tool_choice: "required"` | `generation_config.tool_choice: "any"` |
+| `tool_choice: { function: { name } }` | `generation_config.tool_choice: { allowed_tools: { mode: "any", tools: [name] } }` |
+| `stop` | `generation_config.stop_sequences` (always array) |
+| `seed` | `generation_config.seed` |
+| `top_p`, `frequency_penalty`, `presence_penalty`, `response_format`, `user`, `metadata`, `prediction`, `parallel_tool_calls` | Skipped (no equivalent in the API's `generation_config`) |
 
 #### Codex Responses API (`openai-codex-responses`)
 
