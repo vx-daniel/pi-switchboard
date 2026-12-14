@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 0.8.2 to 0.9.0
+
+Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes, but some upstream failures are answered differently: a Bedrock throttle is `429` `rate_limit` where it was `502` `upstream_error`, and a Google 429 now carries Google's wait in `retry-after`, or is `insufficient_quota` when that wait is past the usage-limit threshold (below). Aliases that name a model pi 1.10 dropped stop serving it (below).
+
+The image and the release binaries carry a patch on pi-ai (Bedrock retries, below). An install from the npm package gets pi-ai from its installer, unpatched: there, a Bedrock throttle still waits out the AWS SDK's own retries.
+
+### pi 1.10.0, up from 1.8.0 (#495)
+
+- **New in pi's catalogue:** GPT-6.3 Astra (`openai/gpt-6.3-astra`, `openai-codex/gpt-6.3-astra`, `azure/gpt-6.3-astra`), which refuses effort `none` and `minimal`; the Google AI Ultra plan's models (`google-ai-ultra/…`, signed in with pi's `/login google-ai-ultra`); MiniMax M4, GLM 5.4 and GPT-5.4/5.5 on Bedrock, among others.
+- **Models gone from pi's catalogue** stop being listed; an alias target that names one is reported as `target-not-exposed`, as before. Among them: on `radius`, `balanced`, `cheap`, `precise`, `claude-opus-4-5` and `gemini-4-argon`; on `github-copilot`, `claude-fable-5`, `gemini-4-argon`, `gemini-3.8-flash`, `grok-4.6` and `kimi-k3`; OpenRouter's and Vercel AI Gateway's `openai/o3`, `o3-pro`, `gpt-5-pro` and batch variants; Qwen Token Plan's `glm-5`, `kimi-k2.5` and `MiniMax-M2.5`. Point such aliases at another model.
+- **Bedrock requests keep working, and a Bedrock throttle is a rate limit.** Since pi 1.9.0 its Bedrock adapter fails a request given a custom `fetch`, which the proxy passed to read a failed response; it now reads it through pi's `onResponse` hook instead, so a Bedrock 429's `retry-after` sets its cooldown. A throttle ("Too many tokens", which pi reports without a status) used to be answered `502` `upstream_error`, cooling nothing and moving no `fallbackOn: ["rate_limit"]` alias on; it is now `429` `rate_limit`, read from the status pi records beside the message. The AWS SDK client pi builds for Bedrock retried a throttle itself, up to 3 calls waiting out `retry-after` between them, before the fallback chain saw it; a patch on pi-ai now makes it follow pi's `maxRetries` (0 here), one call per attempt, until [pi#8681](https://github.com/earendil-works/pi/issues/8681) lands.
+- **On Google AI Ultra's models, `tool_choice`, `stop` and `seed` reach Google**, in the Interactions API's `generation_config`: `required` as `any`, a named function as the only allowed tool. pi has no option for them on that API, so without this a client that asked for no tool call could get one.
+- **Fixes the proxy gets from pi:** Qwen Token Plan's models with a thinking toggle (Qwen3.8, DeepSeek V4, Kimi K3.1) take effort `none` instead of running at `low`, from their new `thinkingLevelMap` in pi's catalogue.
+
+### Routing
+
+- **A Google rate limit cools for as long as Google says (#497).** A Google 429 used to cool its login for the growing default (60 s, then 180 s, …) whatever it said. The proxy now reads Google's response: the wait in its `RetryInfo` detail, else the message's "retry in …". A cooldown can now be shorter than 60 s, or as long as a quota's reset (an hour, a day), and a 429 the client gets carries that wait in `retry-after`, or is answered `insufficient_quota` when the wait is past the usage-limit threshold ([Cooldowns](routing.md#cooldowns)).
+
 ## From 0.8.1 to 0.8.2
 
 Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes; one validation rule is relaxed (below).

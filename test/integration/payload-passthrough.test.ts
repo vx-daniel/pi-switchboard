@@ -11,6 +11,7 @@ import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir
 import {
   finishChunk,
   googleSse,
+  interactionsSse,
   type MockProvider,
   sse,
   startMockProvider,
@@ -31,14 +32,22 @@ beforeAll(async () => {
   mock = await startMockProvider({
     'chat-mock': answer,
     'claude-mock': answer,
-    'gemini-mock': googleSse('ok')
+    'gemini-mock': googleSse('ok'),
+    'ultra-mock': interactionsSse('ok')
   })
   agentDir = await loadFixtureAgentDir({
     modelsJson: {
       providers: {
         completions: { ...mock.provider(), models: [{ id: 'chat-mock' }] },
         anthropic: { ...mock.provider('anthropic-messages'), models: [{ id: 'claude-mock' }] },
-        google: { ...mock.provider('google-generative-ai'), models: [{ id: 'gemini-mock' }] }
+        google: { ...mock.provider('google-generative-ai'), models: [{ id: 'gemini-mock' }] },
+        // pi's Interactions adapter sends only an Authorization header it is given (Google AI
+        // Ultra's login sets one), never the API key
+        ultra: {
+          ...mock.provider('google-interactions'),
+          headers: { Authorization: 'Bearer notarealsecret-mock-ultra' },
+          models: [{ id: 'ultra-mock' }]
+        }
       }
     }
   })
@@ -51,21 +60,31 @@ afterAll(async () => {
 })
 
 /**
- * Asks `model` with {@link FIELDS} and returns the body pi sent upstream.
+ * Asks `model` with `fields` and returns the body pi sent upstream.
  *
  * @param model - the public model ID to ask
+ * @param fields - the request fields beside `model` and `messages`; {@link FIELDS} by default
  * @returns the JSON body of the last request the mock provider received
  * @throws Error when that request has no JSON object body
  */
-async function sentBody(model: string): Promise<Record<string, unknown>> {
+async function sentBody(
+  model: string,
+  fields: Record<string, unknown> = FIELDS
+): Promise<Record<string, unknown>> {
   await testApp().request('/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Hi' }], ...FIELDS })
+    body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Hi' }], ...fields })
   })
   const body = mock.requests.at(-1)?.body
   if (!isRecord(body)) throw new Error('pi sent no request body')
   return body
+}
+
+/** One function tool, so a `tool_choice` has something to choose from. */
+const WEATHER_TOOL = {
+  type: 'function',
+  function: { name: 'get_weather', parameters: { type: 'object', properties: {} } }
 }
 
 describe('passthrough fields reach the provider', () => {
@@ -102,5 +121,36 @@ describe('passthrough fields reach the provider', () => {
       stopSequences: sent['stopSequences'],
       seed: sent['seed']
     }).toEqual({ topP: TOP_P, stopSequences: ['END'], seed: SEED })
+  })
+
+  // Catches stop and seed dropped on Google AI Ultra (pi's Interactions adapter has no option for
+  // them), or written outside `generation_config`, where the Interactions API reads them.
+  test('google-interactions: stop and seed in generation_config', async () => {
+    const body = await sentBody('ultra/ultra-mock')
+    const sent = isRecord(body['generation_config']) ? body['generation_config'] : {}
+
+    expect({ stop_sequences: sent['stop_sequences'], seed: sent['seed'] }).toEqual({
+      stop_sequences: ['END'],
+      seed: SEED
+    })
+  })
+
+  // Catches tool_choice dropped on Google AI Ultra: pi sends none, so the model could call a tool
+  // the client said not to, or answer in text when the client required a call (#496 review).
+  test.each([
+    { toolChoice: 'none', sent: 'none' },
+    { toolChoice: 'required', sent: 'any' },
+    {
+      toolChoice: { type: 'function', function: { name: 'get_weather' } },
+      sent: { allowed_tools: { mode: 'any', tools: ['get_weather'] } }
+    }
+  ])('google-interactions: tool_choice $toolChoice', async ({ toolChoice, sent }) => {
+    const body = await sentBody('ultra/ultra-mock', {
+      tools: [WEATHER_TOOL],
+      tool_choice: toolChoice
+    })
+    const config = isRecord(body['generation_config']) ? body['generation_config'] : {}
+
+    expect(config['tool_choice']).toEqual(sent)
   })
 })

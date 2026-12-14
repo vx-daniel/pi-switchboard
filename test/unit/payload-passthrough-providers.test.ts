@@ -4,10 +4,13 @@
  * - Anthropic: translated field names and formats (`collectAnthropicPayloadFields`)
  * - Google: fields patched flat onto `config` and into `config.toolConfig`
  *   (`patchGooglePayload`)
+ * - Google Interactions (AI Ultra): fields patched into `generation_config`
+ *   (`patchGoogleInteractionsPayload`)
  */
 
 import {
   collectAnthropicPayloadFields,
+  patchGoogleInteractionsPayload,
   patchGooglePayload,
   translateToolChoiceForAnthropic
 } from '@proxy/pi/payload-fields'
@@ -293,5 +296,90 @@ describe('patchGooglePayload', () => {
         toolConfig: { functionCallingConfig: { mode: 'ANY' } }
       }
     })
+  })
+})
+
+describe('patchGoogleInteractionsPayload', () => {
+  /**
+   * Builds a payload shaped as pi 1.10.0 builds it for the Interactions API: one tool, and
+   * `generation_config` holding pi's own fields.
+   *
+   * @param generationConfig - pi's `generation_config`; omitted when `undefined`
+   * @returns a fresh payload
+   */
+  function interactionsPayload(
+    generationConfig?: Record<string, unknown>
+  ): Record<string, unknown> {
+    return {
+      model: 'gemini-ultra',
+      store: false,
+      stream: true,
+      tools: [{ type: 'function', name: 'get_weather', parameters: {} }],
+      ...(generationConfig === undefined ? {} : { generation_config: generationConfig })
+    }
+  }
+
+  // Catches a choice mapped to the wrong Interactions value: `required` must be `any` (the API
+  // has no `required`), and a named function must allow that one tool only.
+  test.each([
+    { choice: 'auto' as const, sent: 'auto' },
+    { choice: 'none' as const, sent: 'none' },
+    { choice: 'required' as const, sent: 'any' },
+    {
+      choice: { type: 'function' as const, function: { name: 'get_weather' } },
+      sent: { allowed_tools: { mode: 'any', tools: ['get_weather'] } }
+    }
+  ])('tool_choice $choice', ({ choice, sent }) => {
+    const payload = interactionsPayload()
+
+    const patched = patchGoogleInteractionsPayload(payload, minimalRequest({ tool_choice: choice }))
+
+    expect({ patched, config: payload['generation_config'] }).toEqual({
+      patched: true,
+      config: { tool_choice: sent }
+    })
+  })
+
+  // Catches the patch replacing pi's generation_config (its thinking level and token cap) instead
+  // of adding beside it, or a field without an Interactions equivalent leaking in.
+  test("adds beside pi's fields and sends only stop, seed and tool_choice", () => {
+    const payload = interactionsPayload({ thinking_level: 'high', max_output_tokens: 1024 })
+
+    patchGoogleInteractionsPayload(
+      payload,
+      minimalRequest({
+        tool_choice: 'none',
+        parallel_tool_calls: false,
+        top_p: 0.9,
+        seed: 42,
+        stop: 'END',
+        user: 'user-123',
+        frequency_penalty: 0.5,
+        presence_penalty: -0.5,
+        metadata: { task: 'test' },
+        response_format: { type: 'json_object' },
+        prediction: { type: 'content', content: 'test' }
+      })
+    )
+
+    expect(payload).toEqual({
+      ...interactionsPayload(),
+      generation_config: {
+        thinking_level: 'high',
+        max_output_tokens: 1024,
+        tool_choice: 'none',
+        stop_sequences: ['END'],
+        seed: 42
+      }
+    })
+  })
+
+  // Catches a tool_choice sent with no tools, which pi itself never does.
+  test('sends no tool_choice when the payload has no tools', () => {
+    const payload: Record<string, unknown> = { model: 'gemini-ultra' }
+
+    const patched = patchGoogleInteractionsPayload(payload, minimalRequest({ tool_choice: 'none' }))
+
+    expect({ patched, payload }).toEqual({ patched: false, payload: { model: 'gemini-ultra' } })
   })
 })

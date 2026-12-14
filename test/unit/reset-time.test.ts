@@ -89,7 +89,31 @@ describe('resetAfterMs', () => {
       failed({}, 'Limit reached; try again in 1 hour 2 minutes.'),
       3_720_000
     ],
-    ['the message, in days', failed({}, 'Your weekly limit resets in 3 days 4 hours'), 273_600_000]
+    ['the message, in days', failed({}, 'Your weekly limit resets in 3 days 4 hours'), 273_600_000],
+    // Google's 429 RESOURCE_EXHAUSTED: a RetryInfo detail with a protobuf Duration. The message
+    // wording after it is not Google's (none captured), only another way of naming a reset.
+    [
+      "Google's RetryInfo",
+      failed(
+        {},
+        JSON.stringify({
+          error: {
+            code: 429,
+            message: 'Resource has been exhausted (e.g. check quota).',
+            status: 'RESOURCE_EXHAUSTED',
+            details: [
+              {
+                '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                'reason': 'RATE_LIMIT_EXCEEDED'
+              },
+              { '@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '2970.938s' }
+            ]
+          }
+        })
+      ),
+      2_970_938
+    ],
+    ['the message, reset after', failed({}, 'Your quota will reset after 49m30s.'), 2_970_000]
   ])('%s', (_case, response, expected) => {
     expect(resetAfterMs(response, NOW)).toBe(expected)
   })

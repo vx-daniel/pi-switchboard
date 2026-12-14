@@ -30,7 +30,6 @@ import {
 import { FAKE_CODEX_TOKEN } from '../fixtures/codex-token'
 import {
   finishChunk,
-  googleSse,
   type MockProvider,
   type MockReply,
   sse,
@@ -110,18 +109,62 @@ const weeklyLimit: MockReply = (response) => {
   return undefined
 }
 
+/** A Gemini daily quota's wait, in seconds: past the usage-limit threshold (5 minutes). */
+const GOOGLE_DAILY_RESET_SECONDS = 3600
+
+/**
+ * Answers as Google's API does when a quota runs out: 429 `RESOURCE_EXHAUSTED`, the wait only in
+ * a `google.rpc.RetryInfo` detail, no `retry-after`.
+ *
+ * @param seconds - the wait RetryInfo states
+ * @returns the reply
+ */
+function googleQuotaLimit(seconds: number): MockReply {
+  return (response) => {
+    response.writeHead(429, { 'content-type': 'application/json' })
+    response.end(
+      JSON.stringify({
+        error: {
+          code: 429,
+          message: 'Resource has been exhausted (e.g. check quota).',
+          status: 'RESOURCE_EXHAUSTED',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+              'retryDelay': `${String(seconds)}s`
+            }
+          ]
+        }
+      })
+    )
+  }
+}
+
+/**
+ * Answers a 429 that says nothing about when to come back.
+ *
+ * @param response - the mock's response
+ */
+const bareRateLimit: MockReply = (response) => {
+  response.writeHead(429, { 'content-type': 'application/json' })
+  response.end(JSON.stringify({ error: { message: 'Rate limit reached', type: 'upstream_error' } }))
+  return undefined
+}
+
 beforeAll(async () => {
   const answer = sse([...textChunks('ok'), finishChunk('stop')])
   mock = await startMockProvider({
     'limited-mock': failingWith(429, answer),
     'sibling-mock': answer,
     'answer-mock': answer,
-    'limited-gemini': failingWith(429, googleSse('ok')),
+    'limited-gemini': googleQuotaLimit(RETRY_AFTER_SECONDS),
+    'daily-gemini': googleQuotaLimit(GOOGLE_DAILY_RESET_SECONDS),
     'unavailable-mock': failingWith(503, answer),
     'overloaded-mock': failingWith(529, answer),
     'steady-mock': answer,
     'limited-codex': codexUsageLimit,
-    'weekly-mock': weeklyLimit
+    'weekly-mock': weeklyLimit,
+    'bare-limited-mock': bareRateLimit
   })
   const provider = (models: string[]): Record<string, unknown> => ({
     baseUrl: `${mock.origin}/v1`,
@@ -135,8 +178,11 @@ beforeAll(async () => {
         alpha: provider(['limited-mock', 'sibling-mock']),
         beta: provider(['answer-mock']),
         gamma: provider(['unavailable-mock', 'overloaded-mock', 'steady-mock']),
-        delta: provider(['weekly-mock']),
-        google: { ...mock.provider('google-generative-ai'), models: [{ id: 'limited-gemini' }] },
+        delta: provider(['weekly-mock', 'bare-limited-mock']),
+        google: {
+          ...mock.provider('google-generative-ai'),
+          models: [{ id: 'limited-gemini' }, { id: 'daily-gemini' }]
+        },
         codex: {
           baseUrl: mock.origin,
           api: 'openai-codex-responses',
@@ -321,9 +367,10 @@ describe('what does not cool the shared login', () => {
 })
 
 describe("Google's adapter", () => {
-  // Catches the capturing fetch passed to pi's Google adapter, which refuses any custom fetch and
-  // would fail every Google call; without it, a 429 still cools the provider, for the default 60 s.
-  test('cools down for the default time, as the proxy cannot read its response', async () => {
+  // Catches Google's response going unread: pi's Google adapters take the capturing fetch (they
+  // hand it to Google's SDK), and Google gives its wait only as RetryInfo's `retryDelay`, so the
+  // provider cools for the 30 s it states, not the 60 s default.
+  test('cools down for as long as its RetryInfo says', async () => {
     setAliases(agentDir.path, {
       gchain: { targets: ['google/limited-gemini', 'beta/answer-mock'], fallbackOn: ['rate_limit'] }
     })
@@ -333,10 +380,26 @@ describe("Google's adapter", () => {
       expect.objectContaining({
         provider: 'google',
         reason: 'rate_limit',
-        source: 'backoff',
-        secondsLeft: 60
+        source: 'response',
+        secondsLeft: RETRY_AFTER_SECONDS
       })
     ])
+  })
+
+  // Catches Google's wait kept from the client, which then retries in its own backoff against a
+  // quota still exhausted (#199).
+  test('tells the client when to retry', async () => {
+    setAliases(agentDir.path, {})
+
+    const named = await ask('google/limited-gemini')
+
+    expect(named.status).toBe(429)
+    expect(named.body).toMatchObject({ error: { code: 'rate_limit' } })
+    expect(retryHeaders(named.headers)).toEqual({
+      'retry-after': String(RETRY_AFTER_SECONDS),
+      'retry-after-ms': String(RETRY_AFTER_SECONDS * 1000),
+      'x-should-retry': null
+    })
   })
 })
 
@@ -431,26 +494,33 @@ describe('what a 429 tells the client (#199)', () => {
   })
 
   // Catches a wait of a day passed on as retry-after, which a client honoring it sits out, or
-  // answered as a rate limit the SDKs retry at once.
-  test('a wait past the threshold is a usage limit, with no wait to sit out', async () => {
-    setAliases(agentDir.path, {})
+  // answered as a rate limit the SDKs retry at once: in `retry-after`, or in Google's RetryInfo
+  // (a Gemini daily quota's, in hours).
+  test.each([
+    ['in retry-after', 'delta/weekly-mock'],
+    ["in Google's RetryInfo", 'google/daily-gemini']
+  ])(
+    'a wait past the threshold %s is a usage limit, with no wait to sit out',
+    async (_case, model) => {
+      setAliases(agentDir.path, {})
 
-    const named = await ask('delta/weekly-mock')
+      const named = await ask(model)
 
-    expect(named.status).toBe(429)
-    expect(named.body).toMatchObject({ error: { code: 'insufficient_quota' } })
-    expect(retryHeaders(named.headers)).toEqual({
-      'retry-after': null,
-      'retry-after-ms': null,
-      'x-should-retry': 'false'
-    })
-  })
+      expect(named.status).toBe(429)
+      expect(named.body).toMatchObject({ error: { code: 'insufficient_quota' } })
+      expect(retryHeaders(named.headers)).toEqual({
+        'retry-after': null,
+        'retry-after-ms': null,
+        'x-should-retry': 'false'
+      })
+    }
+  )
 
-  // Catches a wait made up when the proxy could not read one: Google's API hides the response.
+  // Catches a wait made up when the response gives none.
   test('a rate limit with no readable wait has no retry headers', async () => {
     setAliases(agentDir.path, {})
 
-    const named = await ask('google/limited-gemini')
+    const named = await ask('delta/bare-limited-mock')
 
     expect(named.status).toBe(429)
     expect(named.body).toMatchObject({ error: { code: 'rate_limit' } })
