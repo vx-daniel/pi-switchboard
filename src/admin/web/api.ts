@@ -360,6 +360,14 @@ export const OverviewSchema = z.looseObject({
   earlier: OverviewFiguresSchema.nullable(),
   earlierWindows: z.int(),
   outcomes: z.array(z.looseObject({ outcome: z.string().trim(), requests: z.int() })),
+  logins: z.array(
+    z.looseObject({
+      login: z.string().trim(),
+      attempts: z.int(),
+      failures: z.int(),
+      costUsd: z.number()
+    })
+  ),
   latency: z.looseObject({ p50Ms: z.number(), p95Ms: z.number(), count: z.int() }).nullable()
 })
 /** The Overview's data. */

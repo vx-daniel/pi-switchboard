@@ -105,6 +105,41 @@ describe('the stats recorder', () => {
     store.close()
   })
 
+  // Catches the recorder's pending key leaving the login out (#459): two logins of one provider
+  // serving one model in one minute would be added up in memory before the store could keep them
+  // apart, all under whichever login came first.
+  test('keeps two logins of one model apart within a minute', () => {
+    const store = openStatsStore(':memory:')
+    const logins = store.logins
+    const stop = startStatsRecorder({ ...store, close: () => undefined }, { now: () => NOW })
+    const first = { alias: null, provider: 'groq', model: 'groq/qwen', project: null, job: null }
+    const second = { ...first, provider: 'groq-2' }
+    recordRouteAttempt(first)
+    recordRouteFailure(first, 'rate_limit')
+    recordRouteFallback(first)
+    recordRouteAttempt(second)
+    recordRouteUsage(second, usage(100, 0.5))
+    stop()
+
+    expect(logins(ALL)).toEqual([
+      expect.objectContaining({
+        login: 'groq',
+        attempts: 1,
+        failures: 1,
+        fallbacks: 1,
+        costUsd: 0
+      }),
+      expect.objectContaining({
+        login: 'groq-2',
+        attempts: 1,
+        failures: 0,
+        inputTokens: 100,
+        costUsd: 0.5
+      })
+    ])
+    store.close()
+  })
+
   // Catches the doctor's share of requests without a `prompt_cache_key` (#299) being wrong: a
   // request with a key not counted, one without counted, or a rejected one counted as keyless.
   test('counts the finished requests that sent a prompt_cache_key, and only those', () => {

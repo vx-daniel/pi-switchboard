@@ -340,7 +340,7 @@ describe('the stats store', () => {
     const newer = new DatabaseSync(path)
     newer.exec('PRAGMA user_version = 99')
     newer.close()
-    expect(() => openStatsStore(path)).toThrow(/newer than this pi-switchboard's \(4\): upgrade/)
+    expect(() => openStatsStore(path)).toThrow(/newer than this pi-switchboard's \(5\): upgrade/)
     expect(() => openStatsStore(path, { readOnly: true })).toThrow(/upgrade/)
   })
 
@@ -383,13 +383,13 @@ describe('the stats store', () => {
       expect.objectContaining({ project: 'j5', requests: 1 })
     ])
     const check = new DatabaseSync(path, { readOnly: true })
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     check.close()
   })
 
   // Catches the 3 → 4 migration (#403) dropping a version 3 file's rows, or not adding the job
   // table, so the recorder's job writes would fail on every flush.
-  test('migrates a version 3 file to version 4, keeping its rows', () => {
+  test('migrates a version 3 file to the current version, keeping its rows', () => {
     const directory = mkdtempSync(join(tmpdir(), 'pi-switchboard-stats-'))
     directories.push(directory)
     const path = join(directory, 'stats.sqlite')
@@ -439,7 +439,7 @@ describe('the stats store', () => {
     ])
     expect(store.jobUsage('job-a')).toEqual(expect.objectContaining({ job: 'job-a' }))
     const check = new DatabaseSync(path, { readOnly: true })
-    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     check.close()
   })
 

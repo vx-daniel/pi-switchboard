@@ -200,7 +200,7 @@ function addRouteEvent(pending: Pending, event: RouteEvent, now: number): void {
   if (event.kind === 'cleared') return
   const minute = Math.floor(now / MS_PER_MINUTE)
   const alias = event.key.alias ?? ''
-  const id = JSON.stringify([minute, alias, event.key.model])
+  const id = JSON.stringify([minute, alias, event.key.provider, event.key.model])
   const row = pending.attempts.get(id) ?? {
     minute,
     alias,

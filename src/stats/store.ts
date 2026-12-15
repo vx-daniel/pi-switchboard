@@ -9,8 +9,9 @@
  * - `request_minutes`: finished chat requests by alias, model, outcome and (for a rejected one)
  *   status, with their total and longest duration, their total time to a stream's first event,
  *   and how many sent a `prompt_cache_key` (a count only, never the key: #299).
- * - `attempt_minutes`: upstream attempts by alias and served model, with failures, fallbacks,
- *   tokens and cost, as #70's route totals count them.
+ * - `attempt_minutes`: upstream attempts by alias, login and served model, with failures,
+ *   fallbacks, tokens and cost, as #70's route totals count them. The `provider` column is the
+ *   login (`groq-2`); the model is its base's canonical ID (`groq/…`).
  * - `failure_minutes`: failed attempts by served model and failure class.
  *
  * Only routes, counts and timings are stored: never message content, the request's `user`, a
@@ -40,6 +41,8 @@ import {
   writeJobRows
 } from '@proxy/stats/job-store'
 import {
+  type LoginStats,
+  loginsOf,
   type OutcomeCount,
   noPathFailuresOf,
   outcomesOf,
@@ -56,9 +59,36 @@ import {
 } from '@proxy/stats/project-store'
 
 /**
+ * The `attempt_minutes` table under a name: keyed by the login (`provider`) as well as the alias
+ * and model, so two logins of one provider serving one model in one minute keep a row each (#459).
+ *
+ * @param name - the table's name
+ * @returns its `CREATE TABLE` statement
+ */
+function attemptTable(name: string): string {
+  return `
+CREATE TABLE IF NOT EXISTS ${name} (
+  minute INTEGER NOT NULL,
+  alias TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  failures INTEGER NOT NULL,
+  fallbacks INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cache_read_tokens INTEGER NOT NULL,
+  cache_write_tokens INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  PRIMARY KEY (minute, alias, provider, model)
+) WITHOUT ROWID;
+`
+}
+
+/**
  * The steps that bring an older stats file up to date, in order: the step at index `n` takes a
- * file from version `n + 1` to `n + 2`. A step only adds; existing rows keep their counts, and a
- * column it adds reads 0 on them.
+ * file from version `n + 1` to `n + 2`. A step adds a column or a table, or rebuilds a table to
+ * change its key; existing rows keep their counts, and a column it adds reads 0 on them.
  */
 const MIGRATIONS: readonly string[] = [
   // 1 → 2 (#299): how many finished requests sent a `prompt_cache_key`.
@@ -66,7 +96,16 @@ const MIGRATIONS: readonly string[] = [
   // 2 → 3 (#366): each project's requests, tokens and cost.
   PROJECT_TABLE,
   // 3 → 4 (#403): each job's requests, tokens and cost by login and model.
-  JOB_TABLE
+  JOB_TABLE,
+  // 4 → 5 (#459): attempts keyed by login too. SQLite can't change a primary key in place, so the
+  // table is rebuilt; each old row was alone on its (minute, alias, model), so it is alone on the
+  // new key too, with the login it recorded.
+  `${attemptTable('attempt_minutes_by_login')}
+INSERT INTO attempt_minutes_by_login SELECT minute, alias, provider, model, attempts, failures,
+  fallbacks, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd
+  FROM attempt_minutes;
+DROP TABLE attempt_minutes;
+ALTER TABLE attempt_minutes_by_login RENAME TO attempt_minutes;`
 ]
 /** The schema version, in SQLite's `user_version`: 1, plus one per migration. */
 const SCHEMA_VERSION = 1 + MIGRATIONS.length
@@ -111,21 +150,7 @@ CREATE TABLE IF NOT EXISTS request_minutes (
   prompt_cache_key_requests INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (minute, alias, model, outcome, status)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS attempt_minutes (
-  minute INTEGER NOT NULL,
-  alias TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  attempts INTEGER NOT NULL,
-  failures INTEGER NOT NULL,
-  fallbacks INTEGER NOT NULL,
-  input_tokens INTEGER NOT NULL,
-  output_tokens INTEGER NOT NULL,
-  cache_read_tokens INTEGER NOT NULL,
-  cache_write_tokens INTEGER NOT NULL,
-  cost_usd REAL NOT NULL,
-  PRIMARY KEY (minute, alias, model)
-) WITHOUT ROWID;
+${attemptTable('attempt_minutes')}
 CREATE TABLE IF NOT EXISTS failure_minutes (
   minute INTEGER NOT NULL,
   model TEXT NOT NULL,
@@ -153,7 +178,7 @@ const UPSERT_ATTEMPT = `
 INSERT INTO attempt_minutes (minute, alias, provider, model, attempts, failures, fallbacks,
   input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (minute, alias, model) DO UPDATE SET
+ON CONFLICT (minute, alias, provider, model) DO UPDATE SET
   attempts = attempts + excluded.attempts,
   failures = failures + excluded.failures,
   fallbacks = fallbacks + excluded.fallbacks,
@@ -188,11 +213,12 @@ export interface RequestMinute {
   readonly promptCacheKeyRequests: number
 }
 
-/** One minute's upstream attempts on one route. */
+/** One minute's upstream attempts on one route and login. */
 export interface AttemptMinute {
   readonly minute: number
   /** The alias the attempts ran under, or `''` for none. */
   readonly alias: string
+  /** The login that served them: the served model's provider ID, such as `groq-2`. */
   readonly provider: string
   readonly model: string
   readonly attempts: number
@@ -261,7 +287,7 @@ export interface UsageStats {
   /** Input tokens written to the provider's prompt cache. */
   readonly cacheWriteTokens: number
   /**
-   * The cache writes made in minutes where a route (alias and model) wrote more than it read:
+   * The cache writes made in minutes where a route (alias, login and model) wrote more than it read:
    * `docs/caching.md`'s `cold_pct` is these over {@link UsageStats.cacheWriteTokens}, a rough
    * share of writes that re-wrote an expired cache or a changed prefix.
    */
@@ -366,6 +392,13 @@ export interface StatsStore {
    * @returns how many
    */
   noPathFailures(range: MinuteRange): number
+  /**
+   * Adds up each login's attempts, failures, fallbacks, tokens and cost (#459).
+   *
+   * @param range - the minutes
+   * @returns one entry per login, most attempts first
+   */
+  logins(range: MinuteRange): LoginStats[]
   /** Closes the file; a second call does nothing. */
   close(): void
 }
@@ -752,6 +785,7 @@ export function openStatsStore(path: string, options: OpenStatsOptions = {}): St
     totals: (range) => overviewTotalsOf(db, range),
     outcomes: (range) => outcomesOf(db, range),
     noPathFailures: (range) => noPathFailuresOf(db, range),
+    logins: (range) => loginsOf(db, range),
     close: () => {
       if (!open) return
       open = false

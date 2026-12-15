@@ -1,6 +1,6 @@
 /**
  * The stats file's sums for the admin UI's Overview (#439): one range's totals over every route,
- * and its finished requests by outcome.
+ * its finished requests by outcome, and its attempts by login (#459).
  *
  * @remarks
  * Requests, outcomes and timings come from `request_minutes`, rejected requests left out of the
@@ -13,7 +13,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 import { HTTP_INTERNAL_SERVER_ERROR, HTTP_TOO_MANY_REQUESTS } from '@proxy/server/http-status'
-import { numberOf, textOf } from '@proxy/stats/columns'
+import { type CallCounts, callCountsOf, numberOf, textOf } from '@proxy/stats/columns'
 
 /** A range of minutes: from `fromMinute`, up to but not including `toMinute`. */
 interface Range {
@@ -38,6 +38,12 @@ export interface OverviewTotals {
   readonly averageFirstEventMs: number | null
   /** How many streams the first-event average is over. */
   readonly timedStreams: number
+}
+
+/** One login's upstream calls over a range. */
+export interface LoginStats extends CallCounts {
+  /** The login: the served model's provider ID, such as `anthropic-2`. */
+  readonly login: string
 }
 
 /** How many finished requests ended one way. */
@@ -102,6 +108,27 @@ export function overviewTotalsOf(db: DatabaseSync, range: Range): OverviewTotals
     ),
     timedStreams: numberOf(requests, 'first_count')
   }
+}
+
+/**
+ * Adds up a range's attempts by the login that made them, over every alias and model.
+ *
+ * @param db - the database
+ * @param range - the minutes
+ * @returns one entry per login, most attempts first
+ */
+export function loginsOf(db: DatabaseSync, range: Range): LoginStats[] {
+  return db
+    .prepare(
+      `SELECT provider AS login, sum(attempts) AS attempts, sum(failures) AS failures,
+        sum(fallbacks) AS fallbacks, sum(input_tokens) AS input, sum(output_tokens) AS output,
+        sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
+        sum(cost_usd) AS cost
+      FROM attempt_minutes WHERE minute >= ? AND minute < ?
+      GROUP BY provider ORDER BY attempts DESC, provider`
+    )
+    .all(range.fromMinute, range.toMinute)
+    .map((row) => ({ login: textOf(row, 'login'), ...callCountsOf(row) }))
 }
 
 /**

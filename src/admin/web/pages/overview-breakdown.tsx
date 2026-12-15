@@ -14,7 +14,7 @@ import {
   DIMENSIONS,
   type Dimension
 } from '@proxy/admin/web/overview-figures'
-import { useAccounts, useUsage } from '@proxy/admin/web/queries'
+import { useUsage } from '@proxy/admin/web/queries'
 import { type ReactElement, useState } from 'react'
 
 /** The bar's width scale. */
@@ -37,12 +37,7 @@ export function BreakdownCard(card: {
 }): ReactElement {
   const [by, setBy] = useState<Dimension>('outcome')
   const usage = useUsage(card.statsWindow)
-  const accounts = useAccounts()
-  const rows = breakdownOf(by, {
-    overview: card.overview,
-    usage: usage.data,
-    accounts: accounts.data
-  })
+  const rows = breakdownOf(by, { overview: card.overview, usage: usage.data })
   const most = Math.max(1, ...rows.map((row) => row.count))
   return (
     <Panel

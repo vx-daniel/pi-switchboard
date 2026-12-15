@@ -38,6 +38,10 @@ const OVERVIEW = {
     { outcome: 'ok', requests: 196 },
     { outcome: 'failed', requests: 4 }
   ],
+  logins: [
+    { login: 'groq-2', attempts: 120, failures: 3, costUsd: 0.75 },
+    { login: 'groq', attempts: 90, failures: 1, costUsd: 0.5 }
+  ],
   latency: { p50Ms: 800, p95Ms: 4000, count: 50 }
 }
 
@@ -110,8 +114,8 @@ describe('the Overview (#439)', () => {
     ).toBeTruthy()
   })
 
-  // Catches a breakdown row that goes nowhere, or the logins' in-memory calls shown as window
-  // totals.
+  // Catches a breakdown row that goes nowhere, or the logins' rows read from somewhere other than
+  // the window's per-login stats (#459): the in-memory calls would show 8 for `groq`, not 90.
   test('breaks the traffic down, each row a link with its filter', async () => {
     stubApi({
       '/session': VIEWER,
@@ -132,7 +136,14 @@ describe('the Overview (#439)', () => {
         .getAttribute('href')
     ).toBe('#/requests/alias%3Dmain')
     fireEvent.click(screen.getByRole('button', { name: 'login' }))
-    expect(screen.getByText(/among the requests still in memory/u)).toBeTruthy()
+    const logins = within(screen.getByRole('list', { name: 'Where traffic went' }))
+    expect(logins.getByRole('link', { name: 'groq-2' }).getAttribute('href')).toBe(
+      '#/accounts/groq-2'
+    )
+    expect(logins.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'groq-2120 · $0.75 est',
+      'groq90 · $0.50 est'
+    ])
   })
 
   // Catches an empty Overview for a proxy with no login, which has no figure to show.
