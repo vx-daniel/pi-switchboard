@@ -152,6 +152,7 @@ export function testConfig(): ServerConfig {
     maxBodySize: 52428800,
     upstreamTimeoutMs: 120000,
     defaultReasoningEffort: DEFAULT_CONFIG.defaultReasoningEffort,
+    unsupportedParams: DEFAULT_CONFIG.unsupportedParams,
     publicModelIdMode: 'collision-prefixed',
     modelExposureMode: 'scoped',
     customModels: [],

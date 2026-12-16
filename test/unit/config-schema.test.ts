@@ -11,11 +11,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   DEFAULT_CONFIG,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   normalizeConfig,
   parseIntText,
   ProxyConfigSchema
@@ -328,6 +328,7 @@ describe('normalizeConfig', () => {
       host: '0.0.0.0',
       port: 9090,
       defaultReasoningEffort: 'high',
+      unsupportedParams: 'drop',
       lifetime: 'session',
       authToken: 'tok',
       hostOriginGuard: true,

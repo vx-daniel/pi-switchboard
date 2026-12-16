@@ -1147,6 +1147,31 @@ an unknown field, `422` (a maintainer decision on the #155 review).
 `test/integration/openai-spec-messages.test.ts` checks every role's and part's fields against
 OpenAI's spec, as `openai-spec.test.ts` does the top level.
 
+**Dropping instead, when the operator asks (#507).** `unsupportedParams: "drop"` (flag
+`--unsupported-params`, env `PI_SWITCHBOARD_UNSUPPORTED_PARAMS`; default `refuse`; read when the
+server starts) turns the refusals a drop answers into drops, on chat completions and the Responses
+API (constitution principle I's operator exception). `unsupportedParamsMiddleware`
+(`src/server/unsupported-params.ts`) runs before each route's validator and calls
+`dropUnsupported` (`src/openai/unsupported-params.ts`), which checks the body against the route's
+own named refusals (`namedChatRefusal`, `namedResponsesRefusal`) and schema, pass by pass, and
+removes:
+
+- an unknown field anywhere (Zod's `unrecognized_keys`);
+- a field refused by name (each refusal carries its `drop` path), and an `include` value other than
+  `reasoning.encrypted_content` (the element alone);
+- an echoed assistant message's `refusal`, `audio` or `annotations`.
+
+It keeps, for the validator to refuse as before, every field under a top-level key the route lists
+(`CHAT_DROPS`, `RESPONSES_DROPS`): output the client asked for and would not get without knowing
+(`n`, `logprobs`, `top_logprobs`, `functions`, `function_call`, `tools`, `tool_choice`,
+`response_format`, `text`, `moderation`), and state the proxy does not keep (`store`,
+`previous_response_id`, `conversation`, `background`, `prompt`); a message's deprecated
+`function_call`; and any malformed value (`400`). Droppable fields beside a kept refusal are still
+removed, so the client is told about the field that stopped the request. The cleaned body replaces
+the request's (Hono's validator reads the body itself), and the names removed, array indexes
+written `[]`, go to `x_pi.dropped_params` (`routeFields`) in the body and every chunk, and to one
+`info` line per request. A provider's own refusal of a field the proxy accepted is untouched.
+
 ### Text is kept as sent
 
 Request text whose whitespace is data reaches pi exactly as the client sent it (#145): message

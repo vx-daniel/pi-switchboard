@@ -18,7 +18,8 @@
  */
 
 import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
-import { isLoopbackHost, type ProxyConfig, ProxyConfigSchema } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
+import { type ProxyConfig, ProxyConfigSchema } from '@proxy/config/schema'
 import type { SettingKey } from '@proxy/config/settings'
 import * as z from 'zod'
 
@@ -128,6 +129,11 @@ const WRITERS: Readonly<
     checked(FIELDS.defaultReasoningEffort, value, (defaultReasoningEffort) => ({
       ...file,
       defaultReasoningEffort
+    })),
+  unsupportedParams: (file, value) =>
+    checked(FIELDS.unsupportedParams, value, (unsupportedParams) => ({
+      ...file,
+      unsupportedParams
     })),
   hostOriginGuard: (file, value) =>
     checked(FIELDS.hostOriginGuard, value, (hostOriginGuard) => ({ ...file, hostOriginGuard })),

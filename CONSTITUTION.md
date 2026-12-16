@@ -1,24 +1,28 @@
 <!--
 Sync Impact Report
-Version change: 3.18.0 → 3.19.0 (MINOR)
-Rationale: #484. The pool's proxy on a remote machine lost its only enabled Anthropic login (its
-refresh token refused) and stayed down for hours, because logging it in again needed a terminal on
-that machine. An operator may now turn on, from the config file or the environment only, one
-admin action that touches a credential: an editor logs an existing account (OAuth) login in again
-from the admin UI. pi runs its own flow in the proxy's process; the admin UI relays pi's sign-in
-address, device code and choices, and the code the provider shows the operator. No API key, no
-new login and no logout over HTTP. Off by default, so a proxy that does not turn it on keeps the
-3.18.0 rule unchanged.
+Version change: 3.19.0 → 3.20.0 (MINOR)
+Rationale: #507. Clients that send fields by habit (`logit_bias`, a `cache_control` on every
+message, the Responses API's `service_tier`) fail on every request against a proxy that refuses
+each unsupported field, where gateways such as LiteLLM let the operator drop them. An operator may
+now set `unsupportedParams: "drop"`: a field the proxy would refuse as unsupported or unknown is
+removed instead, and reported in `x_pi.dropped_params` and the log, so it is never silent. Fields
+whose loss would change the answer without the client knowing, and state the proxy does not keep,
+stay refused; a malformed value stays a `400`. Off by default (`refuse`), so a proxy that does not
+set it keeps the 3.19.0 rule unchanged.
 MINOR: materially expanded guidance; no principle removed.
 Modified sections:
-- Scope: the one admin action that may run pi's login flow, when the operator turns it on
-- Principle I: the editor's login-again action, and the exception to "never accept a credential"
-- Principle III: the login rule's exception and its conditions; the shared store's login rule
+- Principle I: the operator's drop setting, as an exception to "unsupported parameters MUST fail"
+  and to the listed drops, with the fields it never drops
 Templates requiring updates:
-- ✅ AGENTS.md: the admin UI and pi login core constraints
-- ✅ PLAN.md "Admin UI (#367)": the login-again slice and the threat model row
-- ✅ docs/admin-ui.md, docs/configuration.md, docs/logins.md, docs/security.md
+- ✅ AGENTS.md: the "Reject unsupported parameters clearly" core constraint
+- ✅ PLAN.md "Unknown field policy": the drop setting
+- ✅ docs/api.md, docs/configuration.md
 Follow-up TODOs: none.
+
+3.19.0 (2026-12-09): #484. An operator may turn on, from the config file or the environment only,
+one admin action that touches a credential: an editor logs an existing account (OAuth) login in
+again from the admin UI, pi running its own flow in the proxy's process. No API key, no new login
+and no logout over HTTP. Off by default. MINOR.
 
 3.18.0 (2026-12-04): #367 scope change. A proxy may run on a remote machine its operator rarely
 reaches by terminal, and the admin UI becomes its primary control surface, the console second.
@@ -151,7 +155,7 @@ The stable HTTP surface is the set of routes `PLAN.md` lists under "Stable surfa
 - it is described in the OpenAPI document (`openapi.json`);
 - README and PLAN document what it accepts and answers.
 
-A route can start as experimental, opt-in and outside the stable surface, and be promoted once it meets these. Responses on the stable surface MUST stay close to OpenAI's schema; pi-specific data on a stable response MUST be namespaced under `x_pi` and documented. Unsupported routes or parameters MUST fail with clear OpenAI-style errors rather than being silently ignored.
+A route can start as experimental, opt-in and outside the stable surface, and be promoted once it meets these. Responses on the stable surface MUST stay close to OpenAI's schema; pi-specific data on a stable response MUST be namespaced under `x_pi` and documented. Unsupported routes or parameters MUST fail with clear OpenAI-style errors rather than being silently ignored, except where the operator chooses to drop unsupported parameters (below).
 
 Honored values are not drops: a request field MAY be accepted at the one value that asks for what the proxy does anyway, where that value is also OpenAI's default or OpenAI's way of saying "don't", and is then answered as asked. Every other value of the field MUST be refused with a named `422` (`param` the field) that says which value is accepted. A field accepted this way is listed in `PLAN.md` ("Supported fields") with the value and why the proxy already honors it, and an accepted value is never blamed for another field's error. Today: `store: false` or `null` (the proxy stores no completion, #197) and `n: 1` or `null` (the proxy returns one choice, #197). Unlike the exceptions below, this needs no amendment per field; a value the proxy would have to pretend to honor is not one.
 
@@ -165,6 +169,7 @@ Exceptions: a request field MAY be dropped instead of rejected only where it is 
 - `prompt_cache_breakpoint` on content parts (#149): forwarded to OpenAI's own chat completions and Responses (`api.openai.com`), which use it, and dropped for every other API. pi rebuilds each provider's request: Codex's system prompt is a plain `instructions` string with no part to carry it, and an OpenAI-compatible server may refuse a field it does not know. It only affects caching, never the answer, and docker-agent sends it on every `gpt-*` request, so a `422` would break it. A model there that refuses it with a 400 naming the field (the ChatGPT-subscription models, #163) gets the request once more without it, and is remembered for the life of the process; the first refusal per model is logged at `info`. Each other drop is logged at `debug`, and `PLAN.md` ("Prompt cache breakpoints") and `README.md` document where it goes.
 - `name` on a message and `detail` on an `image_url` (#146): OpenAI fields pi has no equivalent for, a participant name and an image detail level. Clients send them routinely, so a `422` would break them. They are accepted and dropped, each drop logged at `debug` by count, and `README.md` and `PLAN.md` ("Unknown field policy") say so. Every other field inside a message is accepted only as declared, and any other key is refused with a named `422`.
 - `reasoning_effort` on a model that pi sends no effort to (#422): pi's Bedrock Converse adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names the level, and Amazon Ergo, Nova, Grok and others on Bedrock have none. Widely used clients send one effort on every request, so a `422` would make every such model unusable from them. The proxy drops it, logs the drop (the first per model at `info`, later ones at `debug`), and reports it as `x_pi.reasoning_effort: { "requested": …, "applied": null }`; `GET /v1/switchboard/models` lists no effort for such a model. Documented in `PLAN.md` and `docs/api.md`.
+- Any unsupported or unknown field, when the operator sets `unsupportedParams: "drop"` (#507; default `refuse`): clients that send fields by habit fail on every request otherwise, and the operator, not the proxy, accepts the trade. A field is dropped only where its removal is the whole answer to the refusal: an unknown field at any depth, a field refused by name, an `include` value the proxy cannot honour, an echoed assistant message's `refusal`, `audio` or `annotations`. Fields whose loss would change the answer without the client knowing (`n` other than `1`, `logprobs`, `top_logprobs`, the deprecated `functions` and `function_call`, a non-function tool, `moderation`), and state the proxy does not keep (`store: true`, `previous_response_id`, `conversation`, `background`, `prompt`), MUST still be refused; a malformed value is still a `400`. Every drop is reported, never silent: the response lists the fields in `x_pi.dropped_params`, in the body and every stream chunk, and the log records their names (never their values) at `info`. Documented in `PLAN.md` ("Unknown field policy"), `docs/api.md` and `docs/configuration.md`.
 - `reasoning_effort` on a request that names an alias whose target sets `reasoningEffort` (#230): the target's effort replaces the request's on that model. The operator chose the effort for that name, as a team chooses a model by job ("reviewer" is Opus at `high`), and most clients send one effort to every model, or none. It is reported, never silent: the response carries `x_pi.reasoning_effort: { requested, applied }` (`requested` the client's value or `null`) in the body and every stream chunk, each `x_pi.attempts` entry carries the effort its target set, and the log records both values, the first different client value per alias at `info` and later ones at `debug`. An effort the target's model does not support is a configuration error, never clamped: the target is left out, `/healthz/models` reports it and answers `503`. `README.md` and `PLAN.md` ("Aliases") document it.
 
 Three kinds of route sit outside the stable surface, and only these:
@@ -290,4 +295,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.19.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-09
+**Version**: 3.20.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-16

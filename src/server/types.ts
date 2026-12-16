@@ -5,7 +5,7 @@
  * `requestIdMiddleware` sets `requestId`, `clientRequestId` and `upstreamApiKey`;
  * `disconnectMiddleware` sets `abortController` (both in `server/middleware.ts`). `runChat` (the
  * chat and Responses routes) sets `chatModel` and `chatDispatched`, which `rejectedChatMiddleware`
- * reads.
+ * reads. `unsupportedParamsMiddleware` (`server/unsupported-params.ts`) sets `droppedParams`.
  */
 
 export interface ProxyEnv {
@@ -23,5 +23,7 @@ export interface ProxyEnv {
     project?: string
     /** The job a chat request's usage counts under (`X-Switchboard-Job`, #403); unset for none. */
     job?: string
+    /** The request fields removed as unsupported (#507), for `x_pi.dropped_params`; unset for none. */
+    droppedParams?: readonly string[]
   }
 }

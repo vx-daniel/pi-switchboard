@@ -16,6 +16,7 @@ import type { AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { proxyLogger } from '@proxy/logging'
 import {
   attemptsSchema,
+  droppedParamsSchema,
   type FinishReason,
   finishReasonSchema,
   mapFinishReason,
@@ -88,13 +89,15 @@ export const sseChunkSchema = z
           .meta({ description: 'The alias the request named (#66).' }),
         login: loginSchema,
         reasoning_effort: reasoningEffortSchema,
-        attempts: attemptsSchema
+        attempts: attemptsSchema,
+        dropped_params: droppedParamsSchema
       })
       .optional()
       .meta({
         description:
           "Not OpenAI's: in every chunk, only when there is an alias (#66), failed attempts " +
-          '(#67), a login of a model with more than one (#227), or an effort report (#175).'
+          '(#67), a login of a model with more than one (#227), an effort report (#175), or a ' +
+          'request field dropped (#507).'
       })
   })
   .meta({ id: 'ChatCompletionChunk', description: 'One `data:` event of a streamed completion.' })
@@ -126,7 +129,7 @@ interface ChunkMeta {
   readonly id: string
   readonly created: number
   readonly model: string
-  /** The alias, attempts, login and effort report: sent under `x_pi` in every chunk. */
+  /** The alias, attempts, login, effort report and fields dropped: under `x_pi` in every chunk. */
   readonly route: ResponseRoute
 }
 

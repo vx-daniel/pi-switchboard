@@ -5,7 +5,7 @@
  */
 
 import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui'
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   DOCTOR_CHECKS,
   type DoctorReport,

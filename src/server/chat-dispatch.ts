@@ -260,6 +260,8 @@ export interface DispatchJob extends RouteHops {
   readonly options: CompletionOptions
   /** The effort a reasoning model runs at when neither the alias nor the request sets one (#397). */
   readonly defaultReasoningEffort: ReasoningEffort
+  /** The request fields removed as unsupported (#507): reported as `x_pi.dropped_params`. */
+  readonly droppedParams?: readonly string[] | undefined
   /**
    * The request's entry among those in flight (the console's sidebar): told each attempt's model,
    * and ended by a stream when it closes. The caller ends it otherwise, once this returns.
@@ -583,7 +585,8 @@ function answerWith(
     ...(login === undefined ? {} : { login }),
     ...(job.alias === undefined ? {} : { alias: job.alias }),
     attempts,
-    reasoningEffort: served.effort
+    reasoningEffort: served.effort,
+    droppedParams: job.droppedParams
   })
 }
 

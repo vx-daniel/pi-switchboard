@@ -32,6 +32,9 @@ import * as z from 'zod'
 
 // Part of the package's `./config` entry, as it was before the section moved to its own module.
 export type { ZedSyncConfig } from '@proxy/config/zed-schema'
+// `isLoopbackHost` and `authOffRisk`: part of the package's `./config` entry, as they were before
+// they moved to their own module.
+export * from '@proxy/config/hosts'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
@@ -57,6 +60,15 @@ const MAX_UPSTREAM_TIMEOUT_SEC = 600
 
 /** The reasoning efforts `defaultReasoningEffort` takes (#397): OpenAI's `reasoning_effort`. */
 export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS)
+
+/**
+ * What the proxy does with a request field it does not support (#507): `refuse` answers a named
+ * 422 (constitution principle I), `drop` removes it and reports it in `x_pi.dropped_params`
+ * (`src/openai/unsupported-params.ts`).
+ */
+export const UnsupportedParamsSchema = z.enum(['refuse', 'drop'])
+/** What the proxy does with an unsupported field; see {@link UnsupportedParamsSchema}. */
+export type UnsupportedParams = z.infer<typeof UnsupportedParamsSchema>
 
 /**
  * How public model IDs are generated from canonical provider/model-id pairs.
@@ -408,6 +420,11 @@ export const ProxyConfigSchema = z.object({
    * off; a model without reasoning is left alone.
    */
   defaultReasoningEffort: ReasoningEffortSchema,
+  /**
+   * Refuse a request field the proxy does not support with a named 422, or drop it and report it
+   * (#507). `refuse` by default.
+   */
+  unsupportedParams: UnsupportedParamsSchema,
   lifetime: LifetimeSchema,
   publicModelIdMode: PublicModelIdModeSchema,
   modelExposureMode: ModelExposureModeSchema,
@@ -465,6 +482,16 @@ export function isReasoningEffort(value: string): value is ReasoningEffort {
 }
 
 /**
+ * Checks whether a string names what to do with unsupported request fields (#507).
+ *
+ * @param value - `refuse` or `drop`, or anything else.
+ * @returns Whether `value` is an {@link UnsupportedParams}.
+ */
+export function isUnsupportedParams(value: string): value is UnsupportedParams {
+  return UnsupportedParamsSchema.safeParse(value).success
+}
+
+/**
  * Checks whether a string names a model exposure mode.
  *
  * @param value - A mode name.
@@ -492,6 +519,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   maxBodySizeMb: 50,
   upstreamTimeoutSec: 120,
   defaultReasoningEffort: 'medium',
+  unsupportedParams: 'refuse',
   lifetime: 'detached',
   publicModelIdMode: 'collision-prefixed',
   modelExposureMode: 'scoped',
@@ -718,6 +746,11 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
       'defaultReasoningEffort',
       fields.defaultReasoningEffort,
       () => DEFAULT_CONFIG.defaultReasoningEffort
+    ),
+    unsupportedParams: field(
+      'unsupportedParams',
+      fields.unsupportedParams,
+      () => DEFAULT_CONFIG.unsupportedParams
     ),
     lifetime: field('lifetime', fields.lifetime, () => DEFAULT_CONFIG.lifetime),
     publicModelIdMode: field(
@@ -1015,43 +1048,9 @@ export function configToEnv(config: ProxyConfig): Record<string, string> {
   env['PI_SWITCHBOARD_MAX_BODY_SIZE'] = String(config.maxBodySizeMb * BYTES_PER_MB)
   env['PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS'] = String(config.upstreamTimeoutSec * MS_PER_SECOND)
   env['PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'] = config.defaultReasoningEffort
+  env['PI_SWITCHBOARD_UNSUPPORTED_PARAMS'] = config.unsupportedParams
   env['PI_SWITCHBOARD_LOG_LEVEL'] = config.logLevel
   // Model exposure settings are not passed: the proxy reads them from the shared JSON config file,
   // at startup and again on every request (`fileConfigReader` in src/server/routes.ts).
   return env
-}
-
-/** An IPv4 address in `127.0.0.0/8`, written out in full. */
-const LOOPBACK_IPV4 = /^127(?:\.\d{1,3}){3}$/
-
-/**
- * Checks whether a bind address only accepts connections from this machine.
- *
- * @param host - The bind address.
- * @returns Whether `host` is `localhost`, `::1` or an address in `127.0.0.0/8`; a name that only
- *   starts with `127.` (`127.evil.example`) is not, since it can resolve anywhere.
- */
-export function isLoopbackHost(host: string): boolean {
-  return host === 'localhost' || host === '::1' || LOOPBACK_IPV4.test(host)
-}
-
-/**
- * Says who can use the proxy while proxy auth is off (#188): every warning about auth off words it
- * the same way. On loopback, other programs on this machine, and web pages open in a browser
- * (DNS rebinding, cross-origin posts) unless the host/origin guard is on; beyond loopback, anyone
- * on the network, whom the guard does not stop.
- *
- * @param host - The bind address.
- * @param hostOriginGuard - Whether the host/origin guard is on.
- * @returns The risk, as a clause with no capital or final stop.
- */
-export function authOffRisk(host: string, hostOriginGuard: boolean): string {
-  if (isLoopbackHost(host)) {
-    return hostOriginGuard
-      ? 'any program on this machine can use your provider logins through it (the host/origin guard keeps web pages out)'
-      : 'any program on this machine, and any web page open in a browser on it, can use your provider logins through it'
-  }
-  return hostOriginGuard
-    ? 'anyone who can reach it on the network can use your provider logins (the host/origin guard keeps web pages out, not them)'
-    : 'anyone who can reach it on the network, and any web page open in a browser on this machine, can use your provider logins'
 }

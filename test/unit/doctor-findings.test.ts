@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   type CacheInputs,
   cacheFindings,

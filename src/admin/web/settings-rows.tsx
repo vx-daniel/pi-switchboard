@@ -41,6 +41,7 @@ const SETTING_ICONS: Readonly<Record<string, IconName>> = {
   stats: 'chart',
   consoleLog: 'file',
   defaultReasoningEffort: 'cpu',
+  unsupportedParams: 'shield',
   authToken: 'key',
   publicModelIdMode: 'eye',
   modelExposureMode: 'list',
