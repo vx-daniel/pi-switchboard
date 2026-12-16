@@ -394,7 +394,8 @@ A string alias, and a request that names a model, never fall back.
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
 | 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
-| 400 | none: never falls back |
+| 400 `context_length_exceeded` (a context overflow, a provider 413 included, #40) | `context_overflow` (#504): between models only; `routing.logins.fallbackOn` cannot name it (`LoginFailureClassSchema`), as a model's logins share its window. Starts no cooldown |
+| any other 400 | none: never falls back |
 
   When the class is named and a target is left, the chain moves on. Otherwise the failure is
   answered exactly as on the single-model path, including after the last target. A client that

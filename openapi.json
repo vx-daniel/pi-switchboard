@@ -1102,6 +1102,7 @@
                         "auth",
                         "refused",
                         "upstream_error",
+                        "context_overflow",
                         "quota",
                         "paused"
                       ],
@@ -2227,6 +2228,7 @@
                         "auth",
                         "refused",
                         "upstream_error",
+                        "context_overflow",
                         "quota",
                         "paused"
                       ],
@@ -2566,6 +2568,7 @@
                         "auth",
                         "refused",
                         "upstream_error",
+                        "context_overflow",
                         "quota",
                         "paused"
                       ],

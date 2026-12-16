@@ -174,9 +174,12 @@ export function parseIntText(text: string, schema: z.ZodInt): number | undefined
  * - `auth`: the credential fails (no credential pi can resolve, or the provider's 401 or 403)
  * - `refused`: the login can't run the model (`404 model_not_found`, #156)
  * - `upstream_error`: any other upstream failure, a network failure included
+ * - `context_overflow`: the request is longer than the model's context window (`400
+ *   context_length_exceeded`, #40), so a later model with a larger window may take it (#504).
+ *   Never between logins of one model ({@link LoginFailureClassSchema}): they share its window
  *
- * A 400 (the request's own fault), the client leaving, and a failure after the stream started
- * never fall back.
+ * Any other 400 (the request's own fault), the client leaving, and a failure after the stream
+ * started never fall back.
  */
 export const FailureClassSchema = z.enum([
   'rate_limit',
@@ -184,10 +187,18 @@ export const FailureClassSchema = z.enum([
   'timeout',
   'auth',
   'refused',
-  'upstream_error'
+  'upstream_error',
+  'context_overflow'
 ])
 /** One of {@link FailureClassSchema}'s classes. */
 export type FailureClass = z.infer<typeof FailureClassSchema>
+
+/**
+ * The classes that may move a request between logins of one model (`routing.logins.fallbackOn`):
+ * every class but `context_overflow`, since another login of the model has the same context
+ * window (#504).
+ */
+export const LoginFailureClassSchema = FailureClassSchema.exclude(['context_overflow'])
 
 /**
  * One model an alias runs at a reasoning effort it sets (#230): the request's `reasoning_effort`
@@ -337,7 +348,7 @@ const LoginListSchema = z.array(LoginNameSchema).readonly()
  * the logins a provider tries first (#233), and the logins routing never calls (#233).
  */
 const LoginsConfigSchema = z.object({
-  fallbackOn: z.array(FailureClassSchema).readonly(),
+  fallbackOn: z.array(LoginFailureClassSchema).readonly(),
   /**
    * Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`).
    * Logins left out follow in the usual order: the base, then `-2`, `-3` by number.
