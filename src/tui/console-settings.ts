@@ -14,14 +14,15 @@
 
 import { getLogLevels } from '@logtape/logtape'
 import { recordConsoleChange } from '@proxy/activity/trail'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   FailureClassSchema,
+  LoginStrategySchema,
   configFileProblem,
   describeConfigFileProblem,
   getConfigPath,
   intBounds,
   isModelExposureMode,
-  isLoopbackHost,
   isPublicModelIdMode,
   isReasoningEffort,
   loadConfigFromFile,
@@ -499,6 +500,19 @@ const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdi
   customModels: editCustomModels,
   providerPrefixes: editPrefixes,
   reserve: editReserve,
+  loginStrategy: async (editor, file) => {
+    const choice = await editor.screens.select(
+      `Which login goes first (now ${file.routing.logins.strategy})`,
+      LoginStrategySchema.options
+    )
+    const strategy = LoginStrategySchema.safeParse(choice)
+    return strategy.success
+      ? {
+          ...file,
+          routing: { ...file.routing, logins: { ...file.routing.logins, strategy: strategy.data } }
+        }
+      : undefined
+  },
   loginFallbackOn: async (editor, file) => {
     const fallbackOn = await tickList(
       editor.screens,

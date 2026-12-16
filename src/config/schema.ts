@@ -32,6 +32,9 @@ import * as z from 'zod'
 
 // Part of the package's `./config` entry, as it was before the section moved to its own module.
 export type { ZedSyncConfig } from '@proxy/config/zed-schema'
+// `isLoopbackHost` and `authOffRisk`: part of the package's `./config` entry, as they were before
+// they moved to their own module.
+export * from '@proxy/config/hosts'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
@@ -332,12 +335,23 @@ const LoginNameSchema = z.string().trim().min(1)
 const LoginListSchema = z.array(LoginNameSchema).readonly()
 
 /**
+ * How a model's logins are ordered (#511): `order` as `routing.logins.order` lists them, or
+ * `most-left`, the share left in each login's tightest quota window, most first (ties keep
+ * `order`).
+ */
+export const LoginStrategySchema = z.enum(['order', 'most-left'])
+/** How a model's logins are ordered; see {@link LoginStrategySchema}. */
+export type LoginStrategy = z.infer<typeof LoginStrategySchema>
+
+/**
  * How a request moves between a provider's logins (#227): the failure classes that move it from
  * one login of the same model to the next (a rate limit by default: the reason to log in twice),
- * the logins a provider tries first (#233), and the logins routing never calls (#233).
+ * the logins a provider tries first (#233), the logins routing never calls (#233), and whether
+ * the login with the most quota left goes first (#511).
  */
 const LoginsConfigSchema = z.object({
   fallbackOn: z.array(FailureClassSchema).readonly(),
+  strategy: LoginStrategySchema,
   /**
    * Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`).
    * Logins left out follow in the usual order: the base, then `-2`, `-3` by number.
@@ -501,7 +515,10 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   labels: {},
   budgets: {},
   logLevel: 'info',
-  routing: { reserve: {}, logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] } },
+  routing: {
+    reserve: {},
+    logins: { fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] }
+  },
   zed: ZED_DEFAULTS,
   adminUi: ADMIN_UI_DEFAULTS
 }
@@ -657,6 +674,7 @@ function normalizeLoginsConfig(raw: unknown, corrected: string[]): LoginsConfig 
       fields.fallbackOn,
       () => DEFAULT_CONFIG.routing.logins.fallbackOn
     ),
+    strategy: field('strategy', fields.strategy, () => DEFAULT_CONFIG.routing.logins.strategy),
     order: field('order', fields.order, validLoginOrder),
     disabled: field('disabled', fields.disabled, validLogins)
   }
@@ -1019,39 +1037,4 @@ export function configToEnv(config: ProxyConfig): Record<string, string> {
   // Model exposure settings are not passed: the proxy reads them from the shared JSON config file,
   // at startup and again on every request (`fileConfigReader` in src/server/routes.ts).
   return env
-}
-
-/** An IPv4 address in `127.0.0.0/8`, written out in full. */
-const LOOPBACK_IPV4 = /^127(?:\.\d{1,3}){3}$/
-
-/**
- * Checks whether a bind address only accepts connections from this machine.
- *
- * @param host - The bind address.
- * @returns Whether `host` is `localhost`, `::1` or an address in `127.0.0.0/8`; a name that only
- *   starts with `127.` (`127.evil.example`) is not, since it can resolve anywhere.
- */
-export function isLoopbackHost(host: string): boolean {
-  return host === 'localhost' || host === '::1' || LOOPBACK_IPV4.test(host)
-}
-
-/**
- * Says who can use the proxy while proxy auth is off (#188): every warning about auth off words it
- * the same way. On loopback, other programs on this machine, and web pages open in a browser
- * (DNS rebinding, cross-origin posts) unless the host/origin guard is on; beyond loopback, anyone
- * on the network, whom the guard does not stop.
- *
- * @param host - The bind address.
- * @param hostOriginGuard - Whether the host/origin guard is on.
- * @returns The risk, as a clause with no capital or final stop.
- */
-export function authOffRisk(host: string, hostOriginGuard: boolean): string {
-  if (isLoopbackHost(host)) {
-    return hostOriginGuard
-      ? 'any program on this machine can use your provider logins through it (the host/origin guard keeps web pages out)'
-      : 'any program on this machine, and any web page open in a browser on it, can use your provider logins through it'
-  }
-  return hostOriginGuard
-    ? 'anyone who can reach it on the network can use your provider logins (the host/origin guard keeps web pages out, not them)'
-    : 'anyone who can reach it on the network, and any web page open in a browser on this machine, can use your provider logins'
 }

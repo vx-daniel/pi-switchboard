@@ -36,14 +36,15 @@ import {
 } from '@proxy/admin/setting-sources'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
   describeConfigFileProblem,
   FailureClassSchema,
+  LoginStrategySchema,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   loadConfigFromFile,
   ModelExposureModeSchema,
   rawConfigFile,
@@ -192,6 +193,7 @@ const INPUTS: Readonly<Record<SettingKey, (context: InputContext) => SettingInpu
   providerPrefixes: (context) => ({ kind: 'prefixes', options: context.providers }),
   reserve: (context) => ({ kind: 'shares', options: context.logins }),
   loginFallbackOn: () => ({ kind: 'many', options: FailureClassSchema.options }),
+  loginStrategy: () => ({ kind: 'choice', options: LoginStrategySchema.options }),
   adminEditors: () => ({ kind: 'logins' }),
   adminViewers: () => ({ kind: 'logins' }),
   adminHost: () => ({ kind: 'text' }),

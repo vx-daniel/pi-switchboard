@@ -11,11 +11,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { resetSync } from '@logtape/logtape'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   DEFAULT_CONFIG,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   normalizeConfig,
   parseIntText,
   ProxyConfigSchema
@@ -263,7 +263,7 @@ describe('normalizeConfig', () => {
     expect(result.routing.reserve).toEqual({ 'anthropic': 0.2, 'openai-codex': 0 })
     expect(normalizeConfig({}).routing).toEqual({
       reserve: {},
-      logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] }
+      logins: { fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] }
     })
   })
 
@@ -300,7 +300,7 @@ describe('normalizeConfig', () => {
     expect(
       normalizeConfig({ routing: { logins: { order: [], disabled: 'anthropic-2' } } }).routing
         .logins
-    ).toEqual({ fallbackOn: ['rate_limit'], order: {}, disabled: [] })
+    ).toEqual({ fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] })
   })
 
   // Catches one bad label costing the others, an empty or padded label kept (the console shows it
@@ -350,6 +350,7 @@ describe('normalizeConfig', () => {
         reserve: { anthropic: 0.2 },
         logins: {
           fallbackOn: ['rate_limit', 'auth'],
+          strategy: 'most-left',
           order: { anthropic: ['anthropic-2', 'anthropic'] },
           disabled: ['anthropic-3']
         }

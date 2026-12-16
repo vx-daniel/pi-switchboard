@@ -61,6 +61,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Quota reserve](routing.md#quota) | — | — | `routing.reserve` | `{}` | Login → the share of each quota window to keep free, 0–1 |
 | [Moving between logins](logins.md#several-logins-per-provider) | — | — | `routing.logins.fallbackOn` | `["rate_limit"]` | Failure classes: `rate_limit`, `unavailable`, `timeout`, `auth`, `refused`, `upstream_error` |
 | [Login order](logins.md#order-and-disabled-logins) | — | — | `routing.logins.order` | `{}` | Provider → its logins to try first, in order; the others follow |
+| [Login strategy](logins.md#order-and-disabled-logins) | — | — | `routing.logins.strategy` | `order` | `order`: as `routing.logins.order` lists them; `most-left`: the login with the most quota left first |
 | [Disabled logins](logins.md#order-and-disabled-logins) | — | — | `routing.logins.disabled` | `[]` | Logins routing never calls; they stay logged in |
 | [Login labels](logins.md#several-logins-per-provider) | — | — | `labels` | `{}` | Login → the label the console shows |
 | [Project budgets](projects.md#budgets) | — | — | `budgets` | `{}` | Project → US dollars per stats window (`today`, `week`, `all`); reported, never enforced |
@@ -213,6 +214,7 @@ Model exposure and routing are set in the config file only, and read from it on 
 | `routing.reserve` | `{}` | Login (`anthropic`, `anthropic-2`) -> the share of each quota window, 0–1, that fallback chains keep free ([Quota](routing.md#quota)) |
 | `routing.logins.fallbackOn` | `["rate_limit"]` | The failures that move a request from one login of a model to the next ([Several logins per provider](logins.md#several-logins-per-provider)) |
 | `routing.logins.order` | `{}` | Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`); logins left out follow in the usual order. Set from the console's Accounts view with **Use first**, or the admin UI's Accounts page with **↑** and **↓** ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
+| `routing.logins.strategy` | `"order"` | `"order"` tries a model's logins as `routing.logins.order` lists them; `"most-left"` tries first the one with the most of its tightest quota window left, ties as listed, a login with no figure counting as full ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
 | `routing.logins.disabled` | `[]` | Logins routing never calls, though they stay logged in; a model whose every login is disabled leaves `/v1/models`. Set from the Accounts view with **Disable** and **Enable** ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
 | `labels` | `{}` | Login -> the label the console shows beside it, in your words, up to 40 characters ([Several logins per provider](logins.md#several-logins-per-provider)) |
 | `budgets` | `{}` | Project (as `X-Switchboard-Project` names it) -> its budget in US dollars for any of `today`, `week` and `all`; shown beside the project's usage and checked by the doctor, never enforced ([Projects and budgets](projects.md)) |

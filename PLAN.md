@@ -758,6 +758,24 @@ disabled ones, each with `disabled`. The console's Accounts view marks the login
 disabling a provider's only enabled login asks first. The Settings view leaves them to the
 Accounts view, as it leaves aliases to the Models view.
 
+**Login strategy** (#511). `routing.logins.strategy` (`order` by default, or `most-left`) is read
+per request with the rest (`RequestConfig.loginStrategy`). Under `most-left`, `planLogins`
+(`src/server/route-plan.ts`) orders each model's enabled logins by the share left in their
+tightest quota window (`tightestWindow`, the figure `routing.reserve` judges), most first, with a
+stable sort so a tie keeps the configured order. A login with no figure (it never reports, or
+every window reset since its last answer) counts as `1`: one that never reports keeps its place,
+and one that reset is tried and reports again. Cooldowns, the reserve and
+`routing.logins.fallbackOn` then run on that order unchanged, and the route preview
+(`/v1/switchboard/models` `routing.next`, the admin dry run) plans the same way. `planRoute` logs
+one `info` line when a model's first login changes from its previous request (model, both logins,
+both shares), never per request; no `x_pi` field is added, as `x_pi.login` names the login that
+answered. Spike #505 measured the pool before this: it got the same routing from a reserve of `1`
+on one login (the reserve rule's "most left" branch), at the cost of ~2 100 skip lines a day and a
+`quota` skip in most responses' `x_pi.attempts`. A figure is the login's last answer, so an idle
+login keeps its older, higher use and the busy one keeps serving until it falls below it: the
+switch rate stayed low there (66 changes in 5 days), and a login change costs one cache rebuild
+(~28 k cache-write tokens), so there is no stickiness per job.
+
 - **A fresh built-in, not the composed provider.** The copy is made from a fresh
   `builtinProviders()` instance, not from the runtime's provider: the composed one carries the
   base's `models.json` overrides, `apiKey` included, which must not reach another login, and a

@@ -22,6 +22,7 @@ export type SettingSource = 'flag' | 'env' | 'file' | 'default'
 const FILE_PATHS: Readonly<Partial<Record<SettingKey, readonly string[]>>> = {
   reserve: ['routing', 'reserve'],
   loginFallbackOn: ['routing', 'logins', 'fallbackOn'],
+  loginStrategy: ['routing', 'logins', 'strategy'],
   adminEditors: ['adminUi', 'editors'],
   adminViewers: ['adminUi', 'viewers'],
   adminHost: ['adminUi', 'host'],
@@ -45,6 +46,7 @@ export function settingValue(config: ProxyConfig, key: SettingKey): unknown {
   if (key === 'authToken') return null
   if (key === 'reserve') return config.routing.reserve
   if (key === 'loginFallbackOn') return config.routing.logins.fallbackOn
+  if (key === 'loginStrategy') return config.routing.logins.strategy
   if (key === 'adminEditors') return config.adminUi.editors
   if (key === 'adminViewers') return config.adminUi.viewers
   if (key === 'adminHost') return config.adminUi.host

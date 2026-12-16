@@ -134,8 +134,8 @@ describe('settingsViewRows', () => {
     )
 
     expect(shown).toHaveLength(10)
-    expect(shown.some((line) => line.startsWith('› Login fallback'))).toBe(true)
-    expect(shown.join('\n')).toContain("next login of the model's provider")
+    expect(shown.some((line) => line.startsWith('› Login order'))).toBe(true)
+    expect(shown.join('\n')).toContain("Which of a model's logins goes first")
     expect(shown.join('\n')).not.toContain('Bind address')
   })
 })

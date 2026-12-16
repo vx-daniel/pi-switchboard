@@ -144,7 +144,7 @@ describe('the credential preflight', () => {
       ? exposure.aliases.find((exposed) => exposed.publicId === ALIAS)
       : undefined
     if (alias === undefined) throw new Error('the alias should be exposed')
-    const route = planLogins(alias, false, [])
+    const route = planLogins(alias, false, {}, Date.now())
 
     const start = await findCredentialedStart(
       { ...route, reserve: { 'no-credential': 0.2 } },

@@ -672,6 +672,7 @@ describe("a provider's login order and disabled logins (#233)", () => {
       expect(loginLabels()).toEqual({ 'groq-2': 'work' })
       expect((await fileConfigReader()).loginRouting).toEqual({
         fallbackOn: ['rate_limit'],
+        strategy: 'order',
         order: { groq: ['groq-2', 'groq'] },
         disabled: []
       })

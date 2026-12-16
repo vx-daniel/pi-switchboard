@@ -20,13 +20,12 @@ import {
   type ServerConfig,
   UnusableProxyAuthError
 } from '@proxy/config/env'
+import { authOffRisk, isLoopbackHost } from '@proxy/config/hosts'
 import { readInstanceId } from '@proxy/config/instance-id'
 import {
-  authOffRisk,
   describeConfigFileProblem,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   isReasoningEffort,
   loadConfigFromFile,
   parseIntText,
