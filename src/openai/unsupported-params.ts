@@ -11,8 +11,9 @@
  * - **Never what changes the answer unseen.** Each route lists top-level fields that are never
  *   dropped, nor anything inside them ({@link CHAT_DROPS}, {@link RESPONSES_DROPS}): output the
  *   client asked for and would not get without knowing (`response_format`, `tools`, `n`,
- *   `logprobs`), and state the proxy does not keep (`store`, `previous_response_id`). They are
- *   still refused with their named 422.
+ *   `logprobs`, `web_search_options`, `modalities`, `audio`, the Responses API's `include`), and
+ *   state the proxy does not keep (`store`, `previous_response_id`). They are still refused, with
+ *   their named or unknown-field 422.
  * - **Reported, never silent.** The fields dropped are returned by name, array indexes written
  *   `[]` (`messages[].cache_control`), for `x_pi.dropped_params` and the log.
  *
@@ -59,7 +60,12 @@ export const CHAT_DROPS: RouteDrops = {
     'function_call',
     'tools',
     'tool_choice',
-    'response_format'
+    'response_format',
+    // OpenAI output options the request schema does not model: dropped, the client would get a
+    // different answer without knowing (#510 review).
+    'web_search_options',
+    'modalities',
+    'audio'
   ])
 }
 
@@ -77,7 +83,10 @@ export const RESPONSES_DROPS: RouteDrops = {
     'moderation',
     'tools',
     'tool_choice',
-    'text'
+    'text',
+    // Every value but `reasoning.encrypted_content` asks for output the proxy does not produce
+    // (`message.output_text.logprobs`, search results): kept, as `top_logprobs` is.
+    'include'
   ])
 }
 
@@ -100,9 +109,10 @@ export interface DroppedFields {
  * other than the ones it keeps.
  *
  * @remarks
- * The body is changed in place: it is the request's own parsed JSON. A refusal the route keeps
- * (`n: 2`), or a malformed value, is left in the body for the validator to answer as it always
- * does, and the droppable fields beside it are still removed, so the client is told about the
+ * The body is changed in place: it is the request's own parsed JSON. A refusal the route keeps is
+ * left in the body for the validator to answer as it always does. A kept named refusal (`n: 2`)
+ * ends the drops there, as the validator answers it before looking further; a malformed value
+ * does not, so the droppable fields beside it are still removed and the client is told about the
  * field that stopped the request rather than one loose mode would have dropped.
  *
  * @param body - the parsed JSON request body

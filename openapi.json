@@ -2247,6 +2247,7 @@
               },
               "dropped_params": {
                 "description": "The request fields the proxy removed instead of refusing them, sorted, array indexes written `[]` (`messages[].cache_control`), with `unsupportedParams: \"drop\"` (#507); present only when it removed one.",
+                "readOnly": true,
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -2593,6 +2594,7 @@
               },
               "dropped_params": {
                 "description": "The request fields the proxy removed instead of refusing them, sorted, array indexes written `[]` (`messages[].cache_control`), with `unsupportedParams: \"drop\"` (#507); present only when it removed one.",
+                "readOnly": true,
                 "type": "array",
                 "items": {
                   "type": "string"

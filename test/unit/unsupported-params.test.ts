@@ -42,7 +42,9 @@ describe('dropUnsupported on a chat request', () => {
     ['logprobs', { logprobs: true }],
     ['top_logprobs', { top_logprobs: 3 }],
     ['deprecated functions', { functions: [{ name: 'f' }] }],
-    ['store: true', { store: true }]
+    ['store: true', { store: true }],
+    ['web search, an output option the schema does not model', { web_search_options: {} }],
+    ['an audio answer', { modalities: ['text', 'audio'], audio: { voice: 'alloy' } }]
   ])('keeps %s', (_case, fields) => {
     const body = { model: 'm', messages: MESSAGES, ...fields }
 
@@ -93,19 +95,20 @@ describe('dropUnsupported on a chat request', () => {
 })
 
 describe('dropUnsupported on a Responses request', () => {
-  // Catches an `include` value the proxy can't honour refusing the request, or the supported
-  // one removed with it: only the unsupported element goes.
-  test('removes an unsupported include value and keeps the supported one', () => {
+  // Catches a field refused by name left in (the request would fail), or the supported
+  // `include` removed with it.
+  test('removes fields refused by name and keeps a supported include', () => {
     const body = {
       model: 'm',
       input: 'hi',
-      include: ['message.output_text.logprobs', 'reasoning.encrypted_content'],
-      service_tier: 'auto'
+      include: ['reasoning.encrypted_content'],
+      service_tier: 'auto',
+      truncation: 'auto'
     }
 
     const { dropped } = dropUnsupported(body, RESPONSES_DROPS)
 
-    expect(dropped).toEqual(['include[]', 'service_tier'])
+    expect(dropped).toEqual(['service_tier', 'truncation'])
     expect(body).toEqual({ model: 'm', input: 'hi', include: ['reasoning.encrypted_content'] })
   })
 
@@ -114,7 +117,8 @@ describe('dropUnsupported on a Responses request', () => {
   test.each([
     ['previous_response_id', { previous_response_id: 'resp_1' }],
     ['a non-function tool', { tools: [{ type: 'web_search' }] }],
-    ['store: true', { store: true }]
+    ['store: true', { store: true }],
+    ['an include asking for logprobs', { include: ['message.output_text.logprobs'] }]
   ])('keeps %s', (_case, fields) => {
     const body = { model: 'm', input: 'hi', ...fields }
 

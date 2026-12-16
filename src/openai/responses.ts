@@ -126,6 +126,7 @@ export const reasoningEffortSchema = z
 /** `x_pi.dropped_params`: documents the response; never parsed. */
 export const droppedParamsSchema = z
   .array(z.string().trim())
+  .readonly()
   .optional()
   .meta({
     description:
@@ -156,7 +157,7 @@ export interface RouteFields {
   readonly login?: string
   readonly attempts?: Attempt[]
   readonly reasoning_effort?: EffortReport
-  readonly dropped_params?: string[]
+  readonly dropped_params?: readonly string[]
 }
 
 /**
@@ -177,7 +178,7 @@ export function routeFields(route: ResponseRoute): RouteFields {
     ...(route.reasoningEffort === undefined ? {} : { reasoning_effort: route.reasoningEffort }),
     ...(route.droppedParams === undefined || route.droppedParams.length === 0
       ? {}
-      : { dropped_params: [...route.droppedParams] })
+      : { dropped_params: route.droppedParams })
   }
 }
 

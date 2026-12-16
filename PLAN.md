@@ -1157,17 +1157,19 @@ own named refusals (`namedChatRefusal`, `namedResponsesRefusal`) and schema, pas
 removes:
 
 - an unknown field anywhere (Zod's `unrecognized_keys`);
-- a field refused by name (each refusal carries its `drop` path), and an `include` value other than
-  `reasoning.encrypted_content` (the element alone);
+- a field refused by name (each refusal carries its `drop` path);
 - an echoed assistant message's `refusal`, `audio` or `annotations`.
 
 It keeps, for the validator to refuse as before, every field under a top-level key the route lists
 (`CHAT_DROPS`, `RESPONSES_DROPS`): output the client asked for and would not get without knowing
 (`n`, `logprobs`, `top_logprobs`, `functions`, `function_call`, `tools`, `tool_choice`,
-`response_format`, `text`, `moderation`), and state the proxy does not keep (`store`,
-`previous_response_id`, `conversation`, `background`, `prompt`); a message's deprecated
-`function_call`; and any malformed value (`400`). Droppable fields beside a kept refusal are still
-removed, so the client is told about the field that stopped the request. The cleaned body replaces
+`response_format`, `text`, `moderation`, the Responses API's `include`, and `web_search_options`,
+`modalities` and `audio`, OpenAI output options the chat schema does not model, so an unknown-field
+422), and state the proxy does not keep (`store`, `previous_response_id`, `conversation`,
+`background`, `prompt`); a message's deprecated `function_call`; and any malformed value (`400`).
+A kept named refusal ends the drops, as the validator answers it first; beside a malformed value,
+droppable fields are still removed, so the client is told about the field that stopped the
+request. The cleaned body replaces
 the request's (Hono's validator reads the body itself), and the names removed, array indexes
 written `[]`, go to `x_pi.dropped_params` (`routeFields`) in the body and every chunk, and to one
 `info` line per request. A provider's own refusal of a field the proxy accepted is untouched.

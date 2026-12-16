@@ -165,30 +165,35 @@ describe('unsupportedParams: refuse (the default)', () => {
 })
 
 describe('unsupportedParams: drop on the Responses API', () => {
-  // Catches the Responses route left strict, or its report missing: an unsupported `include`
-  // value and a refused field are dropped, the supported value is kept, and both are named.
+  // Catches the Responses route left strict, or its report missing: two fields refused by name
+  // are dropped and named, and the request is answered.
   test('answers without the fields, and reports them', async () => {
     const { response, upstream } = await post('drop', '/v1/responses', {
       model: 'mock/echo',
       input: 'hi',
-      include: ['message.output_text.logprobs', 'reasoning.encrypted_content'],
-      service_tier: 'auto'
+      include: ['reasoning.encrypted_content'],
+      service_tier: 'auto',
+      truncation: 'auto'
     })
     const answer = await jsonBody(response)
 
     expect(response.status).toBe(HTTP_OK)
     expect(isRecord(answer) ? answer['x_pi'] : undefined).toMatchObject({
-      dropped_params: ['include[]', 'service_tier']
+      dropped_params: ['service_tier', 'truncation']
     })
     expect(JSON.stringify(upstream)).not.toContain('service_tier')
   })
 
-  // Catches stored state dropped: the proxy keeps no responses, so the request is refused.
-  test('still refuses previous_response_id', async () => {
+  // Catches stored state, or an `include` asking for more output, dropped: the client would get
+  // a different answer without knowing, so the request is refused.
+  test.each([
+    ['previous_response_id', { previous_response_id: 'resp_1' }],
+    ['an include asking for logprobs', { include: ['message.output_text.logprobs'] }]
+  ])('still refuses %s', async (_case, fields) => {
     const { response } = await post('drop', '/v1/responses', {
       model: 'mock/echo',
       input: 'hi',
-      previous_response_id: 'resp_1'
+      ...fields
     })
 
     expect(response.status).toBe(HTTP_UNPROCESSABLE_ENTITY)
