@@ -1,5 +1,11 @@
 # Upgrading
 
+## From 0.10.0 to the next release (unreleased)
+
+### API changes
+
+- **A JSON `response_format` on Anthropic models is answered as JSON (#519).** `json_schema` and `json_object` used to be ignored, so the answer was free text, often fenced. Now the proxy asks Anthropic for the JSON as one forced tool call and answers with its input as bare JSON, `finish_reason: "stop"`, streamed and not. Requests the proxy cannot honour get a named `422` instead of a `200`: a JSON format on Google, Bedrock or Codex; on Anthropic with client `tools` or a `tool_choice`; and on Anthropic with thinking on, so send `reasoning_effort: "none"` (a judge alias with `reasoningEffort: none` already does). `strict` is not enforced.
+
 ## From 0.9.0 to 0.10.0
 
 Nothing to do to upgrade unless several installs share one agent directory (below). The stable HTTP surface keeps its routes and, with the defaults, answers as before: each new behaviour below is off until you set it.
