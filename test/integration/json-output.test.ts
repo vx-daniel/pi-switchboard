@@ -35,10 +35,14 @@ const JSON_SCHEMA_FORMAT = {
 /** The JSON the model gives as the forced call's input. */
 const ANSWER = { score: 0.75, reasoning: 'Clear and accurate.' }
 
-/** Public model IDs: Anthropic without thinking, Anthropic that reasons, and Google. */
+/**
+ * Public model IDs: Anthropic without thinking, Anthropic that reasons, Google, and Google's
+ * Interactions API, which has no way to be asked for JSON.
+ */
 const PLAIN = 'anthropic/claude-json'
 const REASONING = 'anthropic/claude-reasoning'
 const GOOGLE = 'google/gemini-json'
+const INTERACTIONS = 'google-interactions/gemini-interactions'
 
 let mock: MockProvider
 let agentDir: FixtureAgentDir
@@ -135,7 +139,7 @@ beforeAll(async () => {
   agentDir = await loadFixtureAgentDir({
     modelsJson: {
       providers: {
-        anthropic: {
+        'anthropic': {
           ...mock.provider('anthropic-messages'),
           models: [
             { id: 'claude-json' },
@@ -145,7 +149,11 @@ beforeAll(async () => {
             { id: 'claude-limited' }
           ]
         },
-        google: { ...mock.provider('google-generative-ai'), models: [{ id: 'gemini-json' }] }
+        'google': { ...mock.provider('google-generative-ai'), models: [{ id: 'gemini-json' }] },
+        'google-interactions': {
+          ...mock.provider('google-interactions'),
+          models: [{ id: 'gemini-interactions' }]
+        }
       }
     }
   })
@@ -168,12 +176,14 @@ async function chat(body: Record<string, unknown>): Promise<Response> {
     ...testConfig(),
     aliases: {
       // A fallback chain whose second model can't be asked for JSON.
-      'limited-then-google': {
-        targets: ['anthropic/claude-limited', GOOGLE],
+      'limited-then-interactions': {
+        targets: ['anthropic/claude-limited', INTERACTIONS],
         fallbackOn: ['rate_limit']
       },
       // One whose first model can't.
-      'google-then-plain': { targets: [GOOGLE, PLAIN], fallbackOn: ['rate_limit'] }
+      'interactions-then-plain': { targets: [INTERACTIONS, PLAIN], fallbackOn: ['rate_limit'] },
+      // One whose first model can, once the request turns thinking off.
+      'reasoning-then-plain': { targets: [REASONING, PLAIN], fallbackOn: ['rate_limit'] }
     }
   }).request('/v1/chat/completions', {
     method: 'POST',
@@ -314,14 +324,24 @@ describe('a JSON response_format the proxy refuses (named 422, no upstream call)
     return { status: response.status, error, calls: mock.requests.length - before }
   }
 
-  // Catches a Google model answering JSON as free text: it has no way to be asked, so it refuses.
-  test('a JSON format on Google is refused under response_format, before the call', async () => {
-    const answer = await refused({ model: GOOGLE, response_format: JSON_SCHEMA_FORMAT })
+  // Catches a model whose API can't be asked for JSON answering it as free text (#520).
+  test('a JSON format on the Interactions API is refused under response_format', async () => {
+    const answer = await refused({ model: INTERACTIONS, response_format: JSON_SCHEMA_FORMAT })
 
     expect(answer).toMatchObject({
       status: 422,
       error: { param: 'response_format', code: 'unsupported_parameter' },
       calls: 0
+    })
+  })
+
+  // Catches Google answering JSON as free text: the format must reach it in its own fields (#520).
+  test('a JSON format on Google goes as responseMimeType and responseJsonSchema', async () => {
+    await chat({ model: GOOGLE, response_format: JSON_SCHEMA_FORMAT })
+
+    expect(lastUpstreamBody()['generationConfig']).toMatchObject({
+      responseMimeType: 'application/json',
+      responseJsonSchema: SCORE_SCHEMA
     })
   })
 
@@ -378,15 +398,29 @@ describe('a JSON response_format the proxy refuses (named 422, no upstream call)
     expect(answer).toMatchObject({ status: 422, error: { param: 'response_format' }, calls: 0 })
   })
 
-  // Catches a chain's first model that can't answer JSON being passed over to one that can: the
-  // first decides, as it would for any request.
-  test("a chain whose first model can't answer JSON is refused", async () => {
+  // Catches a chain refused for a first model that can never answer JSON when a later one can: it
+  // is passed over, as a text-only model is for an image (#520).
+  test("a chain passes over a first model whose API can't be asked for JSON", async () => {
+    const response = await chat({
+      model: 'interactions-then-plain',
+      response_format: JSON_SCHEMA_FORMAT
+    })
+    const body: unknown = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(isRecord(body) ? body['model'] : undefined).toBe(PLAIN)
+  })
+
+  // Catches thinking left on being routed around to a model the request didn't name first: the
+  // client gets the 422 that says to send reasoning_effort none.
+  test('a chain whose first model needs thinking off is refused under reasoning_effort', async () => {
     const answer = await refused({
-      model: 'google-then-plain',
+      model: 'reasoning-then-plain',
+      reasoning_effort: 'medium',
       response_format: JSON_SCHEMA_FORMAT
     })
 
-    expect(answer).toMatchObject({ status: 422, error: { param: 'response_format' }, calls: 0 })
+    expect(answer).toMatchObject({ status: 422, error: { param: 'reasoning_effort' }, calls: 0 })
   })
 
   // Catches a fallback ending in a 422 for a later model that can't answer JSON: the client would
@@ -394,7 +428,7 @@ describe('a JSON response_format the proxy refuses (named 422, no upstream call)
   test("a fallback keeps its failure when the next model can't answer JSON", async () => {
     try {
       const answer = await refused({
-        model: 'limited-then-google',
+        model: 'limited-then-interactions',
         response_format: JSON_SCHEMA_FORMAT
       })
 

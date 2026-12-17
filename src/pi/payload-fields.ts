@@ -285,16 +285,25 @@ export function forcedOutputToolName(
  *
  * @remarks
  * - `native`: the API takes it in its own field (chat completions' `response_format`, the
- *   Responses API's `text.format`).
+ *   Responses API's and Codex's `text.format`, Google's `responseMimeType` and
+ *   `responseJsonSchema`).
  * - `forced-tool`: Anthropic, through a forced tool call ({@link forcedOutputToolName}).
- * - `undefined`: the proxy has no way to ask the API for JSON (Google, Bedrock, Codex and the
- *   rest), so the route refuses it with a named 422 rather than answer in free text.
+ * - `undefined`: the proxy has no way to ask the API for JSON (Bedrock, Google's Interactions API
+ *   and the rest), so the route passes over such a model, or refuses with a named 422 when no
+ *   model in the route can answer, rather than answer in free text (constitution principle I).
  *
  * @param api - the model's pi API
  * @returns how the format is sent, or `undefined` when it cannot be
  */
 export function responseFormatSupport(api: string): 'native' | 'forced-tool' | undefined {
-  if (OPENAI_FULL_PASSTHROUGH_APIS.has(api) || OPENAI_RESPONSES_APIS.has(api)) return 'native'
+  if (
+    OPENAI_FULL_PASSTHROUGH_APIS.has(api) ||
+    OPENAI_RESPONSES_APIS.has(api) ||
+    CODEX_APIS.has(api) ||
+    GOOGLE_APIS.has(api)
+  ) {
+    return 'native'
+  }
   if (ANTHROPIC_APIS.has(api)) return 'forced-tool'
   return undefined
 }
@@ -424,8 +433,10 @@ function translateToolChoiceForGoogle(
  * sets none of the generation keys, but sets `toolConfig.functionCallingConfig.mode` whenever the
  * request has tools (the proxy passes it no `toolChoice`), so `tool_choice` replaces that mode.
  *
- * Skipped silently: metadata, prediction, parallel_tool_calls, user. A JSON `response_format` is
- * refused before this runs (`src/server/json-output.ts`, #519), as Google has no way to be asked.
+ * - response_format `json_object` or `json_schema` → flat `responseMimeType: "application/json"`,
+ *   with the schema as `responseJsonSchema` (#520, {@link googleJsonFields})
+ *
+ * Skipped silently: metadata, prediction, parallel_tool_calls, user.
  *
  * Exported for unit tests.
  *
@@ -473,11 +484,11 @@ export function patchGooglePayload(
  * Collects the Google generation fields (camelCase) translated from the request.
  *
  * @param request - the validated chat request
- * @returns `topP`, `stopSequences`, `seed`, `frequencyPenalty` and `presencePenalty`, where set;
- *   empty when none is
+ * @returns `topP`, `stopSequences`, `seed`, `frequencyPenalty`, `presencePenalty` and the JSON
+ *   format's fields, where set; empty when none is
  */
 function collectGoogleGenerationFields(request: ChatCompletionRequest): Record<string, unknown> {
-  const fields: Record<string, unknown> = {}
+  const fields: Record<string, unknown> = googleJsonFields(request)
   if (request.top_p !== undefined) {
     fields['topP'] = request.top_p
   }
@@ -494,6 +505,55 @@ function collectGoogleGenerationFields(request: ChatCompletionRequest): Record<s
     fields['presencePenalty'] = request.presence_penalty
   }
   return fields
+}
+
+/**
+ * The Google generation fields that ask for a JSON `response_format` (#520).
+ *
+ * @remarks
+ * `responseMimeType: "application/json"` asks for JSON; `responseJsonSchema` gives a
+ * `json_schema`'s schema as JSON Schema, which Gemini takes with keywords such as `minimum`
+ * (`responseSchema` takes only Google's OpenAPI subset). `@google/genai` reads both flat on
+ * `config`, as it does `topP`.
+ *
+ * @param request - the validated chat request
+ * @returns the fields; empty for a `text` format or none
+ */
+function googleJsonFields(request: ChatCompletionRequest): Record<string, unknown> {
+  const format = request.response_format
+  if (format === undefined || format.type === 'text') return {}
+  const schema = format.type === 'json_schema' ? format.json_schema.schema : undefined
+  return {
+    responseMimeType: 'application/json',
+    ...(schema === undefined ? {} : { responseJsonSchema: schema })
+  }
+}
+
+/**
+ * Patches a JSON `response_format` into a Codex payload's `text`, in place (#520).
+ *
+ * @remarks
+ * pi's Codex adapter sends `text: { verbosity }`, so the format is merged into it, in the
+ * Responses API's `text.format` shape ({@link responsesTextFormat}); a flat field would replace
+ * pi's verbosity. The Codex backend honours both `json_object` and a strict `json_schema` (checked
+ * live on `gpt-6-luna`, 2026-12-17). A `text` format is the default, so nothing is sent for it.
+ *
+ * Exported for unit tests.
+ *
+ * @param payload - the payload pi built; changed in place
+ * @param request - the validated chat request
+ * @returns whether the payload was patched
+ * @internal
+ */
+export function patchCodexPayload(
+  payload: Record<string, unknown>,
+  request: ChatCompletionRequest
+): boolean {
+  const format = request.response_format
+  if (format === undefined || format.type === 'text') return false
+  const text = isRecord(payload['text']) ? payload['text'] : {}
+  payload['text'] = { ...text, format: responsesTextFormat(format) }
+  return true
 }
 
 // ---------------------------------------------------------------------------
@@ -530,8 +590,8 @@ function translateToolChoiceForInteractions(
  * - seed → `generation_config.seed`
  *
  * Skipped, as the API has no equivalent: top_p, frequency_penalty, presence_penalty, user,
- * metadata, prediction, parallel_tool_calls. A JSON `response_format` is refused before this runs
- * (`src/server/json-output.ts`, #519).
+ * metadata, prediction, parallel_tool_calls. A JSON `response_format` never reaches this: the
+ * route passes over or refuses a model it cannot be asked of (`src/server/json-output.ts`, #519).
  *
  * Exported for unit tests.
  *
@@ -609,7 +669,8 @@ export function collectCodexPayloadFields(
  * Dispatches on the API:
  * - OpenAI-compatible chat completions: every standard field, same names
  * - OpenAI Responses: the fields it defines, in its shapes
- * - Codex: tool_choice and parallel_tool_calls only
+ * - Codex: tool_choice and parallel_tool_calls; a JSON format is patched into `text` by
+ *   {@link patchCodexPayload}
  * - Anthropic: translated field names and formats
  * - Google: none here; `config` is patched in onPayload by {@link patchGooglePayload}, and an
  *   Interactions payload's `generation_config` by {@link patchGoogleInteractionsPayload}
@@ -648,14 +709,16 @@ export function collectPayloadFields(
  * flat ({@link collectPayloadFields} covers those).
  *
  * @param api - the model's pi API
- * @returns the Google patch ({@link patchGooglePayload}) or the Interactions one
- *   ({@link patchGoogleInteractionsPayload}), or `undefined` for an API patched flat or not at all
+ * @returns the Google patch ({@link patchGooglePayload}), the Interactions one
+ *   ({@link patchGoogleInteractionsPayload}) or Codex's ({@link patchCodexPayload}), or `undefined`
+ *   for an API patched flat or not at all
  */
 export function payloadPatcher(
   api: string
 ): ((payload: Record<string, unknown>, request: ChatCompletionRequest) => boolean) | undefined {
   if (GOOGLE_APIS.has(api)) return patchGooglePayload
   if (api === GOOGLE_INTERACTIONS_API) return patchGoogleInteractionsPayload
+  if (CODEX_APIS.has(api)) return patchCodexPayload
   return undefined
 }
 

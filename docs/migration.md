@@ -4,7 +4,13 @@
 
 ### API changes
 
-- **A JSON `response_format` on Anthropic models is answered as JSON (#519).** `json_schema` and `json_object` used to be ignored, so the answer was free text, often fenced. Now the proxy asks Anthropic for the JSON as one forced tool call and answers with its input as bare JSON, `finish_reason: "stop"`, streamed and not. Requests the proxy cannot honour get a named `422` instead of a `200`: a JSON format on Google, Bedrock or Codex; on Anthropic with client `tools` or a `tool_choice`; and on Anthropic with thinking on, so send `reasoning_effort: "none"` (a judge alias with `reasoningEffort: none` already does). Models that cannot turn thinking off (`claude-sonnet-5-5`, `claude-opus-5-5`, the `claude-fable-5` family) cannot answer it at all. In a fallback chain the first model decides; later models that cannot answer are left out of the chain. `strict` is not enforced.
+- **A JSON `response_format` is answered as JSON, or refused, on every API (#519, #520; constitution 3.21.0).** `json_schema` and `json_object` used to be dropped where an API had no field for them, so the answer was free text, often fenced. Now:
+  - Anthropic: one forced tool call, answered with its input as bare JSON, `finish_reason: "stop"`, streamed and not. `strict` is not enforced.
+  - Google: `responseMimeType: "application/json"`, with a `json_schema`'s schema as `responseJsonSchema`.
+  - Codex: the Responses API's `text.format`, as on OpenAI's own Responses API.
+  - Bedrock and Google's Interactions API can't be asked for JSON.
+
+  **What can break:** a request the proxy can't honour gets a named `422` instead of a free-text `200`. That covers a JSON format on Bedrock or the Interactions API; on Anthropic with client `tools` or a `tool_choice`; on Anthropic with thinking on (send `reasoning_effort: "none"`; a judge alias with `reasoningEffort: none` already does); and on models that cannot turn thinking off (`claude-sonnet-5-5`, `claude-opus-5-5`, the `claude-fable-5` family). In an alias's chain, a model that can never answer is passed over, the first of the rest decides the `422`, and later models the request keeps from answering are left out of the chain.
 
 ## From 0.9.0 to 0.10.0
 

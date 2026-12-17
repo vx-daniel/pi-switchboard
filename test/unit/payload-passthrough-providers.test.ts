@@ -11,7 +11,9 @@
 import {
   collectAnthropicPayloadFields,
   patchGoogleInteractionsPayload,
+  patchCodexPayload,
   patchGooglePayload,
+  responseFormatSupport,
   translateToolChoiceForAnthropic
 } from '@proxy/pi/payload-fields'
 import { describe, expect, test } from 'vite-plus/test'
@@ -303,9 +305,9 @@ describe('patchGooglePayload', () => {
     })
   })
 
-  // Catches an unsupported field (user, metadata, response_format, prediction,
-  // parallel_tool_calls) leaking into Google's payload, or a supported one landing in the wrong
-  // place: with every passthrough field set, the whole payload is pinned.
+  // Catches an unsupported field (user, metadata, prediction, parallel_tool_calls) leaking into
+  // Google's payload, or a supported one landing in the wrong place: with every passthrough field
+  // set, the whole payload is pinned.
   test('patches only supported fields when every passthrough field is set', () => {
     const payload = googlePayload()
     patchGooglePayload(
@@ -333,9 +335,80 @@ describe('patchGooglePayload', () => {
         seed: 42,
         frequencyPenalty: 0.5,
         presencePenalty: -0.5,
+        responseMimeType: 'application/json',
         toolConfig: { functionCallingConfig: { mode: 'ANY' } }
       }
     })
+  })
+
+  // Catches a json_schema sent as Google's OpenAPI-subset `responseSchema`, which refuses
+  // keywords a judge's schema uses, or left out so Gemini answers free text (#520).
+  test('sends a json_schema as JSON with its schema as responseJsonSchema', () => {
+    const schema = { type: 'object', properties: { score: { type: 'number', minimum: 0 } } }
+    const payload = googlePayload()
+    patchGooglePayload(
+      payload,
+      minimalRequest({
+        response_format: { type: 'json_schema', json_schema: { name: 'judgement', schema } }
+      })
+    )
+
+    expect(payload['config']).toMatchObject({
+      responseMimeType: 'application/json',
+      responseJsonSchema: schema
+    })
+  })
+})
+
+describe('responseFormatSupport', () => {
+  // Catches an API that takes a JSON format being refused or passed over (Codex, Google; #520),
+  // or one that can't being sent it, which answers free text.
+  test.each([
+    ['openai-completions', 'native'],
+    ['openai-responses', 'native'],
+    ['openai-codex-responses', 'native'],
+    ['google-generative-ai', 'native'],
+    ['google-vertex', 'native'],
+    ['anthropic-messages', 'forced-tool'],
+    ['google-interactions', undefined],
+    ['bedrock-converse-stream', undefined]
+  ] as const)('%s → %s', (api, support) => {
+    expect(responseFormatSupport(api)).toBe(support)
+  })
+})
+
+describe('patchCodexPayload', () => {
+  // Catches the format replacing pi's `text` (and its verbosity) instead of joining it, or a
+  // json_schema sent in chat's shape, which the Codex backend doesn't read (#520).
+  test("merges a json_schema into pi's text as text.format", () => {
+    const schema = { type: 'object', properties: { score: { type: 'number' } } }
+    const payload: Record<string, unknown> = { model: 'gpt-6-luna', text: { verbosity: 'low' } }
+
+    const patched = patchCodexPayload(
+      payload,
+      minimalRequest({
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'judgement', strict: true, schema }
+        }
+      })
+    )
+
+    expect(patched).toBe(true)
+    expect(payload['text']).toEqual({
+      verbosity: 'low',
+      format: { type: 'json_schema', name: 'judgement', strict: true, schema }
+    })
+  })
+
+  // Catches a text format sent where the backend's default already answers in text.
+  test('leaves the payload alone for a text format', () => {
+    const payload: Record<string, unknown> = { text: { verbosity: 'low' } }
+
+    expect(patchCodexPayload(payload, minimalRequest({ response_format: { type: 'text' } }))).toBe(
+      false
+    )
+    expect(payload).toEqual({ text: { verbosity: 'low' } })
   })
 })
 

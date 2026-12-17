@@ -1453,7 +1453,8 @@ OpenAI-compatible chat APIs (`openai-completions`, `mistral-conversations`). The
 support, translated to their own payload shapes (see "API-aware payload translation"); a named
 choice goes to a Responses API as `{ type: "function", name }` (#365). Bedrock and any other API
 get none. The fields are still accepted by the proxy schema; where they are not translated they
-have no effect.
+have no effect, except a JSON `response_format`, which such a model never answers: the route
+passes it over, or refuses the request with a named 422 (#520).
 
 ### `strict` on function tools — strict where supported (#44)
 
@@ -1620,7 +1621,7 @@ Fields translated to Anthropic's wire format:
 | `seed` | Skipped (not supported) |
 | `frequency_penalty` | Skipped (not supported) |
 | `presence_penalty` | Skipped (not supported) |
-| `response_format` | `json_object` or `json_schema` is one forced tool call (#519): the schema is the tool's `input_schema`, `tool_choice` forces it, and the call's input is the answer's text with `stop`. Refused with a named 422 beside client `tools` or `tool_choice`, with thinking on (or on a model that cannot turn it off, such as `claude-sonnet-5-5`), and on APIs with no way to be asked for JSON (Google, Bedrock, Codex). In a fallback chain the first model decides the 422; later ones that can't answer are left out of the chain, so a fallback ends in the failure it moved on from. `strict` is not enforced |
+| `response_format` | `json_object` or `json_schema` is one forced tool call (#519): the schema is the tool's `input_schema`, `tool_choice` forces it, and the call's input is the answer's text with `stop`. Refused with a named 422 beside client `tools` or `tool_choice` and with thinking on; a model that cannot turn thinking off (such as `claude-sonnet-5-5`) can never answer it. In an alias's chain a model that can never answer is passed over, the first of the rest decides the 422, and later ones the request keeps from answering are left out, so a fallback ends in the failure it moved on from (#520). `strict` is not enforced |
 | `metadata` (arbitrary) | Skipped (Anthropic only accepts `user_id`) |
 | `prediction` | Skipped (not supported) |
 
@@ -1643,7 +1644,7 @@ how these fields were dropped before #110.
 | `tool_choice: "required"` or `{ function: { name } }` | `config.toolConfig.functionCallingConfig.mode: "ANY"` |
 | `user` | Skipped (not supported) |
 | `parallel_tool_calls` | Skipped (not supported) |
-| `response_format` | Skipped (Google uses `responseMimeType` / `responseSchema`) |
+| `response_format` | `json_object` or `json_schema` → flat `responseMimeType: "application/json"`, a `json_schema`'s schema as `responseJsonSchema` (JSON Schema, keywords such as `minimum` kept; #520); `text` sends nothing |
 | `metadata` | Skipped (not supported) |
 | `prediction` | Skipped (not supported) |
 
@@ -1662,14 +1663,15 @@ patch (`patchGoogleInteractionsPayload`).
 | `tool_choice: { function: { name } }` | `generation_config.tool_choice: { allowed_tools: { mode: "any", tools: [name] } }` |
 | `stop` | `generation_config.stop_sequences` (always array) |
 | `seed` | `generation_config.seed` |
-| `top_p`, `frequency_penalty`, `presence_penalty`, `response_format`, `user`, `metadata`, `prediction`, `parallel_tool_calls` | Skipped (no equivalent in the API's `generation_config`) |
+| `top_p`, `frequency_penalty`, `presence_penalty`, `user`, `metadata`, `prediction`, `parallel_tool_calls` | Skipped (no equivalent in the API's `generation_config`) |
+| `response_format` | `text` skipped; `json_object` or `json_schema` can't be asked of this API, so the route passes the model over, or refuses with a named 422 when no model in it can answer (#520) |
 
 #### Codex Responses API (`openai-codex-responses`)
 
-The Codex API is a restricted variant of the Responses API. It accepts only `tool_choice`
-and `parallel_tool_calls` as passthrough fields. All other standard fields (`top_p`, `seed`,
-`stop`, `user`, `frequency_penalty`, `presence_penalty`, `response_format`, `metadata`)
-are rejected with "Unsupported parameter".
+The Codex API is a restricted variant of the Responses API. It accepts `tool_choice`,
+`parallel_tool_calls` and the Responses API's `text.format` as passthrough fields. All other
+standard fields (`top_p`, `seed`, `stop`, `user`, `frequency_penalty`, `presence_penalty`,
+`metadata`) are rejected with "Unsupported parameter".
 
 pi 1.3.0 sends `tool_choice: options.toolChoice ?? "auto"` and hardcodes `parallel_tool_calls:
 true`. The proxy overrides both when the client sends explicit values.
@@ -1678,13 +1680,15 @@ true`. The proxy overrides both when the client sends explicit values.
 |---|---|
 | `tool_choice` | Direct override of SDK default; a named function as `{ type: "function", name }` (#365), the Responses API's shape |
 | `parallel_tool_calls` | Direct override of SDK default |
+| `response_format` | `json_object` or `json_schema` merged into pi's `text` (`{ verbosity }`) as `text.format`, in the Responses API's shape (#520; a strict schema with `minimum` checked live on `gpt-6-luna`); `text` sends nothing |
 | All other passthrough fields | Skipped (rejected by Codex API) |
 | `temperature` | Dropped; the first drop per model is logged at `info`, later ones at `debug` (#49). The Codex backend rejects it with `400 Unsupported parameter: temperature`, though pi 1.3.0 forwards it. A deliberate exception to "reject unsupported parameters clearly", listed in `CONSTITUTION.md` principle I (#80): a `422` would break clients that always send a temperature, on every Codex model |
 
 #### Other APIs (`bedrock-converse-stream`)
 
 No passthrough. These APIs use completely different payload schemas. Fields are accepted
-by the proxy schema but have no effect.
+by the proxy schema but have no effect, except a JSON `response_format`: the route passes such a
+model over, or refuses the request with a named 422 when no model in it can answer (#520).
 
 ## Response contract
 

@@ -402,12 +402,18 @@ function routeFor(
     })
     return context.json(modelNotFound(request.model), HTTP_NOT_FOUND)
   }
-  const fitted = fitJsonRoute(
-    planRoute(resolved, request, plan.upstreamApiKey, plan.requestConfig),
-    request,
-    plan.config.defaultReasoningEffort
-  )
-  if (fitted.kind === 'ready') return { resolved, route: fitted.route }
+  const planned = planRoute(resolved, request, plan.upstreamApiKey, plan.requestConfig)
+  const fitted = fitJsonRoute(planned, request, plan.config.defaultReasoningEffort)
+  if (fitted.kind === 'ready') {
+    const kept = new Set(fitted.route.candidates)
+    const passed = planned.candidates.filter((candidate) => !kept.has(candidate))
+    if (passed.length > 0) {
+      chatLogger.info('Passed over {models} for a JSON response_format they cannot answer', {
+        models: passed.map((candidate) => candidate.canonicalId)
+      })
+    }
+    return { resolved, route: fitted.route }
+  }
   chatLogger.warn('Rejected chat request: {reason}', { reason: fitted.error.error.message })
   return context.json(fitted.error, HTTP_UNPROCESSABLE_ENTITY)
 }
