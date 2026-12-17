@@ -46,6 +46,7 @@ export const SETTING_KEYS = [
   'providerPrefixes',
   'reserve',
   'loginFallbackOn',
+  'loginStrategy',
   'adminEditors',
   'adminViewers',
   'adminHost',
@@ -315,6 +316,12 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
     label: 'Login fallback',
     help: "The failures that move a request to the next login of the model's provider.",
     saved: (file) => listed(file.routing.logins.fallbackOn)
+  },
+  loginStrategy: {
+    section: 'routing',
+    label: 'Login order',
+    help: "Which of a model's logins goes first: order, as listed; most-left, the one with the most of its tightest quota window left, ties as listed. A login with no quota figure counts as full.",
+    saved: (file) => file.routing.logins.strategy
   },
   adminEditors: {
     section: 'admin',

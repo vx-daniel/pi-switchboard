@@ -16,6 +16,13 @@ import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
 import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import {
+  type FailureClass,
+  FailureClassSchema,
+  LoginFailureClassSchema,
+  LoginStrategySchema,
+  UnsupportedParamsSchema
+} from '@proxy/config/choice-schema'
+import {
   DynamoDbStoreConfigSchema,
   readCredentialStore
 } from '@proxy/config/credential-store-schema'
@@ -35,6 +42,8 @@ export type { ZedSyncConfig } from '@proxy/config/zed-schema'
 // `isLoopbackHost` and `authOffRisk`: part of the package's `./config` entry, as they were before
 // they moved to their own module.
 export * from '@proxy/config/hosts'
+// The closed choices: part of the package's `./config` entry, as they were before they moved.
+export * from '@proxy/config/choice-schema'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
@@ -60,15 +69,6 @@ const MAX_UPSTREAM_TIMEOUT_SEC = 600
 
 /** The reasoning efforts `defaultReasoningEffort` takes (#397): OpenAI's `reasoning_effort`. */
 export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS)
-
-/**
- * What the proxy does with a request field it does not support (#507): `refuse` answers a named
- * 422 (constitution principle I), `drop` removes it and reports it in `x_pi.dropped_params`
- * (`src/openai/unsupported-params.ts`).
- */
-export const UnsupportedParamsSchema = z.enum(['refuse', 'drop'])
-/** What the proxy does with an unsupported field; see {@link UnsupportedParamsSchema}. */
-export type UnsupportedParams = z.infer<typeof UnsupportedParamsSchema>
 
 /**
  * How public model IDs are generated from canonical provider/model-id pairs.
@@ -176,41 +176,6 @@ export function parseIntText(text: string, schema: z.ZodInt): number | undefined
   const parsed = schema.safeParse(Number(trimmed))
   return parsed.success ? parsed.data : undefined
 }
-
-/**
- * The upstream failures an alias's fallback chain can name (#67). A failure before the response
- * starts moves to the next target only when the alias names its class:
- * - `rate_limit`: 429, or a usage limit (a ChatGPT login's Codex limit, #190)
- * - `unavailable`: 503, 529 overloaded, or a provider saying it is out of capacity
- * - `timeout`: 504, or the upstream idle timeout
- * - `auth`: the credential fails (no credential pi can resolve, or the provider's 401 or 403)
- * - `refused`: the login can't run the model (`404 model_not_found`, #156)
- * - `upstream_error`: any other upstream failure, a network failure included
- * - `context_overflow`: the request is longer than the model's context window (`400
- *   context_length_exceeded`, #40), so a later model with a larger window may take it (#504).
- *   Never between logins of one model ({@link LoginFailureClassSchema}): they share its window
- *
- * Any other 400 (the request's own fault), the client leaving, and a failure after the stream
- * started never fall back.
- */
-export const FailureClassSchema = z.enum([
-  'rate_limit',
-  'unavailable',
-  'timeout',
-  'auth',
-  'refused',
-  'upstream_error',
-  'context_overflow'
-])
-/** One of {@link FailureClassSchema}'s classes. */
-export type FailureClass = z.infer<typeof FailureClassSchema>
-
-/**
- * The classes that may move a request between logins of one model (`routing.logins.fallbackOn`):
- * every class but `context_overflow`, since another login of the model has the same context
- * window (#504).
- */
-export const LoginFailureClassSchema = FailureClassSchema.exclude(['context_overflow'])
 
 /**
  * One model an alias runs at a reasoning effort it sets (#230): the request's `reasoning_effort`
@@ -357,10 +322,12 @@ const LoginListSchema = z.array(LoginNameSchema).readonly()
 /**
  * How a request moves between a provider's logins (#227): the failure classes that move it from
  * one login of the same model to the next (a rate limit by default: the reason to log in twice),
- * the logins a provider tries first (#233), and the logins routing never calls (#233).
+ * the logins a provider tries first (#233), the logins routing never calls (#233), and whether
+ * the login with the most quota left goes first (#511).
  */
 const LoginsConfigSchema = z.object({
   fallbackOn: z.array(LoginFailureClassSchema).readonly(),
+  strategy: LoginStrategySchema,
   /**
    * Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`).
    * Logins left out follow in the usual order: the base, then `-2`, `-3` by number.
@@ -493,16 +460,6 @@ export function isReasoningEffort(value: string): value is ReasoningEffort {
 }
 
 /**
- * Checks whether a string names what to do with unsupported request fields (#507).
- *
- * @param value - `refuse` or `drop`, or anything else.
- * @returns Whether `value` is an {@link UnsupportedParams}.
- */
-export function isUnsupportedParams(value: string): value is UnsupportedParams {
-  return UnsupportedParamsSchema.safeParse(value).success
-}
-
-/**
  * Checks whether a string names a model exposure mode.
  *
  * @param value - A mode name.
@@ -540,7 +497,10 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   labels: {},
   budgets: {},
   logLevel: 'info',
-  routing: { reserve: {}, logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] } },
+  routing: {
+    reserve: {},
+    logins: { fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] }
+  },
   zed: ZED_DEFAULTS,
   adminUi: ADMIN_UI_DEFAULTS
 }
@@ -696,6 +656,7 @@ function normalizeLoginsConfig(raw: unknown, corrected: string[]): LoginsConfig 
       fields.fallbackOn,
       () => DEFAULT_CONFIG.routing.logins.fallbackOn
     ),
+    strategy: field('strategy', fields.strategy, () => DEFAULT_CONFIG.routing.logins.strategy),
     order: field('order', fields.order, validLoginOrder),
     disabled: field('disabled', fields.disabled, validLogins)
   }

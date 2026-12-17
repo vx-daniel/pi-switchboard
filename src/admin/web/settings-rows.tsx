@@ -49,6 +49,7 @@ const SETTING_ICONS: Readonly<Record<string, IconName>> = {
   providerPrefixes: 'tag',
   reserve: 'sliders',
   loginFallbackOn: 'refresh',
+  loginStrategy: 'sliders',
   adminEnabled: 'power',
   adminHost: 'globe',
   adminPort: 'plug',

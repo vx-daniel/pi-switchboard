@@ -169,6 +169,11 @@ const WRITERS: Readonly<
       ...file,
       routing: { ...file.routing, logins: { ...file.routing.logins, fallbackOn } }
     })),
+  loginStrategy: (file, value) =>
+    checked(ROUTING.logins.shape.strategy, value, (strategy) => ({
+      ...file,
+      routing: { ...file.routing, logins: { ...file.routing.logins, strategy } }
+    })),
   adminEditors: (file, value) =>
     checked(ADMIN_UI.editors, value, (editors) => withAdminUi(file, { editors })),
   adminViewers: (file, value) =>

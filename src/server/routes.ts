@@ -22,7 +22,7 @@
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type { ServerConfig } from '@proxy/config/env'
 import { processId, readInstanceId } from '@proxy/config/instance-id'
-import { type FailureClass, loadConfigFromFile, type Reserve } from '@proxy/config/schema'
+import { loadConfigFromFile, type Reserve } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { convertMessages } from '@proxy/openai/messages'
 import {
@@ -85,7 +85,7 @@ import {
 } from '@proxy/server/openapi'
 import { rejectionResponse } from '@proxy/server/request-rejection'
 import { registerResponsesRoute } from '@proxy/server/responses-route'
-import { planRoute } from '@proxy/server/route-plan'
+import { type LoginRules, planRoute } from '@proxy/server/route-plan'
 import { previewRoute, type RoutePreview } from '@proxy/server/route-preview'
 import type { ProxyEnv } from '@proxy/server/types'
 import { unsupportedParamsMiddleware } from '@proxy/server/unsupported-params'
@@ -95,12 +95,12 @@ import { describeRoute, validator } from 'hono-openapi'
 
 /**
  * What a request reads from the config: the model exposure config, the quota reserve per login
- * that fallback chains keep (`routing.reserve`, #69; none when left out), and the failures that
- * move a request between a model's logins (`routing.logins.fallbackOn`, #227; none when left out).
+ * that fallback chains keep (`routing.reserve`, #69; none when left out), the failures that move a
+ * request between a model's logins (`routing.logins.fallbackOn`, #227; none when left out), and
+ * how those logins are ordered (`routing.logins.strategy`, #511; `order` when left out).
  */
-export interface RequestConfig extends ModelExposureConfig {
+export interface RequestConfig extends ModelExposureConfig, LoginRules {
   readonly reserve?: Reserve | undefined
-  readonly loginFallbackOn?: readonly FailureClass[] | undefined
 }
 
 /**
@@ -143,7 +143,8 @@ export async function fileConfigReader(): Promise<RequestConfig> {
     aliases: file.aliases,
     loginRouting: file.routing.logins,
     reserve: file.routing.reserve,
-    loginFallbackOn: file.routing.logins.fallbackOn
+    loginFallbackOn: file.routing.logins.fallbackOn,
+    loginStrategy: file.routing.logins.strategy
   }
 }
 
@@ -409,7 +410,7 @@ async function runChat(
     return context.json(modelNotFound(request.model), HTTP_NOT_FOUND)
   }
 
-  const route = planRoute(resolved, request, upstreamApiKey, requestConfig.loginFallbackOn ?? [])
+  const route = planRoute(resolved, request, upstreamApiKey, requestConfig)
   const [first = resolved] = route.candidates
 
   // The request and response lines carry no model, so this one ties the call to the model that
