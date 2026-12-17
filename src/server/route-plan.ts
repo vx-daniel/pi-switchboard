@@ -85,43 +85,50 @@ function perLogin(
   if (logins === undefined) return [exposed]
   // A login's entry is the model's, not the alias target's: carry the target's effort (#230).
   const effort = reasoningEffort === undefined ? {} : { reasoningEffort }
-  return (strategy === 'most-left' ? byShareLeft(logins, now) : logins).map((login) => ({
-    ...login,
-    logins,
-    ...effort
-  }))
+  const ordered =
+    strategy === 'most-left' ? byShareLeft(logins, (login) => login.login, now) : logins
+  return ordered.map((login) => ({ ...login, logins, ...effort }))
 }
 
 /**
- * Orders a model's logins by the share each has left, most first. `toSorted` is stable, so a tie
- * keeps the configured order.
+ * Orders logins by the share each has left, most first, as the `most-left` strategy tries them;
+ * the Accounts views mark the first one with it too. `toSorted` is stable, so a tie keeps the
+ * configured order.
  *
- * @param logins - the logins, in the configured order
+ * @typeParam Item - what is ordered: a model under a login, or a login's name
+ * @param items - the logins, in the configured order
+ * @param loginOf - the login's provider ID of an item
  * @param now - the current time
- * @returns the logins, most left first
+ * @returns the items, most left first
  */
-function byShareLeft(logins: readonly ExposedModel[], now: number): readonly ExposedModel[] {
-  const left = new Map(logins.map((login) => [login.login, shareLeft(login.login, now)]))
-  return logins.toSorted(
-    (first, second) => (left.get(second.login) ?? 1) - (left.get(first.login) ?? 1)
+export function byShareLeft<Item>(
+  items: readonly Item[],
+  loginOf: (item: Item) => string,
+  now: number
+): readonly Item[] {
+  const left = new Map(
+    items.map((candidate) => [loginOf(candidate), shareLeft(loginOf(candidate), now)])
+  )
+  return items.toSorted(
+    (first, second) => (left.get(loginOf(second)) ?? 1) - (left.get(loginOf(first)) ?? 1)
   )
 }
 
 /**
  * Logs when the `most-left` strategy puts another login of a model first than at the model's
- * previous request (#511): once per change, not per request.
+ * previous request (#511): once per change, not per request. Only the route's first model is
+ * noted, the one the request calls unless it fails over, so the count of these lines is the
+ * count of changes that took traffic.
  *
  * @param candidates - the planned candidates
  * @param now - the current time, for the shares logged
  */
-function noteFirstLogins(candidates: readonly ExposedModel[], now: number): void {
-  const seen = new Set<string>()
-  for (const candidate of candidates) {
-    if (candidate.logins === undefined || seen.has(candidate.canonicalId)) continue
-    seen.add(candidate.canonicalId)
+function noteFirstLogin(candidates: readonly ExposedModel[], now: number): void {
+  const [candidate] = candidates
+  if (candidate?.logins !== undefined) {
     const previous = firstLogins.get(candidate.canonicalId)
     firstLogins.set(candidate.canonicalId, candidate.login)
-    if (previous === undefined || previous === candidate.login) continue
+    if (previous === undefined || previous === candidate.login) return
     chatLogger.info(
       'Most-left logins: {model} goes to {login} first ({left} left), not {previous} ({was} left)',
       {
@@ -169,7 +176,9 @@ export function planRoute(
   }
   const now = Date.now()
   const route = planLogins(resolved, hasImage(request), rules, now)
-  if (rules.loginStrategy === 'most-left') noteFirstLogins(route.candidates, now)
+  // A strategy switched away and back starts afresh, so its first line is a real change.
+  if (rules.loginStrategy === 'most-left') noteFirstLogin(route.candidates, now)
+  else firstLogins.clear()
   return route
 }
 

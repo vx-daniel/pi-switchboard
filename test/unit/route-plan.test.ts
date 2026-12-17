@@ -4,6 +4,7 @@
  */
 
 import { resetSync } from '@logtape/logtape'
+import { loginPlaces } from '@proxy/config/login-routing'
 import { configureLogging } from '@proxy/logging'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import { clearAllQuotas, recordQuota } from '@proxy/pi/quota'
@@ -97,6 +98,30 @@ describe('routing.logins.strategy', () => {
     reported('anthropic', { fiveHour: 0.1, sevenDay: 0.4 })
 
     expect(loginOrder(twoLogins('opus'), 'most-left')).toEqual(['anthropic-3', 'anthropic'])
+  })
+
+  // Catches a login whose windows have all reset since its last answer read by its stale, high
+  // figure: a reset window is no longer counted, so the login counts as full and goes first.
+  test('most-left counts a login whose windows have all reset as full', () => {
+    const earlier = NOW - 2 * HOUR_SECONDS * MS_PER_SECOND
+    reported('anthropic', { fiveHour: 0.95, sevenDay: 0.95 }, earlier)
+    reported('anthropic-3', { fiveHour: 0.2, sevenDay: 0.2 })
+
+    expect(loginOrder(twoLogins('opus'), 'most-left')).toEqual(['anthropic', 'anthropic-3'])
+  })
+
+  // Catches the Accounts views marking the configured first login as the one called first under
+  // most-left: the marker names the login a request calls (#512 review).
+  test("the Accounts views' first marker follows the strategy", () => {
+    reported('anthropic', { fiveHour: 0.1, sevenDay: 0.6 }, Date.now())
+    reported('anthropic-3', { fiveHour: 0.1, sevenDay: 0.2 }, Date.now())
+    const first = (strategy: 'order' | 'most-left'): string[] =>
+      [...loginPlaces(['anthropic', 'anthropic-3'], { order: {}, disabled: [], strategy })]
+        .filter(([, place]) => place.first)
+        .map(([login]) => login)
+
+    expect(first('order')).toEqual(['anthropic'])
+    expect(first('most-left')).toEqual(['anthropic-3'])
   })
 
   // Catches a tie reordered: equal shares keep the configured order.

@@ -15,10 +15,12 @@ import {
   loadConfigFromFile,
   type LoginLabels,
   type LoginsConfig,
+  type LoginStrategy,
   saveConfigToFile
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import { loginBase, type LoginRouting, orderLogins } from '@proxy/openai/model-logins'
+import { byShareLeft } from '@proxy/server/route-plan'
 
 /** Logger for login routing and label edits: the config category, as saves to the file are. */
 const configLogger = proxyLogger('config')
@@ -58,23 +60,32 @@ function providerLogins(
 /**
  * Places every login in its provider's routing order.
  *
+ * @remarks
+ * `position` is the configured order. `first` is the login a request calls first: the first
+ * enabled one in that order, or under `routing.logins.strategy: "most-left"` the enabled one with
+ * the most quota left (#511).
+ *
  * @param logins - every login pi has a credential for
- * @param routing - the configured order and disabled logins
+ * @param routing - the configured order, disabled logins and strategy
+ * @param now - the current time, for the quota `most-left` reads; `Date.now()` by default
  * @returns login -> its place
  */
 export function loginPlaces(
   logins: readonly string[],
-  routing: LoginRouting
+  routing: LoginRouting & { readonly strategy?: LoginStrategy },
+  now: number = Date.now()
 ): ReadonlyMap<string, LoginPlace> {
   const disabled = new Set(routing.disabled)
   const places = new Map<string, LoginPlace>()
   for (const login of logins) {
     const ordered = providerLogins(login, logins, routing.order)
     const enabled = ordered.filter((other) => !disabled.has(other))
+    const [called] =
+      routing.strategy === 'most-left' ? byShareLeft(enabled, (name) => name, now) : enabled
     places.set(login, {
       position: ordered.indexOf(login) + 1,
       count: ordered.length,
-      first: enabled[0] === login,
+      first: called === login,
       disabled: disabled.has(login),
       lastEnabled: enabled.length === 1 && enabled[0] === login
     })

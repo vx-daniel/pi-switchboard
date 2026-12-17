@@ -774,7 +774,14 @@ on one login (the reserve rule's "most left" branch), at the cost of ~2 100 skip
 `quota` skip in most responses' `x_pi.attempts`. A figure is the login's last answer, so an idle
 login keeps its older, higher use and the busy one keeps serving until it falls below it: the
 switch rate stayed low there (66 changes in 5 days), and a login change costs one cache rebuild
-(~28 k cache-write tokens), so there is no stickiness per job.
+(~28 k cache-write tokens), so there is no stickiness per job. That rate was measured while the
+7d window was the tightest; once two logins reach the same share, the first login flips about
+once per 1 % of the tightest window, so with the 5h window tightest it can flip some 20 times
+faster per unit of quota. The change line is what to watch: it is written only for the route's
+first model and is reset when the strategy is turned off, so its count is the number of changes
+that moved traffic. If it multiplies, hysteresis (stay on a login until another has a margin more
+left) is the next step. The Accounts views' first-login marker (`loginPlaces`) uses the same
+order (`byShareLeft`), so it names the login a request calls under either strategy.
 
 - **A fresh built-in, not the composed provider.** The copy is made from a fresh
   `builtinProviders()` instance, not from the runtime's provider: the composed one carries the
