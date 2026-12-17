@@ -18,7 +18,8 @@
  */
 
 import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
-import { isLoopbackHost, type ProxyConfig, ProxyConfigSchema } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
+import { type ProxyConfig, ProxyConfigSchema } from '@proxy/config/schema'
 import type { SettingKey } from '@proxy/config/settings'
 import * as z from 'zod'
 
@@ -129,6 +130,11 @@ const WRITERS: Readonly<
       ...file,
       defaultReasoningEffort
     })),
+  unsupportedParams: (file, value) =>
+    checked(FIELDS.unsupportedParams, value, (unsupportedParams) => ({
+      ...file,
+      unsupportedParams
+    })),
   hostOriginGuard: (file, value) =>
     checked(FIELDS.hostOriginGuard, value, (hostOriginGuard) => ({ ...file, hostOriginGuard })),
   remoteImages: (file, value) =>
@@ -162,6 +168,11 @@ const WRITERS: Readonly<
     checked(ROUTING.logins.shape.fallbackOn, value, (fallbackOn) => ({
       ...file,
       routing: { ...file.routing, logins: { ...file.routing.logins, fallbackOn } }
+    })),
+  loginStrategy: (file, value) =>
+    checked(ROUTING.logins.shape.strategy, value, (strategy) => ({
+      ...file,
+      routing: { ...file.routing, logins: { ...file.routing.logins, strategy } }
     })),
   adminEditors: (file, value) =>
     checked(ADMIN_UI.editors, value, (editors) => withAdminUi(file, { editors })),

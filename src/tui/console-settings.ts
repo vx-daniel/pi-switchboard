@@ -14,16 +14,18 @@
 
 import { getLogLevels } from '@logtape/logtape'
 import { recordConsoleChange } from '@proxy/activity/trail'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
-  FailureClassSchema,
+  LoginFailureClassSchema,
+  LoginStrategySchema,
   configFileProblem,
   describeConfigFileProblem,
   getConfigPath,
   intBounds,
   isModelExposureMode,
-  isLoopbackHost,
   isPublicModelIdMode,
   isReasoningEffort,
+  isUnsupportedParams,
   loadConfigFromFile,
   ModelExposureModeSchema,
   parseIntText,
@@ -31,7 +33,8 @@ import {
   ProxyConfigSchema,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
-  saveConfigToFile
+  saveConfigToFile,
+  UnsupportedParamsSchema
 } from '@proxy/config/schema'
 import {
   appliesOnRestart,
@@ -480,6 +483,15 @@ const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdi
       ? undefined
       : { ...file, defaultReasoningEffort: effort }
   },
+  unsupportedParams: async (editor, file) => {
+    const choice = await editor.screens.select(
+      `Unsupported request fields (now ${file.unsupportedParams})`,
+      UnsupportedParamsSchema.options
+    )
+    return choice === undefined || !isUnsupportedParams(choice)
+      ? undefined
+      : { ...file, unsupportedParams: choice }
+  },
   hostOriginGuard: switchEdit('hostOriginGuard', 'hostOriginGuard'),
   remoteImages: switchEdit('remoteImages', 'remoteImages'),
   responsesApi: switchEdit('responsesApi', 'responsesApi'),
@@ -499,11 +511,24 @@ const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdi
   customModels: editCustomModels,
   providerPrefixes: editPrefixes,
   reserve: editReserve,
+  loginStrategy: async (editor, file) => {
+    const choice = await editor.screens.select(
+      `Which login goes first (now ${file.routing.logins.strategy})`,
+      LoginStrategySchema.options
+    )
+    const strategy = LoginStrategySchema.safeParse(choice)
+    return strategy.success
+      ? {
+          ...file,
+          routing: { ...file.routing, logins: { ...file.routing.logins, strategy: strategy.data } }
+        }
+      : undefined
+  },
   loginFallbackOn: async (editor, file) => {
     const fallbackOn = await tickList(
       editor.screens,
       "Move a request to the provider's next login on",
-      FailureClassSchema.options,
+      LoginFailureClassSchema.options,
       file.routing.logins.fallbackOn
     )
     return fallbackOn === undefined

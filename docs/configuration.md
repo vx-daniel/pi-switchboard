@@ -51,6 +51,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | Max request body | `--max-body-size` (MB) | `PI_SWITCHBOARD_MAX_BODY_SIZE` (bytes) | `maxBodySizeMb` (MB) | 50 MB | 1–500 MB |
 | [Upstream idle timeout](#what-the-proxy-adds) | `--upstream-timeout` (s) | `PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS` (ms) | `upstreamTimeoutSec` (s) | 120 s | 5–600 s |
 | Default reasoning effort ([api.md](api.md#supported-chat-completions-features)) | `--default-reasoning-effort` | `PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT` | `defaultReasoningEffort` | `medium` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`: the effort a model that reasons runs at when a request sets no `reasoning_effort` |
+| Unsupported fields ([api.md](api.md#dropping-unsupported-fields-instead-unsupportedparams-drop)) | `--unsupported-params` | `PI_SWITCHBOARD_UNSUPPORTED_PARAMS` | `unsupportedParams` | `refuse` | `refuse`: a field the proxy doesn't support gets a named `422`. `drop`: it is removed and listed in `x_pi.dropped_params`, except fields whose loss would change the answer unseen (`n`, `store`, `logprobs`, stored state, non-function tools) |
 | [Log level](#logging) | `--log-level` | `PI_SWITCHBOARD_LOG_LEVEL` | `logLevel` | `info` | `trace`, `debug`, `info`, `warning`, `error`, `fatal` |
 | [Log format](#logging) | `--log-format` | `PI_SWITCHBOARD_LOG_FORMAT` | — | `pretty` on a terminal, `json` otherwise | `pretty`, `json` |
 | [Public model IDs](api.md#public-model-ids) | — | — | `publicModelIdMode` | `collision-prefixed` | `collision-prefixed`, `universal`, `always-prefixed` |
@@ -59,8 +60,9 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Provider prefixes](api.md#public-model-ids) | — | — | `providerPrefixes` | `{}` | Provider → the prefix its public IDs take |
 | [Aliases](routing.md#aliases) | — | — | `aliases` | `{}` | Name → a model, a chain (`targets`, `fallbackOn`), a target with its `reasoningEffort`, or a `family` |
 | [Quota reserve](routing.md#quota) | — | — | `routing.reserve` | `{}` | Login → the share of each quota window to keep free, 0–1 |
-| [Moving between logins](logins.md#several-logins-per-provider) | — | — | `routing.logins.fallbackOn` | `["rate_limit"]` | Failure classes: `rate_limit`, `unavailable`, `timeout`, `auth`, `refused`, `upstream_error` |
+| [Moving between logins](logins.md#several-logins-per-provider) | — | — | `routing.logins.fallbackOn` | `["rate_limit"]` | Failure classes: `rate_limit`, `unavailable`, `timeout`, `auth`, `refused`, `upstream_error` (not `context_overflow`: a model's logins share its context window, and a list naming it is reset to the default with a warning) |
 | [Login order](logins.md#order-and-disabled-logins) | — | — | `routing.logins.order` | `{}` | Provider → its logins to try first, in order; the others follow |
+| [Login strategy](logins.md#order-and-disabled-logins) | — | — | `routing.logins.strategy` | `order` | `order`: as `routing.logins.order` lists them; `most-left`: the login with the most quota left first |
 | [Disabled logins](logins.md#order-and-disabled-logins) | — | — | `routing.logins.disabled` | `[]` | Logins routing never calls; they stay logged in |
 | [Login labels](logins.md#several-logins-per-provider) | — | — | `labels` | `{}` | Login → the label the console shows |
 | [Project budgets](projects.md#budgets) | — | — | `budgets` | `{}` | Project → US dollars per stats window (`today`, `week`, `all`); reported, never enforced |
@@ -213,6 +215,7 @@ Model exposure and routing are set in the config file only, and read from it on 
 | `routing.reserve` | `{}` | Login (`anthropic`, `anthropic-2`) -> the share of each quota window, 0–1, that fallback chains keep free ([Quota](routing.md#quota)) |
 | `routing.logins.fallbackOn` | `["rate_limit"]` | The failures that move a request from one login of a model to the next ([Several logins per provider](logins.md#several-logins-per-provider)) |
 | `routing.logins.order` | `{}` | Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`); logins left out follow in the usual order. Set from the console's Accounts view with **Use first**, or the admin UI's Accounts page with **↑** and **↓** ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
+| `routing.logins.strategy` | `"order"` | `"order"` tries a model's logins as `routing.logins.order` lists them; `"most-left"` tries first the one with the most of its tightest quota window left, ties as listed, a login with no figure counting as full ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
 | `routing.logins.disabled` | `[]` | Logins routing never calls, though they stay logged in; a model whose every login is disabled leaves `/v1/models`. Set from the Accounts view with **Disable** and **Enable** ([Order and disabled logins](logins.md#order-and-disabled-logins)) |
 | `labels` | `{}` | Login -> the label the console shows beside it, in your words, up to 40 characters ([Several logins per provider](logins.md#several-logins-per-provider)) |
 | `budgets` | `{}` | Project (as `X-Switchboard-Project` names it) -> its budget in US dollars for any of `today`, `week` and `all`; shown beside the project's usage and checked by the doctor, never enforced ([Projects and budgets](projects.md)) |

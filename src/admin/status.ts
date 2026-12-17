@@ -15,7 +15,7 @@
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { type LoginAlerts, loginAlerts } from '@proxy/admin/login-alerts'
 import type { AdminServerFacts } from '@proxy/admin/reads'
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import { computeModelExposure } from '@proxy/openai/model-exposure'
 import { activeCooldowns } from '@proxy/pi/cooldowns'
 import { getAvailableModels, getModelsJsonError } from '@proxy/pi/registry'

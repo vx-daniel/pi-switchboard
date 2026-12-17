@@ -10,6 +10,7 @@ import type { FailureClass } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import {
+  CONTEXT_OVERFLOW,
   CREDENTIALS_MISSING,
   type MappedUpstreamError,
   type OpenAIError
@@ -35,8 +36,9 @@ export interface FailedAnswer {
 
 /**
  * Each failed answer's class, by status. A 400 is the request's own fault, so it has none: another
- * model is not the answer to it. A 401 is the client's own key refused. A 502 is `upstream_error`
- * unless its code says the credential failed or is missing ({@link failureClass}).
+ * model is not the answer to it, unless it is a context overflow ({@link failureClass}). A 401 is
+ * the client's own key refused. A 502 is `upstream_error` unless its code says the credential
+ * failed or is missing ({@link failureClass}).
  */
 const FAILURE_BY_STATUS: Readonly<Record<FailedAnswer['status'], FailureClass | undefined>> = {
   [HTTP_BAD_REQUEST]: undefined,
@@ -58,11 +60,18 @@ const CREDENTIAL_CODES: ReadonlySet<string | null> = new Set([
  * Classifies a failed answer for an alias's `fallbackOn` (#67).
  *
  * @param answer - what the client would get for the failure
- * @returns the failure class, or `undefined` for one that never falls back (a 400)
+ * @returns the failure class, or `undefined` for one that never falls back (a 400 other than a
+ *   context overflow, #504)
  */
 export function failureClass(answer: FailedAnswer): FailureClass | undefined {
   if (answer.status === HTTP_BAD_GATEWAY && CREDENTIAL_CODES.has(answer.body.error.code)) {
     return 'auth'
+  }
+  if (
+    answer.status === HTTP_BAD_REQUEST &&
+    answer.body.error.code === CONTEXT_OVERFLOW.body.error.code
+  ) {
+    return 'context_overflow'
   }
   return FAILURE_BY_STATUS[answer.status]
 }

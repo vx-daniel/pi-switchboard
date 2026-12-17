@@ -23,7 +23,7 @@ import {
   GitHubPrincipalSchema
 } from '@proxy/config/admin-schema'
 import { parseBoolean, parseEnvInt } from '@proxy/config/env-values'
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import { proxyLogger } from '@proxy/logging'
 import { errorCode } from '@proxy/utils/guards'
 

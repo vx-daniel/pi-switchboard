@@ -210,6 +210,18 @@ describe('logging flags', () => {
     expect(stdout).toEqual([])
   })
 
+  // Catches a mistyped --unsupported-params starting a proxy that refuses (or drops) when the
+  // operator meant the other, instead of naming the two choices (#507).
+  test('an invalid --unsupported-params refuses to start and lists the choices', async () => {
+    await runCli(['--unsupported-params', 'loose'])
+
+    await vi.waitFor(() => {
+      expect(process.exitCode).toBe(1)
+    })
+    expect(stderr).toEqual(['--unsupported-params must be one of: refuse, drop\n'])
+    expect(stdout).toEqual([])
+  })
+
   // Catches --config printing the config and exiting 0 past an unusable flag, where every other
   // path refuses it with the valid values (#95; CONSTITUTION.md, principle II).
   test('--config with an invalid --log-level refuses too, printing no config', async () => {
@@ -465,6 +477,8 @@ describe('starting the server', () => {
       String(UPSTREAM_TIMEOUT_SEC),
       '--log-level',
       'debug',
+      '--unsupported-params',
+      'drop',
       '--log-format',
       'json'
     ])
@@ -503,7 +517,8 @@ describe('starting the server', () => {
       customModelCount: 0,
       providerPrefixCount: 0,
       logLevel: 'debug',
-      defaultReasoningEffort: 'medium'
+      defaultReasoningEffort: 'medium',
+      unsupportedParams: 'drop'
     })
     expect(JSON.stringify(logRecords())).not.toContain(FIXTURE_TOKEN)
   })

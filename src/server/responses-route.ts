@@ -24,6 +24,7 @@ import {
   withReplayedReasoning
 } from '@proxy/openai/responses-api/request'
 import { createResponseRequestSchema } from '@proxy/openai/responses-api/request-schema'
+import { RESPONSES_DROPS } from '@proxy/openai/unsupported-params'
 import { responsesFormat } from '@proxy/server/answer-formats'
 import { invalidRequest } from '@proxy/server/errors'
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND } from '@proxy/server/http-status'
@@ -32,6 +33,7 @@ import { chatHeadersSchema, errorResponse, OPENAI_TAG, UNAUTHORIZED } from '@pro
 import { rejectionResponse } from '@proxy/server/request-rejection'
 import type { ChatRouteSettings, ChatRunner } from '@proxy/server/routes'
 import type { ProxyEnv } from '@proxy/server/types'
+import { unsupportedParamsMiddleware } from '@proxy/server/unsupported-params'
 import type { Hono } from 'hono'
 import { type DescribeRouteOptions, describeRoute, resolver, validator } from 'hono-openapi'
 
@@ -111,6 +113,7 @@ export function registerResponsesRoute(
     },
     validator('header', chatHeadersSchema),
     jsonBodyMiddleware(),
+    unsupportedParamsMiddleware(settings.config.unsupportedParams, RESPONSES_DROPS),
     validator('json', responsesRequestBodySchema, (result, context) =>
       result.success
         ? undefined

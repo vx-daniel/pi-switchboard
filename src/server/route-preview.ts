@@ -24,16 +24,14 @@ import type { FailureClass, Reserve } from '@proxy/config/schema'
 import type { ExposedModel } from '@proxy/openai/model-exposure'
 import { activeCooldown, type Cooldown, loginSubject } from '@proxy/pi/cooldowns'
 import { attemptOf, cooldownSkip } from '@proxy/server/route-cooldowns'
-import { planLogins } from '@proxy/server/route-plan'
+import { type LoginRules, planLogins } from '@proxy/server/route-plan'
 import { type ReserveSkip, reserveSkip } from '@proxy/server/route-reserve'
 import { MS_PER_SECOND } from '@proxy/utils/time'
 
 /** The config the preview reads: what routing reads for a request, left out as routing defaults it. */
-export interface PreviewRules {
+export interface PreviewRules extends LoginRules {
   /** `routing.reserve`; none when left out. */
   readonly reserve?: Reserve | undefined
-  /** `routing.logins.fallbackOn`; none when left out. */
-  readonly loginFallbackOn?: readonly FailureClass[] | undefined
 }
 
 /** A candidate the request would pass over, in `x_pi.attempts`' terms. */
@@ -85,7 +83,7 @@ export function* walkRoute(
   rules: PreviewRules,
   now: number = Date.now()
 ): Generator<WalkStep, void, undefined> {
-  const planned = planLogins(resolved, false, rules.loginFallbackOn ?? [])
+  const planned = planLogins(resolved, false, rules, now)
   const route = { ...planned, reserve: rules.reserve ?? {} }
   for (const [position, candidate] of route.candidates.entries()) {
     const cooldown = cooldownSkip(route.candidates, position, route, now)

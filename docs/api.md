@@ -137,6 +137,16 @@ curl -fsS http://localhost:4141/healthz/creds?verify=true -H "Authorization: Bea
 | `store` | `false` or `null` only: the proxy stores no completion, so "don't store" is answered as asked, and the field is never sent upstream. `store: true` is refused with `422`. pi's own OpenAI chat adapter sends `store: false` to the proxy on every request; proxies before 0.5.0 refuse it, and there pi needs `"compat": { "supportsStore": false }` on the provider in its `models.json` |
 | `n` | `1` or `null` only: the proxy returns one choice, so OpenAI's default is answered as asked, and the field is never sent upstream. Any other value is refused with `422` (`param: n`). Some clients send `n: 1` on every request (Elixir's LangChain, for one); proxies before 0.5.0 refuse it |
 
+### Dropping unsupported fields instead (`unsupportedParams: drop`)
+
+By default a field the proxy doesn't support is refused, as the list below says. A client that sends fields by habit (`logit_bias`, a `cache_control` on each message, `service_tier`) then fails on every request. With `unsupportedParams` set to `drop` (`--unsupported-params drop`, `PI_SWITCHBOARD_UNSUPPORTED_PARAMS=drop`; off by default; applies at the next start), on chat completions and the Responses API:
+
+- **Removed:** a field the proxy doesn't know, at the top level or inside a message or part; a field it refuses by name (`logit_bias`, the Responses API's `service_tier`, `truncation` and the like); and an echoed assistant message's `refusal`, `audio` or `annotations`.
+- **Still refused**, because the answer would change without the client knowing: `n` other than `1`, `store: true`, `logprobs`, `top_logprobs`, the deprecated `functions` and `function_call` (on a message too), OpenAI output options the proxy doesn't model (`web_search_options`, `modalities`, `audio`), and on the Responses API stored state (`previous_response_id`, `conversation`, `background`, `prompt`), `moderation`, an `include` other than `reasoning.encrypted_content`, and a tool other than a function. A malformed value (a wrong type, an out-of-range number, a missing field) is still a `400`.
+- **Reported:** the response lists what was removed in `x_pi.dropped_params`, in the body and in every stream chunk, array indexes written `[]` (`["logit_bias", "messages[].cache_control"]`), and the log says so at `info`, field names only. A request with nothing removed has no `dropped_params`.
+
+Only the proxy's own refusals are affected: a field the proxy accepts and the provider then refuses (its `400`, such as `top_p` on Claude 4.7 and later) is still `400` `upstream_invalid_request`.
+
 **Not supported:** `logprobs`, `top_logprobs`, `logit_bias`, and the deprecated `functions` / `function_call`, each rejected with `422`; `prompt_cache_retention` (deprecated by OpenAI) and `prompt_cache_options` (no pi equivalent), rejected as unknown with `422`; a value in an assistant message's `refusal`, `audio`, deprecated `function_call` or `annotations`, rejected with `422`; `name` on a `tool` message (OpenAI defines none there; the call a result answers names the tool), rejected as unknown with `422`; remote image URLs while the remote-images setting is off, rejected with `400`.
 
 ### Responses API (experimental)
@@ -316,7 +326,7 @@ One row per login and model the job's calls went to, summed over every minute ke
 
 ## API compatibility
 
-The proxy implements a subset of the [OpenAI Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create). Request and response shapes match the OpenAI specification for supported fields. Unsupported fields are rejected with `422` and an OpenAI-style error body naming the offending parameter.
+The proxy implements a subset of the [OpenAI Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create). Request and response shapes match the OpenAI specification for supported fields. Unsupported fields are rejected with `422` and an OpenAI-style error body naming the offending parameter, unless the operator [drops them instead](#dropping-unsupported-fields-instead-unsupportedparams-drop).
 
 Coming from Anthropic's own OpenAI-compatible endpoint? [docs/reference/claude-openai-compatibility.md](reference/claude-openai-compatibility.md) compares it with the proxy field by field. In short, the proxy goes through pi to Claude's native API, so prompt caching and `reasoning_effort` work, a system message later in the conversation stays where the client put it on models whose compat allows it, pi's OAuth logins work, and unsupported fields are rejected instead of ignored.
 

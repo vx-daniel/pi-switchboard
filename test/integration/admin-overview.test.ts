@@ -20,8 +20,12 @@ const DAY = 1440
 
 let agentDir: FixtureAgentDir
 
-/** The test's clock: half past midnight today, so "today so far" is half an hour. */
-const NOW = new Date().setHours(0, 30, 0, 0)
+/**
+ * The test's clock: half past midnight yesterday, so "today so far" is half an hour. Never today:
+ * between midnight and 00:30 that would be ahead of the real clock, past the test session's
+ * expiry (a minute from the real now), and every request would answer `not_signed_in` (#513).
+ */
+const NOW = new Date(new Date().setDate(new Date().getDate() - 1)).setHours(0, 30, 0, 0)
 
 /**
  * One minute's finished requests on one route.

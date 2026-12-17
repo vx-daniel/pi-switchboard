@@ -36,20 +36,22 @@ import {
 } from '@proxy/admin/setting-sources'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
   describeConfigFileProblem,
-  FailureClassSchema,
+  LoginFailureClassSchema,
+  LoginStrategySchema,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   loadConfigFromFile,
   ModelExposureModeSchema,
   rawConfigFile,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
+  UnsupportedParamsSchema,
   saveConfigToFile
 } from '@proxy/config/schema'
 import { isWritableSetting, type WritableSetting, writeSetting } from '@proxy/config/setting-writes'
@@ -186,12 +188,14 @@ const INPUTS: Readonly<Record<SettingKey, (context: InputContext) => SettingInpu
   consoleLog: () => SWITCH_INPUT,
   logLevel: () => ({ kind: 'choice', options: getLogLevels() }),
   defaultReasoningEffort: () => ({ kind: 'choice', options: ReasoningEffortSchema.options }),
+  unsupportedParams: () => ({ kind: 'choice', options: UnsupportedParamsSchema.options }),
   publicModelIdMode: () => ({ kind: 'choice', options: PublicModelIdModeSchema.options }),
   modelExposureMode: () => ({ kind: 'choice', options: ModelExposureModeSchema.options }),
   customModels: (context) => ({ kind: 'many', options: context.models }),
   providerPrefixes: (context) => ({ kind: 'prefixes', options: context.providers }),
   reserve: (context) => ({ kind: 'shares', options: context.logins }),
-  loginFallbackOn: () => ({ kind: 'many', options: FailureClassSchema.options }),
+  loginFallbackOn: () => ({ kind: 'many', options: LoginFailureClassSchema.options }),
+  loginStrategy: () => ({ kind: 'choice', options: LoginStrategySchema.options }),
   adminEditors: () => ({ kind: 'logins' }),
   adminViewers: () => ({ kind: 'logins' }),
   adminHost: () => ({ kind: 'text' }),

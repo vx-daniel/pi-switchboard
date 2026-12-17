@@ -20,18 +20,19 @@ import {
   type ServerConfig,
   UnusableProxyAuthError
 } from '@proxy/config/env'
+import { authOffRisk, isLoopbackHost } from '@proxy/config/hosts'
 import { readInstanceId } from '@proxy/config/instance-id'
 import {
-  authOffRisk,
   describeConfigFileProblem,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   isReasoningEffort,
+  isUnsupportedParams,
   loadConfigFromFile,
   parseIntText,
   ProxyConfigSchema,
-  ReasoningEffortSchema
+  ReasoningEffortSchema,
+  UnsupportedParamsSchema
 } from '@proxy/config/schema'
 import {
   configureLogging,
@@ -116,6 +117,10 @@ export const SERVER_ARGS = {
     type: 'string',
     description: `Reasoning effort a reasoning model runs at when a request names none: ${ReasoningEffortSchema.options.join(', ')} (default: from config or medium)`
   },
+  'unsupported-params': {
+    type: 'string',
+    description: `A request field the proxy does not support: refuse answers a named 422, drop removes it and reports it in x_pi.dropped_params (${UnsupportedParamsSchema.options.join(', ')}; default: from config or refuse)`
+  },
   'log-level': {
     type: 'string',
     description: `Lowest log level written: ${getLogLevels().join(', ')} (default: from config or info)`
@@ -135,6 +140,7 @@ export interface CliArgs {
   'max-body-size'?: string | undefined
   'upstream-timeout'?: string | undefined
   'default-reasoning-effort'?: string | undefined
+  'unsupported-params'?: string | undefined
   'log-level'?: string | undefined
   'log-format'?: string | undefined
 }
@@ -182,6 +188,10 @@ export function invalidFlag(args: CliArgs): string | undefined {
   const effort = args['default-reasoning-effort']
   if (effort !== undefined && !isReasoningEffort(effort)) {
     return `--default-reasoning-effort must be one of: ${ReasoningEffortSchema.options.join(', ')}`
+  }
+  const unsupported = args['unsupported-params']
+  if (unsupported !== undefined && !isUnsupportedParams(unsupported)) {
+    return `--unsupported-params must be one of: ${UnsupportedParamsSchema.options.join(', ')}`
   }
   const format = args['log-format']
   if (format !== undefined && !isLogFormat(format)) {
@@ -244,6 +254,10 @@ export function buildCliOverrides(args: CliArgs): CliOverrides {
   const defaultEffort = args['default-reasoning-effort']
   if (defaultEffort !== undefined && isReasoningEffort(defaultEffort)) {
     cli.defaultReasoningEffort = defaultEffort
+  }
+  const unsupported = args['unsupported-params']
+  if (unsupported !== undefined && isUnsupportedParams(unsupported)) {
+    cli.unsupportedParams = unsupported
   }
   return cli
 }
@@ -383,7 +397,8 @@ export function logEffectiveConfig(config: ServerConfig): void {
     customModelCount: config.customModels.length,
     providerPrefixCount: Object.keys(config.providerPrefixes).length,
     logLevel: config.logLevel,
-    defaultReasoningEffort: config.defaultReasoningEffort
+    defaultReasoningEffort: config.defaultReasoningEffort,
+    unsupportedParams: config.unsupportedParams
   })
   if (config.proxyAuth.kind === 'token') return
   // Auth off is a warning wherever the proxy listens (#188): on loopback too, web pages reach it.
