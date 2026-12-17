@@ -64,6 +64,7 @@ import {
   HTTP_UNPROCESSABLE_ENTITY
 } from '@proxy/server/http-status'
 import { createJobUsageAnswer } from '@proxy/server/job-usage'
+import { fitJsonRoute } from '@proxy/server/json-output'
 import { jsonBodyMiddleware } from '@proxy/server/middleware'
 import {
   chatHeadersSchema,
@@ -85,7 +86,7 @@ import {
 } from '@proxy/server/openapi'
 import { rejectionResponse } from '@proxy/server/request-rejection'
 import { registerResponsesRoute } from '@proxy/server/responses-route'
-import { type LoginRules, planRoute } from '@proxy/server/route-plan'
+import { type ChatRoute, type LoginRules, planRoute } from '@proxy/server/route-plan'
 import { previewRoute, type RoutePreview } from '@proxy/server/route-preview'
 import type { ProxyEnv } from '@proxy/server/types'
 import { unsupportedParamsMiddleware } from '@proxy/server/unsupported-params'
@@ -374,6 +375,50 @@ function settleChat(
 }
 
 /**
+ * Resolves a request's model or alias through the exposure engine and plans its route, fitted to a
+ * JSON `response_format` (#519): a format its first model cannot answer is a named 422, before
+ * any call.
+ *
+ * @param context - the request's Hono context, for the error answers
+ * @param request - the validated chat request
+ * @param plan - the request's upstream key, the config read for it and the server config
+ * @returns the model or alias it named and its route, or the 404 or 422 answer (logged)
+ */
+function routeFor(
+  context: ProxyContext,
+  request: ChatCompletionRequest,
+  plan: {
+    readonly upstreamApiKey: string | undefined
+    readonly requestConfig: RequestConfig
+    readonly config: ServerConfig
+  }
+): { readonly resolved: ExposedModel; readonly route: ChatRoute } | Response {
+  const exposure = exposureFrom(plan.requestConfig)
+  const resolved = resolveExposedModel(exposure, request.model)
+  if (resolved === undefined) {
+    chatLogger.warn('Rejected chat request: model {requestedModel} is not exposed', {
+      requestedModel: request.model,
+      exposedModelCount: exposure.models.length
+    })
+    return context.json(modelNotFound(request.model), HTTP_NOT_FOUND)
+  }
+  const planned = planRoute(resolved, request, plan.upstreamApiKey, plan.requestConfig)
+  const fitted = fitJsonRoute(planned, request, plan.config.defaultReasoningEffort)
+  if (fitted.kind === 'ready') {
+    const kept = new Set(fitted.route.candidates)
+    const passed = planned.candidates.filter((candidate) => !kept.has(candidate))
+    if (passed.length > 0) {
+      chatLogger.info('Passed over {models} for a JSON response_format they cannot answer', {
+        models: passed.map((candidate) => candidate.canonicalId)
+      })
+    }
+    return { resolved, route: fitted.route }
+  }
+  chatLogger.warn('Rejected chat request: {reason}', { reason: fitted.error.error.message })
+  return context.json(fitted.error, HTTP_UNPROCESSABLE_ENTITY)
+}
+
+/**
  * Runs a validated chat request: resolves the model or alias, checks upstream auth, inlines remote
  * images, builds the pi context, then runs it on the model or the alias's fallback chain
  * (`chat-dispatch.ts`, #67), answering in the shape's format.
@@ -400,17 +445,9 @@ async function runChat(
 
   // Resolve model through the exposure engine. The config is read once: the reserve comes with it.
   const requestConfig = await configReader()
-  const exposure = exposureFrom(requestConfig)
-  const resolved = resolveExposedModel(exposure, request.model)
-  if (resolved === undefined) {
-    chatLogger.warn('Rejected chat request: model {requestedModel} is not exposed', {
-      requestedModel: request.model,
-      exposedModelCount: exposure.models.length
-    })
-    return context.json(modelNotFound(request.model), HTTP_NOT_FOUND)
-  }
-
-  const route = planRoute(resolved, request, upstreamApiKey, requestConfig)
+  const planned = routeFor(context, request, { upstreamApiKey, requestConfig, config })
+  if (planned instanceof Response) return planned
+  const { resolved, route } = planned
   const [first = resolved] = route.candidates
 
   // The request and response lines carry no model, so this one ties the call to the model that

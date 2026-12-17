@@ -337,12 +337,20 @@ describe('collectPayloadFields: whole payload per API family', () => {
     ['openai-responses', RESPONSES_PAYLOAD],
     ['azure-openai-responses', RESPONSES_PAYLOAD],
     ['mistral-conversations', OPENAI_PAYLOAD],
+    // A JSON response_format is the forced tool (#519), which replaces the request's tool_choice.
     [
       'anthropic-messages',
       {
         top_p: 0.9,
         stop_sequences: ['END'],
-        tool_choice: { type: 'any', disable_parallel_tool_use: true }
+        tools: [
+          {
+            name: 'json_object',
+            description: expect.any(String),
+            input_schema: { type: 'object' }
+          }
+        ],
+        tool_choice: { type: 'tool', name: 'json_object', disable_parallel_tool_use: true }
       }
     ],
     ['openai-codex-responses', { tool_choice: 'required', parallel_tool_calls: false }],
