@@ -27,7 +27,8 @@ import type {
   ConfigFileProblem,
   ModelExposureMode,
   ProxyConfig,
-  PublicModelIdMode
+  PublicModelIdMode,
+  UnsupportedParams
 } from '@proxy/config/schema'
 import {
   BYTES_PER_MB,
@@ -36,6 +37,7 @@ import {
   loadConfigFromFile,
   MaxBodySizeBytesSchema,
   ProxyConfigSchema,
+  UnsupportedParamsSchema,
   UpstreamTimeoutMsSchema
 } from '@proxy/config/schema'
 import { proxyLogger } from '@proxy/logging'
@@ -183,6 +185,11 @@ export interface ServerConfig {
    * off.
    */
   readonly defaultReasoningEffort: ReasoningEffort
+  /**
+   * What a request field the proxy does not support gets (#507): a named 422 (`refuse`), or
+   * removal, reported in `x_pi.dropped_params` (`drop`).
+   */
+  readonly unsupportedParams: UnsupportedParams
   /** How public model IDs are generated. */
   readonly publicModelIdMode: PublicModelIdMode
   /** Which models are exposed. */
@@ -222,6 +229,7 @@ const RUNTIME_ENV_SUFFIXES = [
   'MAX_BODY_SIZE',
   'UPSTREAM_TIMEOUT_MS',
   'DEFAULT_REASONING_EFFORT',
+  'UNSUPPORTED_PARAMS',
   'LOG_LEVEL',
   'LOG_FORMAT',
   'EXTENSION_LOG_FILE',
@@ -273,6 +281,7 @@ export interface CliOverrides {
   upstreamTimeoutSec?: number | undefined
   logLevel?: LogLevel | undefined
   defaultReasoningEffort?: ReasoningEffort | undefined
+  unsupportedParams?: UnsupportedParams | undefined
 }
 
 /** The on/off settings {@link resolveSwitches} resolves. */
@@ -418,6 +427,14 @@ export function loadConfig(cli: CliOverrides = {}): ServerConfig {
         process.env.PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT,
         REASONING_EFFORTS,
         file.defaultReasoningEffort
+      ),
+    unsupportedParams:
+      cli.unsupportedParams ??
+      parseEnvChoice(
+        'PI_SWITCHBOARD_UNSUPPORTED_PARAMS',
+        process.env.PI_SWITCHBOARD_UNSUPPORTED_PARAMS,
+        UnsupportedParamsSchema.options,
+        file.unsupportedParams
       ),
     adminUi: resolveAdminUi(file.adminUi, process.env)
   }

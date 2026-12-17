@@ -36,6 +36,7 @@ import {
 } from '@proxy/admin/setting-sources'
 import { resolveAdminUi } from '@proxy/config/admin'
 import { AdminUiConfigSchema } from '@proxy/config/admin-schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   configFileAuthTokenInvalid,
   configFileProblem,
@@ -43,13 +44,13 @@ import {
   LoginFailureClassSchema,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   loadConfigFromFile,
   ModelExposureModeSchema,
   rawConfigFile,
   ProxyConfigSchema,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
+  UnsupportedParamsSchema,
   saveConfigToFile
 } from '@proxy/config/schema'
 import { isWritableSetting, type WritableSetting, writeSetting } from '@proxy/config/setting-writes'
@@ -186,6 +187,7 @@ const INPUTS: Readonly<Record<SettingKey, (context: InputContext) => SettingInpu
   consoleLog: () => SWITCH_INPUT,
   logLevel: () => ({ kind: 'choice', options: getLogLevels() }),
   defaultReasoningEffort: () => ({ kind: 'choice', options: ReasoningEffortSchema.options }),
+  unsupportedParams: () => ({ kind: 'choice', options: UnsupportedParamsSchema.options }),
   publicModelIdMode: () => ({ kind: 'choice', options: PublicModelIdModeSchema.options }),
   modelExposureMode: () => ({ kind: 'choice', options: ModelExposureModeSchema.options }),
   customModels: (context) => ({ kind: 'many', options: context.models }),

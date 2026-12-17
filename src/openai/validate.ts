@@ -43,12 +43,23 @@ const HONORED_VALUE_FIELDS = [
   }
 ] as const
 
-/** Failed validation: the HTTP status, a client-facing message, and the offending parameter. */
+/** A request field's place: object keys and array indexes, from the body down. */
+export type FieldPath = readonly PropertyKey[]
+
+/**
+ * Failed validation: the HTTP status, a client-facing message, the offending parameter, and the
+ * fields to delete to get past it when the operator drops unsupported fields (#507).
+ */
 export interface ValidationError {
   readonly ok: false
   readonly status: number
   readonly message: string
   readonly param: string | null
+  /**
+   * The fields whose removal answers this refusal, when it is an unsupported or unknown field;
+   * absent for a value that is malformed, which no drop fixes.
+   */
+  readonly drop?: readonly FieldPath[]
 }
 
 /**
@@ -82,7 +93,10 @@ export function logValidatedChatRequest(data: ChatCompletionRequest): void {
  *   dotted path as `param`, or `null` at the root)
  */
 export function chatRequestRejection(body: unknown): ValidationError {
-  return rejectedFieldRejection(body) ?? schemaRejection(chatCompletionRequestSchema, body)
+  const named = namedChatRefusal(body)
+  if (named === undefined) return schemaRejection(chatCompletionRequestSchema, body)
+  validateLogger.warn('Rejected unsupported field {field}', { field: named.param })
+  return named
 }
 
 /**
@@ -105,28 +119,33 @@ export function schemaRejection(schema: z.ZodType, body: unknown): ValidationErr
 }
 
 /**
- * Finds the first field the body sets at a value the proxy refuses by name: any value of a field
- * in {@link rejectedFields}, or a value other than the honored one of a field in
- * {@link HONORED_VALUE_FIELDS}.
+ * Finds the first field a chat request sets at a value the proxy refuses by name: any value of a
+ * field in {@link rejectedFields}, or a value other than the honored one of a field in
+ * {@link HONORED_VALUE_FIELDS}. Logs nothing: the caller says what became of it.
  *
  * @param body - the parsed JSON request body
  * @returns its named 422, or `undefined` when the body sets none
  */
-function rejectedFieldRejection(body: unknown): ValidationError | undefined {
+export function namedChatRefusal(body: unknown): ValidationError | undefined {
   if (!isRecord(body)) return undefined
   const honored = HONORED_VALUE_FIELDS.find(({ field, refuses }) => refuses(body[field]))
   if (honored !== undefined) {
-    validateLogger.warn('Rejected unsupported field {field}', { field: honored.field })
-    return { ok: false, status: 422, message: honored.message, param: honored.field }
+    return {
+      ok: false,
+      status: 422,
+      message: honored.message,
+      param: honored.field,
+      drop: [[honored.field]]
+    }
   }
   const field = rejectedFields.find((rejectedField) => body[rejectedField] !== undefined)
   if (field === undefined) return undefined
-  validateLogger.warn('Rejected unsupported field {field}', { field })
   return {
     ok: false,
     status: 422,
     message: `'${field}' is not supported in this version of the proxy`,
-    param: field
+    param: field,
+    drop: [[field]]
   }
 }
 
@@ -139,6 +158,17 @@ const EMPTY_ONLY_FIELDS: ReadonlyMap<string, string> = new Map([
   ['audio', 'null'],
   ['function_call', 'null'],
   ['annotations', 'null or []']
+])
+
+/**
+ * The fields of {@link EMPTY_ONLY_FIELDS} a dropping proxy may take off a past assistant message
+ * (#507): what the model said or attached. Not `function_call`, a call in the deprecated form:
+ * the turn would lose the call its tool result answers.
+ */
+const DROPPABLE_EMPTY_ONLY_FIELDS: ReadonlySet<PropertyKey> = new Set([
+  'refusal',
+  'audio',
+  'annotations'
 ])
 
 /** The path length of a field on a message: `messages`, its index, the field. */
@@ -160,7 +190,7 @@ const MESSAGE_FIELD_DEPTH = 3
  * @param issue - a Zod issue
  * @returns the issue to report
  */
-function specificIssue(issue: z.core.$ZodIssue): z.core.$ZodIssue {
+export function specificIssue(issue: z.core.$ZodIssue): z.core.$ZodIssue {
   if (issue.code !== 'invalid_union') return issue
   const claimed = issue.errors.filter((branch) => !branch.some(isDiscriminatorMismatch))
   const deepest = (claimed.length > 0 ? claimed : issue.errors)
@@ -208,6 +238,22 @@ function paramPath(path: readonly PropertyKey[], key?: string): string | null {
     }
   }
   return joined.length > 0 ? joined : null
+}
+
+/**
+ * Finds the fields whose removal answers a schema issue (#507): an unknown field, or a value in an
+ * assistant field accepted only empty that may be dropped ({@link DROPPABLE_EMPTY_ONLY_FIELDS}).
+ *
+ * @param issue - a Zod issue, made specific by {@link specificIssue}
+ * @returns the fields, or `undefined` for an issue no drop answers (a malformed value)
+ */
+export function issueDropPaths(issue: z.core.$ZodIssue): readonly FieldPath[] | undefined {
+  if (issue.code === 'unrecognized_keys') return issue.keys.map((key) => [...issue.path, key])
+  const field = issue.path.at(-1)
+  const onMessage = issue.path[0] === 'messages' && issue.path.length === MESSAGE_FIELD_DEPTH
+  return onMessage && field !== undefined && DROPPABLE_EMPTY_ONLY_FIELDS.has(field)
+    ? [issue.path]
+    : undefined
 }
 
 /**

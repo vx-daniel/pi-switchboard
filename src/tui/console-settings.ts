@@ -14,6 +14,7 @@
 
 import { getLogLevels } from '@logtape/logtape'
 import { recordConsoleChange } from '@proxy/activity/trail'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   LoginFailureClassSchema,
   configFileProblem,
@@ -21,9 +22,9 @@ import {
   getConfigPath,
   intBounds,
   isModelExposureMode,
-  isLoopbackHost,
   isPublicModelIdMode,
   isReasoningEffort,
+  isUnsupportedParams,
   loadConfigFromFile,
   ModelExposureModeSchema,
   parseIntText,
@@ -31,7 +32,8 @@ import {
   ProxyConfigSchema,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
-  saveConfigToFile
+  saveConfigToFile,
+  UnsupportedParamsSchema
 } from '@proxy/config/schema'
 import {
   appliesOnRestart,
@@ -479,6 +481,15 @@ const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdi
     return effort === undefined || !isReasoningEffort(effort)
       ? undefined
       : { ...file, defaultReasoningEffort: effort }
+  },
+  unsupportedParams: async (editor, file) => {
+    const choice = await editor.screens.select(
+      `Unsupported request fields (now ${file.unsupportedParams})`,
+      UnsupportedParamsSchema.options
+    )
+    return choice === undefined || !isUnsupportedParams(choice)
+      ? undefined
+      : { ...file, unsupportedParams: choice }
   },
   hostOriginGuard: switchEdit('hostOriginGuard', 'hostOriginGuard'),
   remoteImages: switchEdit('remoteImages', 'remoteImages'),

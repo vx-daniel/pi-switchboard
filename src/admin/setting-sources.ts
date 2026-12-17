@@ -158,6 +158,7 @@ const FIELD_VIEWS: Readonly<Record<keyof ProxyConfig, FieldView>> = {
   maxBodySizeMb: 'shown',
   upstreamTimeoutSec: 'shown',
   defaultReasoningEffort: 'shown',
+  unsupportedParams: 'shown',
   lifetime: 'shown',
   publicModelIdMode: 'shown',
   modelExposureMode: 'shown',

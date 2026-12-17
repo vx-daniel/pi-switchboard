@@ -37,7 +37,7 @@ import {
   type OpenAIMessage,
   STORE_TRUE_REFUSAL
 } from '@proxy/openai/schemas'
-import { schemaRejection, type ValidationError } from '@proxy/openai/validate'
+import { type FieldPath, schemaRejection, type ValidationError } from '@proxy/openai/validate'
 import { isRecord } from '@proxy/utils/guards'
 
 /** Logger for the Responses API request translation. */
@@ -64,28 +64,44 @@ export type Translation =
  * @returns the rejection
  */
 export function responsesRequestRejection(body: unknown): ValidationError {
-  return namedRejection(body) ?? schemaRejection(createResponseRequestSchema, body)
+  const named = namedResponsesRefusal(body)
+  if (named === undefined) return schemaRejection(createResponseRequestSchema, body)
+  requestLogger.warn('Rejected Responses request: unsupported {param}', { param: named.param })
+  return named
 }
 
 /**
- * Finds the first field the proxy refuses by name.
+ * Builds a named 422 for a field the proxy refuses, with the field to drop for it (#507).
+ *
+ * @param param - the field, in OpenAI's `param` form
+ * @param message - why it is refused
+ * @param drop - where it is in the body
+ * @returns the refusal
+ */
+function refusal(param: string, message: string, drop: FieldPath): ValidationError {
+  return { ok: false, status: 422, message, param, drop: [drop] }
+}
+
+/**
+ * Finds the first field a Responses request sets that the proxy refuses by name. Logs nothing:
+ * the caller says what became of it.
  *
  * @param body - the parsed JSON request body
  * @returns its named 422, or `undefined` when there is none
  */
-function namedRejection(body: unknown): ValidationError | undefined {
+export function namedResponsesRefusal(body: unknown): ValidationError | undefined {
   if (!isRecord(body)) return undefined
-  const named = (param: string, message: string): ValidationError => {
-    requestLogger.warn('Rejected Responses request: unsupported {param}', { param })
-    return { ok: false, status: 422, message, param }
-  }
   const field = Object.keys(RESPONSES_REJECTED_FIELDS).find((key) => body[key] !== undefined)
   if (field !== undefined) {
-    return named(field, `'${field}' is not supported: ${RESPONSES_REJECTED_FIELDS[field] ?? ''}`)
+    return refusal(
+      field,
+      `'${field}' is not supported: ${RESPONSES_REJECTED_FIELDS[field] ?? ''}`,
+      [field]
+    )
   }
   // Chat completions refuse it the same way (`chatRequestRejection`); both use one message.
   if (body['store'] === true) {
-    return named('store', STORE_TRUE_REFUSAL)
+    return refusal('store', STORE_TRUE_REFUSAL, ['store'])
   }
   const { tools, include } = body
   const tool = Array.isArray(tools)
@@ -94,18 +110,20 @@ function namedRejection(body: unknown): ValidationError | undefined {
   if (Array.isArray(tools) && tool >= 0) {
     const entry: unknown = tools[tool]
     const type = isRecord(entry) ? String(entry['type']) : ''
-    return named(
+    return refusal(
       `tools[${String(tool)}].type`,
-      `Tool type '${type}' is not supported: only function tools`
+      `Tool type '${type}' is not supported: only function tools`,
+      ['tools', tool]
     )
   }
   const unsupported = Array.isArray(include)
     ? include.findIndex((value) => value !== 'reasoning.encrypted_content')
     : -1
   if (unsupported >= 0) {
-    return named(
+    return refusal(
       `include[${String(unsupported)}]`,
-      "Only 'reasoning.encrypted_content' can be included"
+      "Only 'reasoning.encrypted_content' can be included",
+      ['include', unsupported]
     )
   }
   return undefined

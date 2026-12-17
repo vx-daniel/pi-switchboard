@@ -40,6 +40,7 @@ import {
 import { inlineRemoteImages } from '@proxy/openai/remote-images'
 import type { ChatCompletionRequest } from '@proxy/openai/schemas'
 import { convertTools } from '@proxy/openai/tools'
+import { CHAT_DROPS } from '@proxy/openai/unsupported-params'
 import { chatRequestRejection, logValidatedChatRequest } from '@proxy/openai/validate'
 import { getAvailableModels, getEnabledModels } from '@proxy/pi/registry'
 import {
@@ -87,6 +88,7 @@ import { registerResponsesRoute } from '@proxy/server/responses-route'
 import { planRoute } from '@proxy/server/route-plan'
 import { previewRoute, type RoutePreview } from '@proxy/server/route-preview'
 import type { ProxyEnv } from '@proxy/server/types'
+import { unsupportedParamsMiddleware } from '@proxy/server/unsupported-params'
 import { createUsageAnswer } from '@proxy/server/usage'
 import { type Context, Hono } from 'hono'
 import { describeRoute, validator } from 'hono-openapi'
@@ -485,6 +487,7 @@ async function runChat(
       format: shape.format(requestId),
       options: { upstreamApiKey, signal, upstreamTimeoutMs: config.upstreamTimeoutMs },
       defaultReasoningEffort: config.defaultReasoningEffort,
+      droppedParams: context.get('droppedParams'),
       active
     })
     answered = response
@@ -652,6 +655,7 @@ export function createRoutes(
     describeRoute(createChatCompletionDescription),
     validator('header', chatHeadersSchema),
     jsonBodyMiddleware(),
+    unsupportedParamsMiddleware(settings.config.unsupportedParams, CHAT_DROPS),
     validator('json', chatRequestBodySchema, (result, context) =>
       result.success ? undefined : rejectChatRequest(context, result.data)
     ),

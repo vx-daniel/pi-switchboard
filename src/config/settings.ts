@@ -38,6 +38,7 @@ export const SETTING_KEYS = [
   'stats',
   'consoleLog',
   'defaultReasoningEffort',
+  'unsupportedParams',
   'authToken',
   'publicModelIdMode',
   'modelExposureMode',
@@ -252,6 +253,15 @@ const SPECS: Readonly<Record<SettingKey, SettingSpec>> = {
     flag: '--default-reasoning-effort',
     env: 'PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'
   },
+  unsupportedParams: {
+    section: 'features',
+    label: 'Unsupported fields',
+    help: 'What a request field the proxy does not support gets: refuse answers a named 422; drop removes it, lists it in the response as x_pi.dropped_params and logs it. Fields whose loss would change the answer unseen (tools, response_format, n, logprobs, store) are refused either way.',
+    saved: (file) => file.unsupportedParams,
+    running: (config) => config.unsupportedParams,
+    flag: '--unsupported-params',
+    env: 'PI_SWITCHBOARD_UNSUPPORTED_PARAMS'
+  },
   authToken: {
     section: 'auth',
     label: 'Proxy auth',
@@ -394,7 +404,8 @@ const FLAG_SETTINGS = [
   'maxBodySizeMb',
   'upstreamTimeoutSec',
   'logLevel',
-  'defaultReasoningEffort'
+  'defaultReasoningEffort',
+  'unsupportedParams'
 ] as const satisfies readonly (keyof CliOverrides & SettingKey)[]
 
 /**
