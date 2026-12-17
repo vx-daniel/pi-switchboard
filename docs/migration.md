@@ -1,6 +1,6 @@
 # Upgrading
 
-## From 0.10.0 to the next release (unreleased)
+## From 0.10.0 to 0.11.0
 
 ### API changes
 
