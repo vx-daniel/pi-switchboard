@@ -1,6 +1,7 @@
 /**
  * The admin UI's Overview (#439): one window's totals from the stats file against the earlier
- * windows' average, its requests by outcome, and the latency of the requests still in memory.
+ * windows' average, its requests by outcome and its calls by login (#459), and the latency of the
+ * requests still in memory.
  *
  * @remarks
  * The comparison is with the same span of the earlier days (today so far against each earlier day
@@ -16,7 +17,7 @@ import { existsSync } from 'node:fs'
 
 import { finishedRequests } from '@proxy/server/active-requests'
 import { HTTP_BAD_REQUEST } from '@proxy/server/http-status'
-import type { OutcomeCount, OverviewTotals } from '@proxy/stats/overview-store'
+import type { LoginStats, OutcomeCount, OverviewTotals } from '@proxy/stats/overview-store'
 import { statsFilePath } from '@proxy/stats/recorder'
 import { type MinuteRange, openStatsStore, type StatsStore } from '@proxy/stats/store'
 import {
@@ -72,6 +73,8 @@ interface OverviewSnapshot {
   /** How many earlier windows the average is over. */
   readonly earlierWindows: number
   readonly outcomes: readonly OutcomeCount[]
+  /** The window's upstream calls, tokens and cost by login, most calls first. */
+  readonly logins: readonly LoginStats[]
   readonly latency: MemoryLatency | null
   /** Why the stats file could not be read, when it couldn't. */
   readonly reason?: string
@@ -214,7 +217,7 @@ function overviewSnapshot(
   window: StatsWindow,
   now: number
 ): OverviewSnapshot {
-  const none = { window, now: null, earlier: null, earlierWindows: 0, outcomes: [] }
+  const none = { window, now: null, earlier: null, earlierWindows: 0, outcomes: [], logins: [] }
   const latency = memoryLatency()
   if (!statsEnabled) return { ...none, stats: 'off', latency }
   const path = statsFilePath()
@@ -231,6 +234,7 @@ function overviewSnapshot(
         earlier: earlier.length === 0 ? null : figuresOf(averageOf(earlier)),
         earlierWindows: earlier.length,
         outcomes: store.outcomes(range),
+        logins: store.logins(range),
         latency
       }
     } finally {

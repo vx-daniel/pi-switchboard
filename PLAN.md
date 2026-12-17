@@ -2765,21 +2765,25 @@ default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
   in WAL mode, so a console can read while proxies in other processes write. The busy timeout is
   250 ms: `node:sqlite` waits synchronously, on the thread that serves requests, so a write that
   can't get the lock in time is dropped rather than stalling every request in flight. `PRAGMA
-  user_version` holds the schema version, now 4; a file from a newer proxy is refused with a
+  user_version` holds the schema version, now 5; a file from a newer proxy is refused with a
   message saying to upgrade, and an older one is migrated in place, keeping its rows
-  (`MIGRATIONS` in `store.ts`, each step adds a column `… DEFAULT 0` or a table, all in one
-  transaction with the new `user_version`). Version 2 (#299) added
-  `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`; version 4
-  (#403) added `job_minutes`.
+  (`MIGRATIONS` in `store.ts`, each step adds a column `… DEFAULT 0` or a table, or rebuilds a
+  table to change its key, all in one transaction with the new `user_version`). Version 2 (#299)
+  added `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`;
+  version 4 (#403) added `job_minutes`; version 5 (#459) keys `attempt_minutes` by login as well,
+  rebuilding the table (an old row keeps the login it recorded, which was right for a minute with
+  one login).
 - **Mixed versions.** An older proxy refuses a newer file, and then runs without stats (a
   warning, never a failed start). A pi package and a standalone binary (or an image) sharing one
   agent dir must therefore both be upgraded: once the newer one has migrated the file to
-  version 4, the older one records nothing.
+  version 5, the older one records nothing.
 - **Tables** (`store.ts`), each keyed by the minute: `request_minutes` (finished requests by
   alias, model, outcome and, for a rejected one, status, with total and longest duration, the
   total time to a stream's first event, and how many sent a `prompt_cache_key`: a count, never
   the key, which can be a conversation ID the client chose), `attempt_minutes` (#70's attempts,
-  failures, fallbacks, tokens and cost by alias and served model), `failure_minutes` (failed
+  failures, fallbacks, tokens and cost by alias, login and served model: its `provider` column is
+  the login, such as `groq-2`, and the model its base's canonical ID, so the per-model and
+  per-alias reads add the logins up), `failure_minutes` (failed
   attempts by model and class) and `project_minutes` (#366: each project's requests, failures,
   tokens and cost). Routes, counts and timings only: never message content, the
   request's `user`, or a credential. A rejected request's model is the name the client sent, so

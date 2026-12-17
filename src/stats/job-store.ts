@@ -14,7 +14,7 @@
 
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 
-import { numberOf, textOf } from '@proxy/stats/columns'
+import { type CallCounts, callCountsOf, numberOf, textOf } from '@proxy/stats/columns'
 
 /** What requests past the recorder's cap of distinct jobs a minute are filed under. */
 export const OTHER_JOB = '(other)'
@@ -56,25 +56,13 @@ ON CONFLICT (minute, job, login, model) DO UPDATE SET
   cost_usd = cost_usd + excluded.cost_usd`
 
 /** A job's numbers on one login and model. */
-export interface JobLoginStats {
+export interface JobLoginStats extends CallCounts {
   /** The login that served the calls: the served model's provider ID, such as `anthropic-2`. */
   readonly login: string
   /** The served model's canonical `provider/model-id`. */
   readonly model: string
-  /** Upstream calls. */
-  readonly attempts: number
-  /** Of those, how many failed. */
-  readonly failures: number
   /** Of the failures, how many were rate limits (`rate_limit`: a 429 or a usage limit). */
   readonly rateLimited: number
-  /** Times a request moved on from this login and model to the next in its chain. */
-  readonly fallbacks: number
-  /** Uncached input tokens. */
-  readonly inputTokens: number
-  readonly outputTokens: number
-  readonly cacheReadTokens: number
-  readonly cacheWriteTokens: number
-  readonly costUsd: number
 }
 
 /** One minute of one job on one login and model. */
@@ -147,15 +135,8 @@ export function jobUsageOf(db: DatabaseSync, job: string): JobUsage | undefined 
     logins: rows.map((row) => ({
       login: textOf(row, 'login'),
       model: textOf(row, 'model'),
-      attempts: numberOf(row, 'attempts'),
-      failures: numberOf(row, 'failures'),
-      rateLimited: numberOf(row, 'rate_limited'),
-      fallbacks: numberOf(row, 'fallbacks'),
-      inputTokens: numberOf(row, 'input'),
-      outputTokens: numberOf(row, 'output'),
-      cacheReadTokens: numberOf(row, 'cache_read'),
-      cacheWriteTokens: numberOf(row, 'cache_write'),
-      costUsd: numberOf(row, 'cost')
+      ...callCountsOf(row),
+      rateLimited: numberOf(row, 'rate_limited')
     }))
   }
 }
