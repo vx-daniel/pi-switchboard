@@ -216,6 +216,120 @@ export function translateToolChoiceForAnthropic(
   return { type: 'tool', name: toolChoice.function.name }
 }
 
+/** The forced tool's name for `response_format: { type: "json_object" }`, which names none. */
+const JSON_OBJECT_TOOL_NAME = 'json_object'
+
+/** The forced tool's description when the `json_schema` gives none. */
+const FORCED_TOOL_DESCRIPTION = 'Answer by calling this tool: its input is your whole answer.'
+
+/** A JSON answer's forced tool: its name, description and input schema (#519). */
+interface ForcedOutputTool {
+  readonly name: string
+  readonly description: string
+  /** The `json_schema`'s schema, or an open object for `json_object`. */
+  readonly inputSchema: Record<string, unknown>
+}
+
+/**
+ * The tool a JSON `response_format` is answered through on Anthropic (#519).
+ *
+ * @remarks
+ * Anthropic has no `response_format`. Its tool use is how a gateway asks it for JSON: one tool
+ * whose input schema is the answer's schema, forced with `tool_choice: { type: "tool", name }`.
+ * The schema goes as the client wrote it, without Anthropic's `strict`: its strict tool use
+ * refuses keywords such as `minimum`, which judge schemas use, so the model is asked for the
+ * schema rather than constrained to it.
+ *
+ * @param request - the validated chat request
+ * @returns the tool, or `undefined` when the request asks for no JSON (`text`, or no format)
+ */
+function forcedOutputTool(request: ChatCompletionRequest): ForcedOutputTool | undefined {
+  const format = request.response_format
+  if (format === undefined || format.type === 'text') return undefined
+  if (format.type === 'json_object') {
+    return {
+      name: JSON_OBJECT_TOOL_NAME,
+      description: FORCED_TOOL_DESCRIPTION,
+      inputSchema: { type: 'object' }
+    }
+  }
+  const { name, description, schema } = format.json_schema
+  return {
+    name,
+    description: description ?? FORCED_TOOL_DESCRIPTION,
+    inputSchema: schema ?? { type: 'object' }
+  }
+}
+
+/**
+ * The name of the forced tool that answers a request's JSON `response_format` on `api`, if any.
+ *
+ * @remarks
+ * The answer is that tool's call (`src/pi/structured-output.ts`), so the name says which call to
+ * read it from.
+ *
+ * @param api - the model's pi API
+ * @param request - the validated chat request
+ * @returns the tool's name on the Anthropic Messages API for a `json_object` or `json_schema`
+ *   format; `undefined` otherwise
+ */
+export function forcedOutputToolName(
+  api: string,
+  request: ChatCompletionRequest
+): string | undefined {
+  return ANTHROPIC_APIS.has(api) ? forcedOutputTool(request)?.name : undefined
+}
+
+/**
+ * How an API is asked for a JSON `response_format` (`json_object`, `json_schema`; #519).
+ *
+ * @remarks
+ * - `native`: the API takes it in its own field (chat completions' `response_format`, the
+ *   Responses API's `text.format`).
+ * - `forced-tool`: Anthropic, through a forced tool call ({@link forcedOutputToolName}).
+ * - `undefined`: the proxy has no way to ask the API for JSON (Google, Bedrock, Codex and the
+ *   rest), so the route refuses it with a named 422 rather than answer in free text.
+ *
+ * @param api - the model's pi API
+ * @returns how the format is sent, or `undefined` when it cannot be
+ */
+export function responseFormatSupport(api: string): 'native' | 'forced-tool' | undefined {
+  if (OPENAI_FULL_PASSTHROUGH_APIS.has(api) || OPENAI_RESPONSES_APIS.has(api)) return 'native'
+  if (ANTHROPIC_APIS.has(api)) return 'forced-tool'
+  return undefined
+}
+
+/**
+ * Builds the forced tool's `tools` and `tool_choice`: the one tool, called once.
+ *
+ * @param tool - the forced tool
+ * @returns `tools` and `tool_choice`, which replace pi's own: the route refuses client tools beside
+ *   a JSON `response_format` on Anthropic, so pi has none to send
+ */
+function forcedToolFields(tool: ForcedOutputTool): Record<string, unknown> {
+  return {
+    tools: [{ name: tool.name, description: tool.description, input_schema: tool.inputSchema }],
+    tool_choice: { type: 'tool', name: tool.name, disable_parallel_tool_use: true }
+  }
+}
+
+/**
+ * Builds Anthropic's `tool_choice` from the request's `tool_choice` and `parallel_tool_calls`.
+ *
+ * @param request - the validated chat request
+ * @returns `{ tool_choice }`, or nothing when the request sets neither
+ */
+function anthropicToolChoiceFields(request: ChatCompletionRequest): Record<string, unknown> {
+  const toolChoice = translateToolChoiceForAnthropic(request.tool_choice)
+  const disableParallel = request.parallel_tool_calls === false
+  if (toolChoice !== undefined) {
+    if (disableParallel) toolChoice['disable_parallel_tool_use'] = true
+    return { tool_choice: toolChoice }
+  }
+  // No explicit tool_choice but parallel disabled: set auto with flag
+  return disableParallel ? { tool_choice: { type: 'auto', disable_parallel_tool_use: true } } : {}
+}
+
 /**
  * Collects Anthropic-format fields translated from the OpenAI request.
  *
@@ -226,11 +340,14 @@ export function translateToolChoiceForAnthropic(
  * - `tool_choice` → Anthropic's `tool_choice` ({@link translateToolChoiceForAnthropic})
  * - `parallel_tool_calls: false` → `disable_parallel_tool_use: true` on `tool_choice` (with
  *   `{ type: "auto" }` when the request sets no `tool_choice`)
+ * - `response_format` `json_object` or `json_schema` → the forced tool and its `tool_choice`
+ *   (#519, {@link forcedToolFields}); `text` is Anthropic's own answer, so nothing is sent for it.
+ *   The route refuses such a request with client tools, a `tool_choice` or thinking on.
  *
  * `user` is not here: it goes to pi as `metadata.user_id`, set in `buildStreamOptions`.
  *
  * Skipped silently, as Anthropic has no equivalent: seed, frequency_penalty, presence_penalty,
- * response_format, prediction, metadata (arbitrary keys).
+ * prediction, metadata (arbitrary keys).
  *
  * Exported for unit tests.
  *
@@ -242,36 +359,22 @@ export function collectAnthropicPayloadFields(
   request: ChatCompletionRequest
 ): Record<string, unknown> | undefined {
   const fields: Record<string, unknown> = {}
-  let hasFields = false
 
   if (request.top_p !== undefined) {
     fields['top_p'] = request.top_p
-    hasFields = true
   }
 
   if (request.stop !== undefined) {
-    const sequences = Array.isArray(request.stop) ? request.stop : [request.stop]
-    fields['stop_sequences'] = sequences
-    hasFields = true
+    fields['stop_sequences'] = Array.isArray(request.stop) ? request.stop : [request.stop]
   }
 
-  // Build tool_choice with optional disable_parallel_tool_use
-  const toolChoice = translateToolChoiceForAnthropic(request.tool_choice)
-  const disableParallel = request.parallel_tool_calls === false
+  const forced = forcedOutputTool(request)
+  Object.assign(
+    fields,
+    forced === undefined ? anthropicToolChoiceFields(request) : forcedToolFields(forced)
+  )
 
-  if (toolChoice !== undefined) {
-    if (disableParallel) {
-      toolChoice['disable_parallel_tool_use'] = true
-    }
-    fields['tool_choice'] = toolChoice
-    hasFields = true
-  } else if (disableParallel) {
-    // No explicit tool_choice but parallel disabled: set auto with flag
-    fields['tool_choice'] = { type: 'auto', disable_parallel_tool_use: true }
-    hasFields = true
-  }
-
-  return hasFields ? fields : undefined
+  return Object.keys(fields).length > 0 ? fields : undefined
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +424,8 @@ function translateToolChoiceForGoogle(
  * sets none of the generation keys, but sets `toolConfig.functionCallingConfig.mode` whenever the
  * request has tools (the proxy passes it no `toolChoice`), so `tool_choice` replaces that mode.
  *
- * Skipped silently: response_format, metadata, prediction, parallel_tool_calls, user.
+ * Skipped silently: metadata, prediction, parallel_tool_calls, user. A JSON `response_format` is
+ * refused before this runs (`src/server/json-output.ts`, #519), as Google has no way to be asked.
  *
  * Exported for unit tests.
  *
@@ -425,8 +529,9 @@ function translateToolChoiceForInteractions(
  * - stop → `generation_config.stop_sequences` (always an array)
  * - seed → `generation_config.seed`
  *
- * Skipped, as the API has no equivalent: top_p, frequency_penalty, presence_penalty,
- * response_format, user, metadata, prediction, parallel_tool_calls.
+ * Skipped, as the API has no equivalent: top_p, frequency_penalty, presence_penalty, user,
+ * metadata, prediction, parallel_tool_calls. A JSON `response_format` is refused before this runs
+ * (`src/server/json-output.ts`, #519).
  *
  * Exported for unit tests.
  *

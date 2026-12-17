@@ -60,6 +60,8 @@ import {
   STORE_UNREACHABLE
 } from '@proxy/server/errors'
 import { type FailedAnswer, failureClass, logFallback } from '@proxy/server/failure-class'
+import { HTTP_UNPROCESSABLE_ENTITY } from '@proxy/server/http-status'
+import { jsonOutputRefusal } from '@proxy/server/json-output'
 import { attemptOf, recordCooldown, skipCooling } from '@proxy/server/route-cooldowns'
 import { nextFor, type RouteHops } from '@proxy/server/route-hops'
 import type { ChatRoute } from '@proxy/server/route-plan'
@@ -492,6 +494,20 @@ async function runAttempt(
   job: DispatchJob,
   step: AttemptStep
 ): Promise<{ outcome: AttemptOutcome; captured: FailedResponse | undefined }> {
+  // A JSON response_format this candidate cannot answer is refused with a named 422, before any
+  // call: a fallback chain never answers it with a model that would answer it as free text (#519).
+  const refusal = jsonOutputRefusal(job.request, candidate, job.defaultReasoningEffort)
+  if (refusal !== undefined) {
+    chatLogger.warn('Rejected chat request: {reason}', {
+      reason: refusal.error.message,
+      model: candidate.canonicalId
+    })
+    const outcome: AttemptOutcome = {
+      kind: 'final',
+      response: honoContext.json(refusal, HTTP_UNPROCESSABLE_ENTITY)
+    }
+    return { outcome, captured: undefined }
+  }
   chatLogger.debug('Dispatching {model} as {mode}', {
     model: candidate.canonicalId,
     mode: job.request.stream === true ? 'stream' : 'complete',

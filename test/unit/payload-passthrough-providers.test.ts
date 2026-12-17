@@ -39,9 +39,9 @@ describe('collectAnthropicPayloadFields', () => {
     expect(fields?.['stop_sequences']).toEqual(['END', 'STOP'])
   })
 
-  // Catches an Anthropic translation that leaks an unsupported field (seed, penalties,
-  // response_format, prediction, arbitrary metadata) into the request, which Anthropic rejects:
-  // with every passthrough field set, only the translated fields may come out.
+  // Catches an Anthropic translation that leaks an unsupported field (seed, penalties, prediction,
+  // arbitrary metadata) into the request, which Anthropic rejects: with every passthrough field
+  // set, only the translated fields may come out.
   test('sends only translated fields when every passthrough field is set', () => {
     const fields = collectAnthropicPayloadFields(
       minimalRequest({
@@ -54,7 +54,6 @@ describe('collectAnthropicPayloadFields', () => {
         frequency_penalty: 0.5,
         presence_penalty: 0.5,
         metadata: { task: 'test', chat_id: 'abc' },
-        response_format: { type: 'json_object' },
         prediction: { type: 'content', content: 'test' }
       })
     )
@@ -73,11 +72,52 @@ describe('collectAnthropicPayloadFields', () => {
         frequency_penalty: 0.5,
         presence_penalty: 0.5,
         metadata: { task: 'test', chat_id: 'abc' },
-        response_format: { type: 'json_object' },
         prediction: { type: 'content', content: 'test' }
       })
     )
     expect(fields).toBeUndefined()
+  })
+
+  // Catches a json_schema response_format left out of Anthropic's payload: Anthropic has no field
+  // for it, so the schema goes as the input schema of one tool the call is forced onto (#519).
+  test('json_schema: the schema is the forced tool, and its call is forced', () => {
+    const schema = { type: 'object', properties: { score: { type: 'number', minimum: 0 } } }
+    const fields = collectAnthropicPayloadFields(
+      minimalRequest({
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'judgement', description: 'A score', schema, strict: true }
+        }
+      })
+    )
+    expect(fields).toEqual({
+      tools: [{ name: 'judgement', description: 'A score', input_schema: schema }],
+      tool_choice: { type: 'tool', name: 'judgement', disable_parallel_tool_use: true }
+    })
+  })
+
+  // Catches a json_object format given a schema or a name it does not have: the tool is open.
+  test('json_object: an open object tool, forced', () => {
+    const fields = collectAnthropicPayloadFields(
+      minimalRequest({ response_format: { type: 'json_object' } })
+    )
+    expect(fields).toEqual({
+      tools: [
+        {
+          name: 'json_object',
+          description: expect.any(String),
+          input_schema: { type: 'object' }
+        }
+      ],
+      tool_choice: { type: 'tool', name: 'json_object', disable_parallel_tool_use: true }
+    })
+  })
+
+  // Catches a `text` format being forced into a tool: text is Anthropic's own answer.
+  test('text: nothing is sent for the format', () => {
+    expect(
+      collectAnthropicPayloadFields(minimalRequest({ response_format: { type: 'text' } }))
+    ).toBeUndefined()
   })
 })
 
