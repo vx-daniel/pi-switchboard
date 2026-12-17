@@ -281,6 +281,9 @@ describe('normalizeConfig', () => {
       normalizeConfig({ routing: { logins: { fallbackOn: ['auth', 'unavailable'] } } }).routing
         .logins.fallbackOn
     ).toEqual(['auth', 'unavailable'])
+    // A model's logins share its context window, so an overflow never moves between them (#504).
+    const overflow = { routing: { logins: { fallbackOn: ['auth', 'context_overflow'] } } }
+    expect(normalizeConfig(overflow).routing.logins.fallbackOn).toEqual(['rate_limit'])
   })
 
   // Catches an invalid login order or disabled list stopping the proxy, kept as written (a

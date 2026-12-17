@@ -21,7 +21,8 @@ export const FAILURE_CLASSES = [
   'timeout',
   'auth',
   'refused',
-  'upstream_error'
+  'upstream_error',
+  'context_overflow'
 ] as const
 
 /** The chat outcomes, and `fallback`, that a status filter can name. */

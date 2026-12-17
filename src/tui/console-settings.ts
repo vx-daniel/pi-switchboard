@@ -16,7 +16,7 @@ import { getLogLevels } from '@logtape/logtape'
 import { recordConsoleChange } from '@proxy/activity/trail'
 import { isLoopbackHost } from '@proxy/config/hosts'
 import {
-  FailureClassSchema,
+  LoginFailureClassSchema,
   configFileProblem,
   describeConfigFileProblem,
   getConfigPath,
@@ -514,7 +514,7 @@ const EDITS: Readonly<Record<Exclude<ConsoleSettingKey, 'authToken'>, SettingEdi
     const fallbackOn = await tickList(
       editor.screens,
       "Move a request to the provider's next login on",
-      FailureClassSchema.options,
+      LoginFailureClassSchema.options,
       file.routing.logins.fallbackOn
     )
     return fallbackOn === undefined

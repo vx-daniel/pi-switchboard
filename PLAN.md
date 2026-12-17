@@ -394,7 +394,8 @@ A string alias, and a request that names a model, never fall back.
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
 | 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
-| 400 | none: never falls back |
+| 400 `context_length_exceeded` (a context overflow, a provider 413 included, #40) | `context_overflow` (#504): between models only; `routing.logins.fallbackOn` cannot name it (`LoginFailureClassSchema`), as a model's logins share its window. Starts no cooldown |
+| any other 400 | none: never falls back |
 
   When the class is named and a target is left, the chain moves on. Otherwise the failure is
   answered exactly as on the single-model path, including after the last target. A client that
@@ -822,7 +823,8 @@ names in `X-Switchboard-Job`.
   - `requests`: each attempt on the model, first or fallback, including a credential refusal
     (an `auth` attempt in `x_pi.attempts`). A cooldown skip is not a request.
   - `failures` and `failuresByClass`: an attempt that failed before its answer started, by its
-    class (`failureClass`). A 400 has no class, so it counts in `failures` only. A stream that ends
+    class (`failureClass`). A 400 other than a context overflow (`context_overflow`, #504) has no
+    class, so it counts in `failures` only. A stream that ends
     with an error event after it started counts too, though the chain could not move on; it counts
     once however its relay ends (`streamFailureCounter`), as an error event and a throw out of the
     relay could both end the same stream. An attempt the client left is a request, not a failure.
@@ -1945,7 +1947,8 @@ message, which recognizes overflow wording from about 15 providers (Anthropic, O
 Bedrock, Mistral, OpenRouter, …), before the status mapping. Since pi 1.4.0 it also counts any
 provider 413 as an overflow, whatever the body says (GitHub Copilot answers a too-large request
 with `413 failed to parse request`), so a 413 is a `400 context_length_exceeded`, not a 502, and
-no longer moves a chain whose `fallbackOn` names `upstream_error` (a 400 has no failure class). A
+no longer moves a chain whose `fallbackOn` names `upstream_error`: an overflow is the
+`context_overflow` class, which moves only a chain that names it (#504). A
 reported status other than 400 or 413 rules it out, so a 429 that says "too many tokens" stays a
 rate limit. A provider that accepts an over-long prompt and answers anyway (input beyond the
 context window, or a `length` stop with no output) is not an error: the answer goes to the client
