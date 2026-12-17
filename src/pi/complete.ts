@@ -27,14 +27,17 @@ import { canonicalModelId } from '@proxy/pi/model-id'
 import {
   ANTHROPIC_APIS,
   collectPayloadFields,
+  forcedOutputToolName,
   passthroughStrategy,
   payloadPatcher
 } from '@proxy/pi/payload-fields'
 import { observingFetch } from '@proxy/pi/quota'
 import { getRuntime } from '@proxy/pi/registry'
 import { capturingFetch, capturingResponseHook, type FailedResponse } from '@proxy/pi/reset-time'
+import { structuredEvents, structuredMessage } from '@proxy/pi/structured-output'
 import { isAnthropicModel, upstreamTemperature } from '@proxy/pi/temperature'
 import { relayUpstreamActivity, startUpstreamIdleTimeout } from '@proxy/pi/upstream-idle'
+import { startingWith } from '@proxy/utils/async-iterables'
 import { errorMessage, isRecord } from '@proxy/utils/guards'
 
 /** Logger for upstream calls. */
@@ -679,10 +682,23 @@ export async function piComplete(
   request: ChatCompletionRequest,
   options: CompletionOptions
 ): Promise<AssistantMessage> {
-  const input: UpstreamInput = { model, context, request, options }
+  const message = await completeCall({ model, context, request, options })
+  const toolName = forcedOutputToolName(model.api, request)
+  return toolName === undefined ? message : structuredMessage(message, toolName)
+}
+
+/**
+ * Runs one non-streaming upstream call, once more without the client's `prompt_cache_breakpoint`s
+ * when the model refuses them (#163, {@link retryWithoutBreakpoints}).
+ *
+ * @param input - the model, pi context, request and per-request options
+ * @returns the final assistant message, as pi reports it
+ * @throws whatever opening the upstream call throws
+ */
+async function completeCall(input: UpstreamInput): Promise<AssistantMessage> {
   const message = await (await openUpstream(input, false)).result()
-  if (options.signal?.aborted === true) return message
-  if (!retryWithoutBreakpoints(model, request.messages, message)) return message
+  if (input.options.signal?.aborted === true) return message
+  if (!retryWithoutBreakpoints(input.model, input.request.messages, message)) return message
   return (await openUpstream(input, false)).result()
 }
 
@@ -737,5 +753,11 @@ export async function piStream(
     retryWithoutBreakpoints(model, request.messages, started.first.value.error)
   // A refused stream is finished: pi ends it with the error event, `first` here, so there is
   // nothing left to drain or close before the retry replaces it.
-  return refused ? startStream(input) : started
+  const current = refused ? await startStream(input) : started
+  const toolName = forcedOutputToolName(model.api, request)
+  if (toolName === undefined) return current
+  // A JSON answer's events, the first read here so the caller's first is already the answer's.
+  const events = structuredEvents(startingWith(current.first, current.events), toolName)
+  const iterator = events[Symbol.asyncIterator]()
+  return { first: await iterator.next(), events: iterator }
 }

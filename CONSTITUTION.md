@@ -1,23 +1,29 @@
 <!--
 Sync Impact Report
-Version change: 3.19.0 → 3.20.0 (MINOR)
-Rationale: #507. Clients that send fields by habit (`logit_bias`, a `cache_control` on every
-message, the Responses API's `service_tier`) fail on every request against a proxy that refuses
-each unsupported field, where gateways such as LiteLLM let the operator drop them. An operator may
-now set `unsupportedParams: "drop"`: a field the proxy would refuse as unsupported or unknown is
-removed instead, and reported in `x_pi.dropped_params` and the log, so it is never silent. Fields
-whose loss would change the answer without the client knowing, and state the proxy does not keep,
-stay refused; a malformed value stays a `400`. Off by default (`refuse`), so a proxy that does not
-set it keeps the 3.19.0 rule unchanged.
+Version change: 3.20.0 → 3.21.0 (MINOR)
+Rationale: #519, #520. A JSON `response_format` (`json_object`, `json_schema`) was a listed drop
+where an API has no equivalent, so a judge asking an Anthropic model for a schema got free text in
+a `200` and could not parse it. Unlike the other passthrough fields, it asks for output the client
+parses, so dropping it changes the answer without the client knowing, which principle I forbids.
+It now reaches every API that can be asked in that API's own way (Anthropic as a forced tool call,
+Google as `responseMimeType` and `responseJsonSchema`, Codex as `text.format`), a model that can
+never be asked is passed over in a route, and a request no model in its route can answer as asked
+is a named `422`. The risk, accepted: a client that sent a JSON format to an API that can't be
+asked (Bedrock, Google's Interactions API) gets a `422` where it got free text. `text` stays the
+default everywhere.
 MINOR: materially expanded guidance; no principle removed.
 Modified sections:
-- Principle I: the operator's drop setting, as an exception to "unsupported parameters MUST fail"
-  and to the listed drops, with the fields it never drops
+- Principle I: `response_format` leaves the passthrough drop list for its JSON types
 Templates requiring updates:
 - ✅ AGENTS.md: the "Reject unsupported parameters clearly" core constraint
-- ✅ PLAN.md "Unknown field policy": the drop setting
-- ✅ docs/api.md, docs/configuration.md
+- ✅ PLAN.md: the per-API payload tables
+- ✅ docs/api.md, docs/migration.md
 Follow-up TODOs: none.
+
+3.20.0 (2026-12-16): #507. An operator may set `unsupportedParams: "drop"`: a field the proxy
+would refuse as unsupported or unknown is removed instead, and reported in `x_pi.dropped_params`
+and the log. Fields whose loss would change the answer without the client knowing stay refused;
+a malformed value stays a `400`. Off by default. MINOR.
 
 3.19.0 (2026-12-09): #484. An operator may turn on, from the config file or the environment only,
 one admin action that touches a credential: an editor logs an existing account (OAuth) login in
@@ -165,7 +171,7 @@ Exceptions: a request field MAY be dropped instead of rejected only where it is 
 - `temperature` where it cannot reach the provider, both logged (the first per model at `info`, later ones at `debug`):
   - Codex (`openai-codex-responses`): the Codex backend refuses any request that carries it, and widely used clients send one on every request, so a `422` would make every Codex model unusable from them (#49, #80). The proxy drops it. Documented in `PLAN.md`'s Codex table and in `README.md`.
   - Claude (`anthropic-messages`): pi's adapter leaves it out on models whose pi catalog entry clears `supportsTemperature` or sets `supportsMidConvoEffort` (Claude 4.7 and later, which refuse a temperature below 1), and whenever thinking is on (#147). The proxy gives pi such a model without mid-conversation effort (#397) and with `supportsTemperature` cleared, so the rule holds. The proxy still passes it to pi and logs that it does not reach Claude. Documented in `PLAN.md`'s Anthropic table and in `README.md`.
-- Passthrough fields a provider has no equivalent for (#81): `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`, `response_format`, `tool_choice`, `parallel_tool_calls`, `metadata` and `prediction` reach each API verbatim or translated where it has an equivalent, and are dropped where it has none. Clients commonly send one parameter set to every model, and rejecting per API would break them. The per-API tables in `PLAN.md` ("API-aware payload translation") list exactly what each API receives, and `README.md` says fields without an equivalent are skipped; a change to what an API receives updates those tables.
+- Passthrough fields a provider has no equivalent for (#81): `stop`, `user`, `top_p`, `frequency_penalty`, `presence_penalty`, `seed`, `response_format` of type `text`, `tool_choice`, `parallel_tool_calls`, `metadata` and `prediction` reach each API verbatim or translated where it has an equivalent, and are dropped where it has none. Clients commonly send one parameter set to every model, and rejecting per API would break them. A JSON `response_format` (`json_object`, `json_schema`) is not among them (#519, #520): it asks for output the client parses, so answering it in free text changes the answer without the client knowing. It reaches each API that can be asked in that API's way; a model that can never be asked (its API has none, or it cannot run without thinking where JSON needs thinking off) is passed over in a route; and a request no model in its route can answer as asked, or that keeps its first model from answering (client tools, or thinking left on), is refused with a named `422` that says what to change. The per-API tables in `PLAN.md` ("API-aware payload translation") list exactly what each API receives, and `README.md` says fields without an equivalent are skipped; a change to what an API receives updates those tables.
 - `prompt_cache_breakpoint` on content parts (#149): forwarded to OpenAI's own chat completions and Responses (`api.openai.com`), which use it, and dropped for every other API. pi rebuilds each provider's request: Codex's system prompt is a plain `instructions` string with no part to carry it, and an OpenAI-compatible server may refuse a field it does not know. It only affects caching, never the answer, and docker-agent sends it on every `gpt-*` request, so a `422` would break it. A model there that refuses it with a 400 naming the field (the ChatGPT-subscription models, #163) gets the request once more without it, and is remembered for the life of the process; the first refusal per model is logged at `info`. Each other drop is logged at `debug`, and `PLAN.md` ("Prompt cache breakpoints") and `README.md` document where it goes.
 - `name` on a message and `detail` on an `image_url` (#146): OpenAI fields pi has no equivalent for, a participant name and an image detail level. Clients send them routinely, so a `422` would break them. They are accepted and dropped, each drop logged at `debug` by count, and `README.md` and `PLAN.md` ("Unknown field policy") say so. Every other field inside a message is accepted only as declared, and any other key is refused with a named `422`.
 - `reasoning_effort` on a model that pi sends no effort to (#422): pi's Bedrock Converse adapter sends a model that is neither Claude nor GPT an effort only as its `thinkingLevelMap` names the level, and Amazon Ergo, Nova, Grok and others on Bedrock have none. Widely used clients send one effort on every request, so a `422` would make every such model unusable from them. The proxy drops it, logs the drop (the first per model at `info`, later ones at `debug`), and reports it as `x_pi.reasoning_effort: { "requested": …, "applied": null }`; `GET /v1/switchboard/models` lists no effort for such a model. Documented in `PLAN.md` and `docs/api.md`.
@@ -295,4 +301,4 @@ Compliance review expectations:
 - Any change to stable routes, auth semantics, model resolution, validation rules, or security defaults MUST explicitly call out the affected principle(s).
 - If implementation and docs disagree, the implementation MUST be corrected or the docs amended before release.
 
-**Version**: 3.20.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-16
+**Version**: 3.21.0 | **Ratified**: 2026-03-31 | **Last Amended**: 2026-12-17

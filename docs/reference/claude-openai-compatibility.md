@@ -43,7 +43,7 @@ How each proxy-side claim is backed:
 | `parallel_tool_calls` | supported | `false` becomes `disable_parallel_tool_use: true` on `tool_choice` (PLAN, Anthropic table) |
 | `tool_choice` | supported; forced (`required` or named) is an error on Opus 5.5, Sonnet 5.5, Fable 5.1 and Mythos 5.1 | translated: `auto`/`none` → `{type}`, `required` → `{type: "any"}`, named → `{type: "tool", name}` (PLAN). On Opus 5.5 `required` and a named function answer **400** `upstream_invalid_request`, and `auto` answers 200; on Haiku 4.5 `required` answers 200 (live) (#147) |
 | `reasoning_effort` | ignored | pi's thinking level, clamped (#43, test) |
-| `response_format` | ignored | accepted; skipped for Anthropic (PLAN, listed drop) |
+| `response_format` | ignored | `json_schema` and `json_object` on Anthropic: a forced tool call, answered as bare JSON (#519); a 422 where the request keeps it from being asked (client tools, thinking on) or the model can never be asked (#520) |
 | `metadata` | ignored | accepted; skipped for Anthropic, which takes only `user_id` (PLAN, listed drop) |
 | `user` | ignored | sent as `metadata.user_id` (#48, test) |
 | `seed`, `presence_penalty`, `frequency_penalty`, `prediction` | ignored | accepted; skipped for Anthropic (PLAN, listed drops) |
