@@ -200,7 +200,7 @@ function addRouteEvent(pending: Pending, event: RouteEvent, now: number): void {
   if (event.kind === 'cleared') return
   const minute = Math.floor(now / MS_PER_MINUTE)
   const alias = event.key.alias ?? ''
-  const id = JSON.stringify([minute, alias, event.key.model])
+  const id = JSON.stringify([minute, alias, event.key.provider, event.key.model])
   const row = pending.attempts.get(id) ?? {
     minute,
     alias,
@@ -221,7 +221,8 @@ function addRouteEvent(pending: Pending, event: RouteEvent, now: number): void {
   else if (event.kind === 'usage') addSpend(row, event.usage)
   else {
     row.failures += 1
-    // A failure with no class (a 400) is counted on the route but has no class row.
+    // A failure with no class (a 400 other than a context overflow) is counted on the route but
+    // has no class row.
     if (event.failure !== undefined) addFailure(pending, minute, event.key.model, event.failure)
   }
 }

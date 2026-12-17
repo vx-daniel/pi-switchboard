@@ -20,8 +20,12 @@ const DAY = 1440
 
 let agentDir: FixtureAgentDir
 
-/** The test's clock: half past midnight today, so "today so far" is half an hour. */
-const NOW = new Date().setHours(0, 30, 0, 0)
+/**
+ * The test's clock: half past midnight yesterday, so "today so far" is half an hour. Never today:
+ * between midnight and 00:30 that would be ahead of the real clock, past the test session's
+ * expiry (a minute from the real now), and every request would answer `not_signed_in` (#513).
+ */
+const NOW = new Date(new Date().setDate(new Date().getDate() - 1)).setHours(0, 30, 0, 0)
 
 /**
  * One minute's finished requests on one route.
@@ -90,7 +94,11 @@ beforeAll(async () => {
       requestsAt(today - 2 * DAY, 'ok', 4)
     ],
     attempts: [
-      attemptsAt(today, { fallbacks: 1, inputTokens: 100, cacheReadTokens: 300, costUsd: 0.5 })
+      attemptsAt(today, { fallbacks: 1, inputTokens: 100, cacheReadTokens: 300, costUsd: 0.5 }),
+      // A second login of the same provider on the same model in the same minute (#459).
+      attemptsAt(today, { provider: 'alpha-2', attempts: 3, failures: 1, costUsd: 0.25 }),
+      // Yesterday's calls are no part of today's logins.
+      attemptsAt(today - DAY, { attempts: 9 })
     ],
     failures: [],
     projects: [],
@@ -140,6 +148,19 @@ describe('the overview', () => {
         { outcome: 'ok', requests: 4 },
         { outcome: 'rejected', requests: 2 },
         { outcome: 'failed', requests: 1 }
+      ]
+    })
+  })
+
+  // Catches the window's calls by login missing from the answer, two logins of one model merged,
+  // or calls outside the window counted (#459).
+  test("gives the window's calls, failures and cost by login", async () => {
+    const { body } = await overview('today')
+
+    expect(body).toMatchObject({
+      logins: [
+        expect.objectContaining({ login: 'alpha-2', attempts: 3, failures: 1, costUsd: 0.25 }),
+        expect.objectContaining({ login: 'alpha', attempts: 0, fallbacks: 1, costUsd: 0.5 })
       ]
     })
   })

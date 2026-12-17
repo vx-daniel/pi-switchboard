@@ -148,7 +148,8 @@ export function modelsViewData(status: ModelsStatus | undefined): ModelsData {
       : {
           routing: {
             reserve: file.routing.reserve,
-            loginFallbackOn: file.routing.logins.fallbackOn
+            loginFallbackOn: file.routing.logins.fallbackOn,
+            loginStrategy: file.routing.logins.strategy
           }
         })
   }

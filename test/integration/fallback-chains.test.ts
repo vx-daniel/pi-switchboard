@@ -30,6 +30,16 @@ const MOCK_KEY = 'notarealsecret-mock-provider-key'
 const RATE_LIMITED = httpError(429, {
   error: { message: 'Rate limit reached', type: 'rate_limit_error' }
 })
+/** A context overflow as OpenAI sends it: a 400 naming the context length. */
+const OVERFLOWED = httpError(400, {
+  error: {
+    message:
+      "This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens. Please reduce the length of the messages.",
+    type: 'invalid_request_error',
+    param: 'messages',
+    code: 'context_length_exceeded'
+  }
+})
 
 let mock: MockProvider
 let agentDir: FixtureAgentDir
@@ -39,6 +49,9 @@ beforeAll(async () => {
   mock = await startMockProvider({
     'limited-mock': RATE_LIMITED,
     'limited2-mock': RATE_LIMITED,
+    'long-mock': OVERFLOWED,
+    'long2-mock': OVERFLOWED,
+    'toolarge-mock': httpError(413, { error: { message: 'failed to parse request' } }),
     'busy-mock': httpError(503, { error: { message: 'Overloaded', type: 'server_error' } }),
     'silent-mock': silent(),
     'invalid-mock': httpError(400, {
@@ -63,6 +76,9 @@ beforeAll(async () => {
         alpha: provider([
           { id: 'limited-mock' },
           { id: 'limited2-mock' },
+          { id: 'long-mock' },
+          { id: 'long2-mock' },
+          { id: 'toolarge-mock' },
           { id: 'busy-mock' },
           { id: 'silent-mock' },
           { id: 'invalid-mock' },
@@ -217,6 +233,50 @@ describe('a fallback chain moves on', () => {
     })
   })
 
+  // Catches a context overflow answered although the alias names `context_overflow` and a later
+  // model could take the request (#504), the hop hidden from the client, or the overflow cooling
+  // the model: an overflow is the request's, so the next request calls the first model again.
+  test.each([
+    ['non-streamed', false],
+    ['streamed', true]
+  ])(
+    '%s: past a model whose context window the request overflows, when the alias names context_overflow',
+    async (_mode, stream) => {
+      setChain({
+        targets: ['alpha/long-mock', 'beta/answer-mock'],
+        fallbackOn: ['context_overflow']
+      })
+
+      const answer = await ask('chain', { stream })
+
+      expect(answer.status).toBe(200)
+      expect(answer.upstream).toEqual(['long-mock', 'answer-mock'])
+      for (const fields of xPi(answer.text, stream)) {
+        expect(fields).toMatchObject({
+          attempts: [{ model: 'alpha/long-mock', reason: 'context_overflow' }]
+        })
+      }
+      expect((await ask('chain', { stream })).upstream).toEqual(['long-mock', 'answer-mock'])
+    }
+  )
+
+  // Catches a provider's 413 (GitHub Copilot's answer to a request too large) left out of the
+  // class: it is answered as an overflow (#40), so it moves on as one.
+  test('past a model that answers 413, when the alias names context_overflow', async () => {
+    setChain({
+      targets: ['alpha/toolarge-mock', 'beta/answer-mock'],
+      fallbackOn: ['context_overflow']
+    })
+
+    const answer = await ask('chain')
+
+    expect(answer.status).toBe(200)
+    expect(answer.upstream).toEqual(['toolarge-mock', 'answer-mock'])
+    expect(xPi(answer.text, false)[0]).toMatchObject({
+      attempts: [{ model: 'alpha/toolarge-mock', reason: 'context_overflow' }]
+    })
+  })
+
   // Catches the idle timeout ending the chain although the alias names `timeout`: a provider that
   // never answers is abandoned at the timeout, and the next one answers.
   test('past a model that never answers, when the alias names timeout', async () => {
@@ -244,18 +304,47 @@ describe('a fallback chain stops', () => {
     expect(answer.upstream).toEqual(['limited-mock'])
   })
 
-  // Catches a client error retried on another model: a 400 is the request's own fault, so it is
-  // answered at once even with every class named.
+  // Catches a client error retried on another model: a 400 other than a context overflow is the
+  // request's own fault, so it is answered at once even with every class named.
   test('on a 400, whatever the alias names', async () => {
     setChain({
       targets: ['alpha/invalid-mock', 'beta/answer-mock'],
-      fallbackOn: ['rate_limit', 'unavailable', 'timeout', 'auth', 'refused', 'upstream_error']
+      fallbackOn: [
+        'rate_limit',
+        'unavailable',
+        'timeout',
+        'auth',
+        'refused',
+        'upstream_error',
+        'context_overflow'
+      ]
     })
 
     const answer = await ask('chain')
 
     expect(answer.status).toBe(400)
     expect(answer.upstream).toEqual(['invalid-mock'])
+  })
+
+  // Catches an overflow moving on although the alias doesn't name it (principle VI): the client
+  // gets OpenAI's `context_length_exceeded`, which agent clients compact on (#40), and an overflow
+  // on the last model is answered the same way.
+  test.each([
+    ['not named', ['alpha/long-mock', 'beta/answer-mock'], ['rate_limit'], ['long-mock']],
+    [
+      'named, on the last model',
+      ['alpha/long-mock', 'alpha/long2-mock'],
+      ['context_overflow'],
+      ['long-mock', 'long2-mock']
+    ]
+  ] as const)('on a context overflow %s', async (_case, targets, fallbackOn, upstream) => {
+    setChain({ targets, fallbackOn })
+
+    const answer = await ask('chain')
+
+    expect(answer.status).toBe(400)
+    expect(answer.text).toContain('"code":"context_length_exceeded"')
+    expect(answer.upstream).toEqual(upstream)
   })
 
   // Catches a second model called after the first one's stream started: the client already has

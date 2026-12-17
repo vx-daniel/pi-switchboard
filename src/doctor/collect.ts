@@ -23,11 +23,11 @@ import {
   type ServerConfig,
   UnusableProxyAuthError
 } from '@proxy/config/env'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import {
   aliasFallbackOn,
   configFileProblem,
   describeConfigFileProblem,
-  isLoopbackHost,
   loadConfigFromFile
 } from '@proxy/config/schema'
 import { budgetFindings } from '@proxy/doctor/budget-findings'

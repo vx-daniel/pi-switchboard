@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Account, Overview, OverviewFigures, Usage } from '@proxy/admin/web/api'
+import type { Overview, OverviewFigures, Usage } from '@proxy/admin/web/api'
 import { dollars, duration, percent, tokens } from '@proxy/admin/web/format'
 import type { IconName } from '@proxy/admin/web/icons'
 import type { FigureLook, Tone } from '@proxy/admin/web/kit'
@@ -277,14 +277,13 @@ export interface ShareRow {
 export interface BreakdownSources {
   readonly overview: Overview
   readonly usage: Usage | undefined
-  readonly accounts: readonly Account[] | undefined
 }
 
 /**
  * Builds the breakdown's rows by one dimension, most first.
  *
  * @param by - the dimension
- * @param sources - the overview, the window's stats and the logins
+ * @param sources - the overview and the window's stats
  * @returns the rows
  */
 export function breakdownOf(by: Dimension, sources: BreakdownSources): ShareRow[] {
@@ -313,15 +312,12 @@ export function breakdownOf(by: Dimension, sources: BreakdownSources): ShareRow[
         href: requests(`model=${row.model}`)
       }))
     case 'login':
-      return (sources.accounts ?? [])
-        .map((account) => ({
-          label: account.provider,
-          count: account.traffic?.tried ?? 0,
-          costUsd: undefined,
-          href: pageHash('accounts')
-        }))
-        .filter((row) => row.count > 0)
-        .toSorted((left, right) => right.count - left.count)
+      return sources.overview.logins.map((row) => ({
+        label: row.login,
+        count: row.attempts,
+        costUsd: row.costUsd,
+        href: pageHash('accounts', row.login)
+      }))
     case 'project':
     default:
       return (usage?.projects ?? []).map((row) => ({
@@ -338,7 +334,6 @@ export const DIMENSION_NOTES: Readonly<Record<Dimension, string>> = {
   outcome: 'requests by how they ended, rejected ones included · from the stats file',
   alias: 'requests by the alias they named · cost est',
   model: 'requests by the model that served them · cost est',
-  login:
-    'calls to each login among the requests still in memory: the stats file counts a login’s calls under its provider',
+  login: 'upstream calls by the login that made them, failed ones included · cost est',
   project: 'requests by X-Switchboard-Project · cost est'
 }

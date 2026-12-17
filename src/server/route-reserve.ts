@@ -48,13 +48,14 @@ export interface ReserveSkip {
 }
 
 /**
- * Finds the window a provider has the least left of, from its latest quota report.
+ * Finds the window a provider has the least left of, from its latest quota report. The reserve
+ * judges it, and the `most-left` login strategy orders logins by it (#511).
  *
  * @param provider - the provider
  * @param now - the current time
  * @returns the window's name and share left, or `undefined` when the provider reports none
  */
-function tightestWindow(
+export function tightestWindow(
   provider: string,
   now: number
 ): { readonly window: string; readonly left: number } | undefined {

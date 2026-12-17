@@ -23,7 +23,7 @@
  * @packageDocumentation
  */
 
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import type { OtlpExportConfig } from '@proxy/config/usage-export-schema'
 import { proxyLogger } from '@proxy/logging'
 import { type LoginHealthChange, onLoginHealthChange } from '@proxy/pi/login-health'

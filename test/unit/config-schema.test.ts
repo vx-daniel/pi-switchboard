@@ -15,7 +15,6 @@ import {
   DEFAULT_CONFIG,
   getConfigPath,
   intBounds,
-  isLoopbackHost,
   normalizeConfig,
   parseIntText,
   ProxyConfigSchema
@@ -263,7 +262,7 @@ describe('normalizeConfig', () => {
     expect(result.routing.reserve).toEqual({ 'anthropic': 0.2, 'openai-codex': 0 })
     expect(normalizeConfig({}).routing).toEqual({
       reserve: {},
-      logins: { fallbackOn: ['rate_limit'], order: {}, disabled: [] }
+      logins: { fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] }
     })
   })
 
@@ -281,6 +280,9 @@ describe('normalizeConfig', () => {
       normalizeConfig({ routing: { logins: { fallbackOn: ['auth', 'unavailable'] } } }).routing
         .logins.fallbackOn
     ).toEqual(['auth', 'unavailable'])
+    // A model's logins share its context window, so an overflow never moves between them (#504).
+    const overflow = { routing: { logins: { fallbackOn: ['auth', 'context_overflow'] } } }
+    expect(normalizeConfig(overflow).routing.logins.fallbackOn).toEqual(['rate_limit'])
   })
 
   // Catches an invalid login order or disabled list stopping the proxy, kept as written (a
@@ -300,7 +302,7 @@ describe('normalizeConfig', () => {
     expect(
       normalizeConfig({ routing: { logins: { order: [], disabled: 'anthropic-2' } } }).routing
         .logins
-    ).toEqual({ fallbackOn: ['rate_limit'], order: {}, disabled: [] })
+    ).toEqual({ fallbackOn: ['rate_limit'], strategy: 'order', order: {}, disabled: [] })
   })
 
   // Catches one bad label costing the others, an empty or padded label kept (the console shows it
@@ -328,6 +330,7 @@ describe('normalizeConfig', () => {
       host: '0.0.0.0',
       port: 9090,
       defaultReasoningEffort: 'high',
+      unsupportedParams: 'drop',
       lifetime: 'session',
       authToken: 'tok',
       hostOriginGuard: true,
@@ -350,6 +353,7 @@ describe('normalizeConfig', () => {
         reserve: { anthropic: 0.2 },
         logins: {
           fallbackOn: ['rate_limit', 'auth'],
+          strategy: 'most-left',
           order: { anthropic: ['anthropic-2', 'anthropic'] },
           disabled: ['anthropic-3']
         }
@@ -555,23 +559,6 @@ describe('normalizeConfig: repairs', () => {
   test('host is trimmed, and a blank host takes the default', () => {
     expect(normalizeConfig({ host: ' 0.0.0.0 ' }).host).toBe('0.0.0.0')
     expect(normalizeConfig({ host: '   ' }).host).toBe(DEFAULT_CONFIG.host)
-  })
-})
-
-describe('isLoopbackHost', () => {
-  // Catches a bind address that only looks like loopback counted as one, which would word the
-  // auth-off warning as a local matter for a name that can resolve to any interface (#309 review).
-  test.each([
-    ['127.0.0.1', true],
-    ['127.10.20.30', true],
-    ['localhost', true],
-    ['::1', true],
-    ['127.evil.example', false],
-    ['127.0.0.1.nip.io', false],
-    ['0.0.0.0', false],
-    ['192.168.1.20', false]
-  ])('%s is loopback: %s', (host, loopback) => {
-    expect(isLoopbackHost(host)).toBe(loopback)
   })
 })
 

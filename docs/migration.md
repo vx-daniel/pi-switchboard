@@ -1,5 +1,28 @@
 # Upgrading
 
+## From 0.9.0 to 0.10.0
+
+Nothing to do to upgrade unless several installs share one agent directory (below). The stable HTTP surface keeps its routes and, with the defaults, answers as before: each new behaviour below is off until you set it.
+
+### Upgrade every pi-switchboard that shares an agent directory
+
+The stats file is now schema version 5: `attempt_minutes` keeps a row per login, so two logins of one provider serving one model in one minute no longer merge under whichever wrote first (#459). The first 0.10 proxy to start migrates a version 4 file in place (it rebuilds that table, in one transaction) and keeps its rows; each old row keeps the login it recorded. A 0.9 proxy can't open a version 5 file, logs `newer than this pi-switchboard's`, and runs without stats, so going back to 0.9 after the upgrade means no stats until you move the file aside. When two installs share one agent directory, upgrade both, as for 0.8.
+
+`cold_pct` ([Prompt caching](caching.md)) is now worked out per login and model: each login keeps its own cache, and rows from before the upgrade still merge a minute's logins of one model.
+
+### Routing
+
+- **Order a model's logins by quota left, opt-in (#511).** `routing.logins.strategy: "most-left"` tries first the login with the most of its tightest quota window left, so a provider's subscriptions wear down together instead of one after another; ties, and the default `"order"`, keep `routing.logins.order`. A login with no quota figure counts as full. Cooldowns, disabled logins, `routing.reserve` and `routing.logins.fallbackOn` work as before, on the order it gives ([Order and disabled logins](logins.md#order-and-disabled-logins)).
+- **Fall back to a later model on a context overflow, opt-in (#504).** A new failure class, `context_overflow` (`400` `context_length_exceeded`, a provider's `413` included), moves an alias's chain on when its `fallbackOn` names it, to a later target that may have a larger window. It moves between models only: a `routing.logins.fallbackOn` that lists it is reset to the default (`["rate_limit"]`) with a config warning, since a model's logins share its window. It cools nothing. Without it in an alias's `fallbackOn`, the client gets the `400` as before ([Fallback](routing.md)).
+
+### API changes
+
+- **Drop unsupported fields instead of refusing them, opt-in (#507, constitution 3.20.0).** With `unsupportedParams: "drop"` (`--unsupported-params drop`, `PI_SWITCHBOARD_UNSUPPORTED_PARAMS=drop`; default `refuse`; applies at the next start), a field the proxy would refuse as unknown or unsupported, on chat completions and the Responses API, is removed and listed in `x_pi.dropped_params` (body and every stream chunk) and the log, never silently. Fields whose loss would change the answer unseen (`n` other than `1`, `store: true`, `logprobs`, the deprecated `functions`, output options such as `modalities`, the Responses API's stored state) are still refused ([Dropping unsupported fields instead](api.md#dropping-unsupported-fields-instead-unsupportedparams-drop)).
+
+### Admin UI
+
+- **The Overview's login breakdown comes from the stats file (#459):** the window's calls to each login with their estimated cost, where it used to show the calls tried since the proxy started. `GET /admin/api/overview` adds `logins` ([The API](admin-ui.md#the-api)). Accounts doesn't show spend yet (#515).
+
 ## From 0.8.2 to 0.9.0
 
 Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes, but some upstream failures are answered differently: a Bedrock throttle is `429` `rate_limit` where it was `502` `upstream_error`, and a Google 429 now carries Google's wait in `retry-after`, or is `insufficient_quota` when that wait is past the usage-limit threshold (below). Aliases that name a model pi 1.10 dropped stop serving it (below).

@@ -123,6 +123,18 @@ export const reasoningEffortSchema = z
       "model that answered reasons and so runs at the proxy's `defaultReasoningEffort` (#397)."
   })
 
+/** `x_pi.dropped_params`: documents the response; never parsed. */
+export const droppedParamsSchema = z
+  .array(z.string().trim())
+  .readonly()
+  .optional()
+  .meta({
+    description:
+      'The request fields the proxy removed instead of refusing them, sorted, array indexes ' +
+      'written `[]` (`messages[].cache_control`), with `unsupportedParams: "drop"` (#507); ' +
+      'present only when it removed one.'
+  })
+
 /** Which model answered a request, and how the request got to it (#66, #67, #227). */
 export interface ResponseRoute {
   /** The canonical ID of the model that answered, reported as `model`. */
@@ -135,6 +147,8 @@ export interface ResponseRoute {
   readonly attempts?: readonly Attempt[]
   /** The effort asked for and applied on `model`, reported as `x_pi.reasoning_effort`. */
   readonly reasoningEffort?: EffortReport | undefined
+  /** The request fields removed as unsupported (#507), reported as `x_pi.dropped_params`. */
+  readonly droppedParams?: readonly string[] | undefined
 }
 
 /** The `x_pi` fields a route adds. */
@@ -143,11 +157,13 @@ export interface RouteFields {
   readonly login?: string
   readonly attempts?: Attempt[]
   readonly reasoning_effort?: EffortReport
+  readonly dropped_params?: readonly string[]
 }
 
 /**
- * Returns the `x_pi` fields a route adds: the alias, the login, the failed attempts and the
- * effort report, each only when there is one, so a request without them is unchanged.
+ * Returns the `x_pi` fields a route adds: the alias, the login, the failed attempts, the effort
+ * report and the fields dropped, each only when there is one, so a request without them is
+ * unchanged.
  *
  * @param route - how the request got to the model that answered
  * @returns the fields to spread into `x_pi`
@@ -159,7 +175,10 @@ export function routeFields(route: ResponseRoute): RouteFields {
     ...(route.attempts === undefined || route.attempts.length === 0
       ? {}
       : { attempts: [...route.attempts] }),
-    ...(route.reasoningEffort === undefined ? {} : { reasoning_effort: route.reasoningEffort })
+    ...(route.reasoningEffort === undefined ? {} : { reasoning_effort: route.reasoningEffort }),
+    ...(route.droppedParams === undefined || route.droppedParams.length === 0
+      ? {}
+      : { dropped_params: route.droppedParams })
   }
 }
 
@@ -252,12 +271,13 @@ export const openAIChatCompletionSchema = z
         }),
         login: loginSchema,
         reasoning_effort: reasoningEffortSchema,
-        attempts: attemptsSchema
+        attempts: attemptsSchema,
+        dropped_params: droppedParamsSchema
       })
       .meta({
         description:
-          "Not OpenAI's: pi's cost (USD) and cache token counts, and the alias, login, effort " +
-          'report and fallback attempts that led to the answer.'
+          "Not OpenAI's: pi's cost (USD) and cache token counts, the alias, login, effort " +
+          'report and fallback attempts that led to the answer, and the request fields dropped.'
       })
   })
   .meta({ id: 'ChatCompletion', description: 'A non-streaming chat completion.' })

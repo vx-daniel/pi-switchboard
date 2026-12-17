@@ -47,7 +47,7 @@ export interface RouteTotals {
   readonly model: string
   /** Attempts on this model under this alias, first and fallback; cooldown skips are not counted. */
   readonly requests: number
-  /** Attempts that failed, of any class or none (a 400 has none). */
+  /** Attempts that failed, of any class or none (a 400 other than a context overflow has none). */
   readonly failures: number
   /** The failures that have a class, by class. */
   readonly failuresByClass: Readonly<Partial<Record<FailureClass, number>>>

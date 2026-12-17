@@ -326,7 +326,7 @@ const PROVIDER_FAILED: MappedUpstreamError = {
  * for to compact the history and retry (#40). Fixed text: the provider's message quotes token
  * counts and sometimes the request.
  */
-const CONTEXT_OVERFLOW: MappedUpstreamError = {
+export const CONTEXT_OVERFLOW: MappedUpstreamError = {
   status: HTTP_BAD_REQUEST,
   body: makeError(
     "The messages exceed the model's context window. Shorten or summarize them and try again.",

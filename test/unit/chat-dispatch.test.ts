@@ -27,9 +27,12 @@ describe('failureClass', () => {
   // Catches a failure put in the wrong class, so an alias falls back on what it didn't name, or
   // not on what it did. A 400 has no class: another model is never the answer to a bad request.
   // A missing pi credential is `auth` though its status is 502, so `fallbackOn: [auth]` still
-  // moves past it (#128).
+  // moves past it (#128). A context overflow is the one 400 with a class (#504): a model with a
+  // larger window can take the request.
   test.each([
     [400, null, undefined],
+    [400, 'upstream_invalid_request', undefined],
+    [400, 'context_length_exceeded', 'context_overflow'],
     [401, 'upstream_api_key_invalid', 'auth'],
     [404, 'model_not_found', 'refused'],
     [429, 'rate_limit', 'rate_limit'],

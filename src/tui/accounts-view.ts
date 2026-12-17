@@ -16,7 +16,7 @@
 
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
 import { type LoginPlace, loginPlaces } from '@proxy/config/login-routing'
-import type { LoginLabels } from '@proxy/config/schema'
+import type { LoginLabels, LoginStrategy } from '@proxy/config/schema'
 import type { LoginRouting } from '@proxy/openai/model-logins'
 import type { Cooldown } from '@proxy/pi/cooldowns'
 import type { ProviderQuota, QuotaWindow } from '@proxy/pi/quota'
@@ -75,8 +75,11 @@ export interface AccountsView {
   readonly belowReserve: ReadonlyMap<string, ReserveSkip>
   /** The active cooldowns, every login's. */
   readonly cooldowns: readonly Cooldown[]
-  /** `routing.logins.order` and `.disabled`: each login's place, and which are disabled (#233). */
-  readonly routing: LoginRouting
+  /**
+   * `routing.logins.order`, `.disabled` and `.strategy`: each login's place, which are disabled
+   * (#233), and which is called first (#511).
+   */
+  readonly routing: LoginRouting & { readonly strategy?: LoginStrategy }
 }
 
 /** How the Accounts view looks up each login's quota and reserve: the stores, or a test's maps. */
@@ -475,7 +478,8 @@ export function accountRows(
 ): string[] {
   const places = loginPlaces(
     view.accounts.map((account) => account.provider),
-    view.routing
+    view.routing,
+    view.now
   )
   const facts = view.accounts.map((account) => factsOf(account, view, places))
   const current = clampSelection(view.selected, facts.length)

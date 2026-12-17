@@ -22,7 +22,7 @@ import {
 } from '@earendil-works/pi-tui'
 import { recordConsoleChange } from '@proxy/activity/trail'
 import type { ServerConfig } from '@proxy/config/env'
-import { isLoopbackHost } from '@proxy/config/schema'
+import { isLoopbackHost } from '@proxy/config/hosts'
 import { type DoctorReport, MIN_CALLS } from '@proxy/doctor/findings'
 import { findingsBySeverity } from '@proxy/doctor/summary'
 import { DEFAULT_LOGIN_ROUTING } from '@proxy/openai/model-logins'

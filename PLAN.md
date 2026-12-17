@@ -394,7 +394,8 @@ A string alias, and a request that names a model, never fall back.
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
 | 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
-| 400 | none: never falls back |
+| 400 `context_length_exceeded` (a context overflow, a provider 413 included, #40) | `context_overflow` (#504): between models only; `routing.logins.fallbackOn` cannot name it (`LoginFailureClassSchema`), as a model's logins share its window. Starts no cooldown |
+| any other 400 | none: never falls back |
 
   When the class is named and a target is left, the chain moves on. Otherwise the failure is
   answered exactly as on the single-model path, including after the last target. A client that
@@ -758,6 +759,31 @@ disabled ones, each with `disabled`. The console's Accounts view marks the login
 disabling a provider's only enabled login asks first. The Settings view leaves them to the
 Accounts view, as it leaves aliases to the Models view.
 
+**Login strategy** (#511). `routing.logins.strategy` (`order` by default, or `most-left`) is read
+per request with the rest (`RequestConfig.loginStrategy`). Under `most-left`, `planLogins`
+(`src/server/route-plan.ts`) orders each model's enabled logins by the share left in their
+tightest quota window (`tightestWindow`, the figure `routing.reserve` judges), most first, with a
+stable sort so a tie keeps the configured order. A login with no figure (it never reports, or
+every window reset since its last answer) counts as `1`: one that never reports keeps its place,
+and one that reset is tried and reports again. Cooldowns, the reserve and
+`routing.logins.fallbackOn` then run on that order unchanged, and the route preview
+(`/v1/switchboard/models` `routing.next`, the admin dry run) plans the same way. `planRoute` logs
+one `info` line when a model's first login changes from its previous request (model, both logins,
+both shares), never per request; no `x_pi` field is added, as `x_pi.login` names the login that
+answered. Spike #505 measured the pool before this: it got the same routing from a reserve of `1`
+on one login (the reserve rule's "most left" branch), at the cost of ~2 100 skip lines a day and a
+`quota` skip in most responses' `x_pi.attempts`. A figure is the login's last answer, so an idle
+login keeps its older, higher use and the busy one keeps serving until it falls below it: the
+switch rate stayed low there (66 changes in 5 days), and a login change costs one cache rebuild
+(~28 k cache-write tokens), so there is no stickiness per job. That rate was measured while the
+7d window was the tightest; once two logins reach the same share, the first login flips about
+once per 1 % of the tightest window, so with the 5h window tightest it can flip some 20 times
+faster per unit of quota. The change line is what to watch: it is written only for the route's
+first model and is reset when the strategy is turned off, so its count is the number of changes
+that moved traffic. If it multiplies, hysteresis (stay on a login until another has a margin more
+left) is the next step. The Accounts views' first-login marker (`loginPlaces`) uses the same
+order (`byShareLeft`), so it names the login a request calls under either strategy.
+
 - **A fresh built-in, not the composed provider.** The copy is made from a fresh
   `builtinProviders()` instance, not from the runtime's provider: the composed one carries the
   base's `models.json` overrides, `apiKey` included, which must not reach another login, and a
@@ -822,7 +848,8 @@ names in `X-Switchboard-Job`.
   - `requests`: each attempt on the model, first or fallback, including a credential refusal
     (an `auth` attempt in `x_pi.attempts`). A cooldown skip is not a request.
   - `failures` and `failuresByClass`: an attempt that failed before its answer started, by its
-    class (`failureClass`). A 400 has no class, so it counts in `failures` only. A stream that ends
+    class (`failureClass`). A 400 other than a context overflow (`context_overflow`, #504) has no
+    class, so it counts in `failures` only. A stream that ends
     with an error event after it started counts too, though the chain could not move on; it counts
     once however its relay ends (`streamFailureCounter`), as an error event and a throw out of the
     relay could both end the same stream. An attempt the client left is a request, not a failure.
@@ -1146,6 +1173,33 @@ not one of them: OpenAI defines none there (the call a result answers names the 
 an unknown field, `422` (a maintainer decision on the #155 review).
 `test/integration/openai-spec-messages.test.ts` checks every role's and part's fields against
 OpenAI's spec, as `openai-spec.test.ts` does the top level.
+
+**Dropping instead, when the operator asks (#507).** `unsupportedParams: "drop"` (flag
+`--unsupported-params`, env `PI_SWITCHBOARD_UNSUPPORTED_PARAMS`; default `refuse`; read when the
+server starts) turns the refusals a drop answers into drops, on chat completions and the Responses
+API (constitution principle I's operator exception). `unsupportedParamsMiddleware`
+(`src/server/unsupported-params.ts`) runs before each route's validator and calls
+`dropUnsupported` (`src/openai/unsupported-params.ts`), which checks the body against the route's
+own named refusals (`namedChatRefusal`, `namedResponsesRefusal`) and schema, pass by pass, and
+removes:
+
+- an unknown field anywhere (Zod's `unrecognized_keys`);
+- a field refused by name (each refusal carries its `drop` path);
+- an echoed assistant message's `refusal`, `audio` or `annotations`.
+
+It keeps, for the validator to refuse as before, every field under a top-level key the route lists
+(`CHAT_DROPS`, `RESPONSES_DROPS`): output the client asked for and would not get without knowing
+(`n`, `logprobs`, `top_logprobs`, `functions`, `function_call`, `tools`, `tool_choice`,
+`response_format`, `text`, `moderation`, the Responses API's `include`, and `web_search_options`,
+`modalities` and `audio`, OpenAI output options the chat schema does not model, so an unknown-field
+422), and state the proxy does not keep (`store`, `previous_response_id`, `conversation`,
+`background`, `prompt`); a message's deprecated `function_call`; and any malformed value (`400`).
+A kept named refusal ends the drops, as the validator answers it first; beside a malformed value,
+droppable fields are still removed, so the client is told about the field that stopped the
+request. The cleaned body replaces
+the request's (Hono's validator reads the body itself), and the names removed, array indexes
+written `[]`, go to `x_pi.dropped_params` (`routeFields`) in the body and every chunk, and to one
+`info` line per request. A provider's own refusal of a field the proxy accepted is untouched.
 
 ### Text is kept as sent
 
@@ -1918,7 +1972,8 @@ message, which recognizes overflow wording from about 15 providers (Anthropic, O
 Bedrock, Mistral, OpenRouter, …), before the status mapping. Since pi 1.4.0 it also counts any
 provider 413 as an overflow, whatever the body says (GitHub Copilot answers a too-large request
 with `413 failed to parse request`), so a 413 is a `400 context_length_exceeded`, not a 502, and
-no longer moves a chain whose `fallbackOn` names `upstream_error` (a 400 has no failure class). A
+no longer moves a chain whose `fallbackOn` names `upstream_error`: an overflow is the
+`context_overflow` class, which moves only a chain that names it (#504). A
 reported status other than 400 or 413 rules it out, so a 429 that says "too many tokens" stays a
 rate limit. A provider that accepts an over-long prompt and answers anyway (input beyond the
 context window, or a `length` stop with no output) is not an error: the answer goes to the client
@@ -2710,21 +2765,25 @@ default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
   in WAL mode, so a console can read while proxies in other processes write. The busy timeout is
   250 ms: `node:sqlite` waits synchronously, on the thread that serves requests, so a write that
   can't get the lock in time is dropped rather than stalling every request in flight. `PRAGMA
-  user_version` holds the schema version, now 4; a file from a newer proxy is refused with a
+  user_version` holds the schema version, now 5; a file from a newer proxy is refused with a
   message saying to upgrade, and an older one is migrated in place, keeping its rows
-  (`MIGRATIONS` in `store.ts`, each step adds a column `… DEFAULT 0` or a table, all in one
-  transaction with the new `user_version`). Version 2 (#299) added
-  `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`; version 4
-  (#403) added `job_minutes`.
+  (`MIGRATIONS` in `store.ts`, each step adds a column `… DEFAULT 0` or a table, or rebuilds a
+  table to change its key, all in one transaction with the new `user_version`). Version 2 (#299)
+  added `request_minutes.prompt_cache_key_requests`; version 3 (#366) added `project_minutes`;
+  version 4 (#403) added `job_minutes`; version 5 (#459) keys `attempt_minutes` by login as well,
+  rebuilding the table (an old row keeps the login it recorded, which was right for a minute with
+  one login).
 - **Mixed versions.** An older proxy refuses a newer file, and then runs without stats (a
   warning, never a failed start). A pi package and a standalone binary (or an image) sharing one
   agent dir must therefore both be upgraded: once the newer one has migrated the file to
-  version 4, the older one records nothing.
+  version 5, the older one records nothing.
 - **Tables** (`store.ts`), each keyed by the minute: `request_minutes` (finished requests by
   alias, model, outcome and, for a rejected one, status, with total and longest duration, the
   total time to a stream's first event, and how many sent a `prompt_cache_key`: a count, never
   the key, which can be a conversation ID the client chose), `attempt_minutes` (#70's attempts,
-  failures, fallbacks, tokens and cost by alias and served model), `failure_minutes` (failed
+  failures, fallbacks, tokens and cost by alias, login and served model: its `provider` column is
+  the login, such as `groq-2`, and the model its base's canonical ID, so the per-model and
+  per-alias reads add the logins up), `failure_minutes` (failed
   attempts by model and class) and `project_minutes` (#366: each project's requests, failures,
   tokens and cost). Routes, counts and timings only: never message content, the
   request's `user`, or a credential. A rejected request's model is the name the client sent, so
