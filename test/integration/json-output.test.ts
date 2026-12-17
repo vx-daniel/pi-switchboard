@@ -5,12 +5,18 @@
  * refused with a named 422 before any upstream call.
  */
 
+import { clearAllCooldowns } from '@proxy/pi/cooldowns'
 import { isRecord } from '@proxy/utils/guards'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 
 import { type FixtureAgentDir, loadFixtureAgentDir } from '../fixtures/agent-dir'
-import { type MockProvider, type MockReply, startMockProvider } from '../fixtures/mock-provider'
-import { testApp } from '../helpers'
+import {
+  httpError,
+  type MockProvider,
+  type MockReply,
+  startMockProvider
+} from '../fixtures/mock-provider'
+import { testApp, testConfig } from '../helpers'
 
 /** The schema a judge asks for: its bounds are keywords Anthropic's strict tool use refuses. */
 const SCORE_SCHEMA = {
@@ -119,6 +125,11 @@ beforeAll(async () => {
   mock = await startMockProvider({
     'claude-json': toolUseReply(ANSWER_PARTS),
     'claude-reasoning': toolUseReply(ANSWER_PARTS),
+    'claude-always-thinks': toolUseReply(ANSWER_PARTS),
+    'claude-limited': httpError(429, {
+      type: 'error',
+      error: { type: 'rate_limit_error', message: 'Rate limit reached' }
+    }),
     'gemini-json': toolUseReply(ANSWER_PARTS)
   })
   agentDir = await loadFixtureAgentDir({
@@ -126,7 +137,13 @@ beforeAll(async () => {
       providers: {
         anthropic: {
           ...mock.provider('anthropic-messages'),
-          models: [{ id: 'claude-json' }, { id: 'claude-reasoning', reasoning: true }]
+          models: [
+            { id: 'claude-json' },
+            { id: 'claude-reasoning', reasoning: true },
+            // Thinking it cannot turn off, as pi's `claude-sonnet-5-5`.
+            { id: 'claude-always-thinks', reasoning: true, thinkingLevelMap: { off: null } },
+            { id: 'claude-limited' }
+          ]
         },
         google: { ...mock.provider('google-generative-ai'), models: [{ id: 'gemini-json' }] }
       }
@@ -147,7 +164,18 @@ afterAll(async () => {
  * @returns the response
  */
 async function chat(body: Record<string, unknown>): Promise<Response> {
-  return testApp().request('/v1/chat/completions', {
+  return testApp({
+    ...testConfig(),
+    aliases: {
+      // A fallback chain whose second model can't be asked for JSON.
+      'limited-then-google': {
+        targets: ['anthropic/claude-limited', GOOGLE],
+        fallbackOn: ['rate_limit']
+      },
+      // One whose first model can't.
+      'google-then-plain': { targets: [GOOGLE, PLAIN], fallbackOn: ['rate_limit'] }
+    }
+  }).request('/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages: [{ role: 'user', content: 'Judge it' }], ...body })
@@ -336,5 +364,44 @@ describe('a JSON response_format the proxy refuses (named 422, no upstream call)
 
     expect(response.status).toBe(200)
     expect(lastUpstreamBody()['thinking']).toEqual({ type: 'disabled' })
+  })
+
+  // Catches a model that thinks whatever the effort being told to send reasoning_effort none,
+  // which pi can't honour on it: the 422 names response_format, and none doesn't let it through.
+  test('a model that cannot turn thinking off is refused under response_format', async () => {
+    const answer = await refused({
+      model: 'anthropic/claude-always-thinks',
+      reasoning_effort: 'none',
+      response_format: JSON_SCHEMA_FORMAT
+    })
+
+    expect(answer).toMatchObject({ status: 422, error: { param: 'response_format' }, calls: 0 })
+  })
+
+  // Catches a chain's first model that can't answer JSON being passed over to one that can: the
+  // first decides, as it would for any request.
+  test("a chain whose first model can't answer JSON is refused", async () => {
+    const answer = await refused({
+      model: 'google-then-plain',
+      response_format: JSON_SCHEMA_FORMAT
+    })
+
+    expect(answer).toMatchObject({ status: 422, error: { param: 'response_format' }, calls: 0 })
+  })
+
+  // Catches a fallback ending in a 422 for a later model that can't answer JSON: the client would
+  // read a request to fix where the model it asked for was rate limited.
+  test("a fallback keeps its failure when the next model can't answer JSON", async () => {
+    try {
+      const answer = await refused({
+        model: 'limited-then-google',
+        response_format: JSON_SCHEMA_FORMAT
+      })
+
+      expect(answer).toMatchObject({ status: 429, calls: 1 })
+    } finally {
+      // The 429 cooled the anthropic login every other case calls.
+      clearAllCooldowns()
+    }
   })
 })

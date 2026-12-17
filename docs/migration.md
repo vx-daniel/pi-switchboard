@@ -4,7 +4,7 @@
 
 ### API changes
 
-- **A JSON `response_format` on Anthropic models is answered as JSON (#519).** `json_schema` and `json_object` used to be ignored, so the answer was free text, often fenced. Now the proxy asks Anthropic for the JSON as one forced tool call and answers with its input as bare JSON, `finish_reason: "stop"`, streamed and not. Requests the proxy cannot honour get a named `422` instead of a `200`: a JSON format on Google, Bedrock or Codex; on Anthropic with client `tools` or a `tool_choice`; and on Anthropic with thinking on, so send `reasoning_effort: "none"` (a judge alias with `reasoningEffort: none` already does). `strict` is not enforced.
+- **A JSON `response_format` on Anthropic models is answered as JSON (#519).** `json_schema` and `json_object` used to be ignored, so the answer was free text, often fenced. Now the proxy asks Anthropic for the JSON as one forced tool call and answers with its input as bare JSON, `finish_reason: "stop"`, streamed and not. Requests the proxy cannot honour get a named `422` instead of a `200`: a JSON format on Google, Bedrock or Codex; on Anthropic with client `tools` or a `tool_choice`; and on Anthropic with thinking on, so send `reasoning_effort: "none"` (a judge alias with `reasoningEffort: none` already does). Models that cannot turn thinking off (`claude-sonnet-5-5`, `claude-opus-5-5`, the `claude-fable-5` family) cannot answer it at all. In a fallback chain the first model decides; later models that cannot answer are left out of the chain. `strict` is not enforced.
 
 ## From 0.9.0 to 0.10.0
 

@@ -1620,7 +1620,7 @@ Fields translated to Anthropic's wire format:
 | `seed` | Skipped (not supported) |
 | `frequency_penalty` | Skipped (not supported) |
 | `presence_penalty` | Skipped (not supported) |
-| `response_format` | `json_object` or `json_schema` is one forced tool call (#519): the schema is the tool's `input_schema`, `tool_choice` forces it, and the call's input is the answer's text with `stop`. Refused with a named 422 beside client `tools` or `tool_choice`, with thinking on, and on APIs with no way to be asked for JSON (Google, Bedrock, Codex). `strict` is not enforced |
+| `response_format` | `json_object` or `json_schema` is one forced tool call (#519): the schema is the tool's `input_schema`, `tool_choice` forces it, and the call's input is the answer's text with `stop`. Refused with a named 422 beside client `tools` or `tool_choice`, with thinking on (or on a model that cannot turn it off, such as `claude-sonnet-5-5`), and on APIs with no way to be asked for JSON (Google, Bedrock, Codex). In a fallback chain the first model decides the 422; later ones that can't answer are left out of the chain, so a fallback ends in the failure it moved on from. `strict` is not enforced |
 | `metadata` (arbitrary) | Skipped (Anthropic only accepts `user_id`) |
 | `prediction` | Skipped (not supported) |
 
