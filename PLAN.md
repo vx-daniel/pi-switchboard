@@ -394,7 +394,8 @@ A string alias, and a request that names a model, never fall back.
 | 401 `upstream_api_key_invalid`, 502 `upstream_auth_error`, 502 `upstream_credentials_missing` | `auth` |
 | 404 `model_not_found` (the login refuses the model, #156, or the provider's 404 names the model, #355) | `refused` |
 | any other 502 | `upstream_error` |
-| 400 | none: never falls back |
+| 400 `context_length_exceeded` (a context overflow, a provider 413 included, #40) | `context_overflow` (#504): between models only; `routing.logins.fallbackOn` cannot name it (`LoginFailureClassSchema`), as a model's logins share its window. Starts no cooldown |
+| any other 400 | none: never falls back |
 
   When the class is named and a target is left, the chain moves on. Otherwise the failure is
   answered exactly as on the single-model path, including after the last target. A client that
@@ -847,7 +848,8 @@ names in `X-Switchboard-Job`.
   - `requests`: each attempt on the model, first or fallback, including a credential refusal
     (an `auth` attempt in `x_pi.attempts`). A cooldown skip is not a request.
   - `failures` and `failuresByClass`: an attempt that failed before its answer started, by its
-    class (`failureClass`). A 400 has no class, so it counts in `failures` only. A stream that ends
+    class (`failureClass`). A 400 other than a context overflow (`context_overflow`, #504) has no
+    class, so it counts in `failures` only. A stream that ends
     with an error event after it started counts too, though the chain could not move on; it counts
     once however its relay ends (`streamFailureCounter`), as an error event and a throw out of the
     relay could both end the same stream. An attempt the client left is a request, not a failure.
@@ -1171,6 +1173,33 @@ not one of them: OpenAI defines none there (the call a result answers names the 
 an unknown field, `422` (a maintainer decision on the #155 review).
 `test/integration/openai-spec-messages.test.ts` checks every role's and part's fields against
 OpenAI's spec, as `openai-spec.test.ts` does the top level.
+
+**Dropping instead, when the operator asks (#507).** `unsupportedParams: "drop"` (flag
+`--unsupported-params`, env `PI_SWITCHBOARD_UNSUPPORTED_PARAMS`; default `refuse`; read when the
+server starts) turns the refusals a drop answers into drops, on chat completions and the Responses
+API (constitution principle I's operator exception). `unsupportedParamsMiddleware`
+(`src/server/unsupported-params.ts`) runs before each route's validator and calls
+`dropUnsupported` (`src/openai/unsupported-params.ts`), which checks the body against the route's
+own named refusals (`namedChatRefusal`, `namedResponsesRefusal`) and schema, pass by pass, and
+removes:
+
+- an unknown field anywhere (Zod's `unrecognized_keys`);
+- a field refused by name (each refusal carries its `drop` path);
+- an echoed assistant message's `refusal`, `audio` or `annotations`.
+
+It keeps, for the validator to refuse as before, every field under a top-level key the route lists
+(`CHAT_DROPS`, `RESPONSES_DROPS`): output the client asked for and would not get without knowing
+(`n`, `logprobs`, `top_logprobs`, `functions`, `function_call`, `tools`, `tool_choice`,
+`response_format`, `text`, `moderation`, the Responses API's `include`, and `web_search_options`,
+`modalities` and `audio`, OpenAI output options the chat schema does not model, so an unknown-field
+422), and state the proxy does not keep (`store`, `previous_response_id`, `conversation`,
+`background`, `prompt`); a message's deprecated `function_call`; and any malformed value (`400`).
+A kept named refusal ends the drops, as the validator answers it first; beside a malformed value,
+droppable fields are still removed, so the client is told about the field that stopped the
+request. The cleaned body replaces
+the request's (Hono's validator reads the body itself), and the names removed, array indexes
+written `[]`, go to `x_pi.dropped_params` (`routeFields`) in the body and every chunk, and to one
+`info` line per request. A provider's own refusal of a field the proxy accepted is untouched.
 
 ### Text is kept as sent
 
@@ -1943,7 +1972,8 @@ message, which recognizes overflow wording from about 15 providers (Anthropic, O
 Bedrock, Mistral, OpenRouter, …), before the status mapping. Since pi 1.4.0 it also counts any
 provider 413 as an overflow, whatever the body says (GitHub Copilot answers a too-large request
 with `413 failed to parse request`), so a 413 is a `400 context_length_exceeded`, not a 502, and
-no longer moves a chain whose `fallbackOn` names `upstream_error` (a 400 has no failure class). A
+no longer moves a chain whose `fallbackOn` names `upstream_error`: an overflow is the
+`context_overflow` class, which moves only a chain that names it (#504). A
 reported status other than 400 or 413 rules it out, so a 429 that says "too many tokens" stays a
 rate limit. A provider that accepts an over-long prompt and answers anyway (input beyond the
 context window, or a `length` stop with no output) is not an error: the answer goes to the client

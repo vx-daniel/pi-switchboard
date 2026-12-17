@@ -130,6 +130,11 @@ const WRITERS: Readonly<
       ...file,
       defaultReasoningEffort
     })),
+  unsupportedParams: (file, value) =>
+    checked(FIELDS.unsupportedParams, value, (unsupportedParams) => ({
+      ...file,
+      unsupportedParams
+    })),
   hostOriginGuard: (file, value) =>
     checked(FIELDS.hostOriginGuard, value, (hostOriginGuard) => ({ ...file, hostOriginGuard })),
   remoteImages: (file, value) =>

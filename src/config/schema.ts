@@ -16,6 +16,13 @@ import { isLogLevel, type LogLevel } from '@logtape/logtape'
 import { ADMIN_UI_DEFAULTS, AdminUiConfigSchema, readAdminUi } from '@proxy/config/admin-schema'
 import { ensureSwitchboardAgentDir, switchboardAgentDir } from '@proxy/config/agent-dir'
 import {
+  type FailureClass,
+  FailureClassSchema,
+  LoginFailureClassSchema,
+  LoginStrategySchema,
+  UnsupportedParamsSchema
+} from '@proxy/config/choice-schema'
+import {
   DynamoDbStoreConfigSchema,
   readCredentialStore
 } from '@proxy/config/credential-store-schema'
@@ -35,6 +42,8 @@ export type { ZedSyncConfig } from '@proxy/config/zed-schema'
 // `isLoopbackHost` and `authOffRisk`: part of the package's `./config` entry, as they were before
 // they moved to their own module.
 export * from '@proxy/config/hosts'
+// The closed choices: part of the package's `./config` entry, as they were before they moved.
+export * from '@proxy/config/choice-schema'
 
 /** Logger for config file reading and repair (`config` category). */
 const configLogger = proxyLogger('config')
@@ -167,30 +176,6 @@ export function parseIntText(text: string, schema: z.ZodInt): number | undefined
   const parsed = schema.safeParse(Number(trimmed))
   return parsed.success ? parsed.data : undefined
 }
-
-/**
- * The upstream failures an alias's fallback chain can name (#67). A failure before the response
- * starts moves to the next target only when the alias names its class:
- * - `rate_limit`: 429, or a usage limit (a ChatGPT login's Codex limit, #190)
- * - `unavailable`: 503, 529 overloaded, or a provider saying it is out of capacity
- * - `timeout`: 504, or the upstream idle timeout
- * - `auth`: the credential fails (no credential pi can resolve, or the provider's 401 or 403)
- * - `refused`: the login can't run the model (`404 model_not_found`, #156)
- * - `upstream_error`: any other upstream failure, a network failure included
- *
- * A 400 (the request's own fault), the client leaving, and a failure after the stream started
- * never fall back.
- */
-export const FailureClassSchema = z.enum([
-  'rate_limit',
-  'unavailable',
-  'timeout',
-  'auth',
-  'refused',
-  'upstream_error'
-])
-/** One of {@link FailureClassSchema}'s classes. */
-export type FailureClass = z.infer<typeof FailureClassSchema>
 
 /**
  * One model an alias runs at a reasoning effort it sets (#230): the request's `reasoning_effort`
@@ -335,22 +320,13 @@ const LoginNameSchema = z.string().trim().min(1)
 const LoginListSchema = z.array(LoginNameSchema).readonly()
 
 /**
- * How a model's logins are ordered (#511): `order` as `routing.logins.order` lists them, or
- * `most-left`, the share left in each login's tightest quota window, most first (ties keep
- * `order`).
- */
-export const LoginStrategySchema = z.enum(['order', 'most-left'])
-/** How a model's logins are ordered; see {@link LoginStrategySchema}. */
-export type LoginStrategy = z.infer<typeof LoginStrategySchema>
-
-/**
  * How a request moves between a provider's logins (#227): the failure classes that move it from
  * one login of the same model to the next (a rate limit by default: the reason to log in twice),
  * the logins a provider tries first (#233), the logins routing never calls (#233), and whether
  * the login with the most quota left goes first (#511).
  */
 const LoginsConfigSchema = z.object({
-  fallbackOn: z.array(FailureClassSchema).readonly(),
+  fallbackOn: z.array(LoginFailureClassSchema).readonly(),
   strategy: LoginStrategySchema,
   /**
    * Base provider -> its logins to try first, in order (`{ "anthropic": ["anthropic-2"] }`).
@@ -422,6 +398,11 @@ export const ProxyConfigSchema = z.object({
    * off; a model without reasoning is left alone.
    */
   defaultReasoningEffort: ReasoningEffortSchema,
+  /**
+   * Refuse a request field the proxy does not support with a named 422, or drop it and report it
+   * (#507). `refuse` by default.
+   */
+  unsupportedParams: UnsupportedParamsSchema,
   lifetime: LifetimeSchema,
   publicModelIdMode: PublicModelIdModeSchema,
   modelExposureMode: ModelExposureModeSchema,
@@ -506,6 +487,7 @@ export const DEFAULT_CONFIG: Readonly<ProxyConfig> = {
   maxBodySizeMb: 50,
   upstreamTimeoutSec: 120,
   defaultReasoningEffort: 'medium',
+  unsupportedParams: 'refuse',
   lifetime: 'detached',
   publicModelIdMode: 'collision-prefixed',
   modelExposureMode: 'scoped',
@@ -736,6 +718,11 @@ export function normalizeConfig(raw: unknown): ProxyConfig {
       'defaultReasoningEffort',
       fields.defaultReasoningEffort,
       () => DEFAULT_CONFIG.defaultReasoningEffort
+    ),
+    unsupportedParams: field(
+      'unsupportedParams',
+      fields.unsupportedParams,
+      () => DEFAULT_CONFIG.unsupportedParams
     ),
     lifetime: field('lifetime', fields.lifetime, () => DEFAULT_CONFIG.lifetime),
     publicModelIdMode: field(
@@ -1033,6 +1020,7 @@ export function configToEnv(config: ProxyConfig): Record<string, string> {
   env['PI_SWITCHBOARD_MAX_BODY_SIZE'] = String(config.maxBodySizeMb * BYTES_PER_MB)
   env['PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS'] = String(config.upstreamTimeoutSec * MS_PER_SECOND)
   env['PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT'] = config.defaultReasoningEffort
+  env['PI_SWITCHBOARD_UNSUPPORTED_PARAMS'] = config.unsupportedParams
   env['PI_SWITCHBOARD_LOG_LEVEL'] = config.logLevel
   // Model exposure settings are not passed: the proxy reads them from the shared JSON config file,
   // at startup and again on every request (`fileConfigReader` in src/server/routes.ts).

@@ -16,6 +16,7 @@ import {
   isModelExposureMode,
   isPublicModelIdMode,
   isReasoningEffort,
+  isUnsupportedParams,
   LifetimeSchema,
   loadConfigFromFile,
   MAX_PORT,
@@ -23,7 +24,8 @@ import {
   type ProxyConfig,
   PublicModelIdModeSchema,
   ReasoningEffortSchema,
-  saveConfigToFile
+  saveConfigToFile,
+  UnsupportedParamsSchema
 } from '@vx-daniel/pi-switchboard/config'
 import { proxyLogger } from '@vx-daniel/pi-switchboard/logging'
 
@@ -171,6 +173,7 @@ const SETTING_DISPLAY_VALUES = {
   'responsesApi': (config: ProxyConfig) => (config.responsesApi ? 'on' : 'off'),
   'stats': (config: ProxyConfig) => (config.stats ? 'on' : 'off'),
   'defaultReasoningEffort': (config: ProxyConfig) => config.defaultReasoningEffort,
+  'unsupportedParams': (config: ProxyConfig) => config.unsupportedParams,
   'maxBodySizeMb': (config: ProxyConfig) => `${String(config.maxBodySizeMb)} MB`,
   'upstreamTimeoutSec': (config: ProxyConfig) => `${String(config.upstreamTimeoutSec)}s`,
   'logLevel': (config: ProxyConfig) => config.logLevel,
@@ -206,8 +209,26 @@ function getDisplayValue(config: ProxyConfig, id: string): string {
 }
 
 /**
+ * Builds the row for what a request field the proxy does not support gets (#507).
+ *
+ * @param config - the current proxy config
+ * @returns the setting item
+ */
+function unsupportedParamsItem(config: ProxyConfig): SettingItem {
+  return {
+    id: 'unsupportedParams',
+    label: 'Unsupported fields',
+    description:
+      'refuse answers a named 422; drop removes a field the proxy does not support and reports it in x_pi.dropped_params. Applies at the next proxy start',
+    currentValue: config.unsupportedParams,
+    values: [...UnsupportedParamsSchema.options]
+  }
+}
+
+/**
  * Builds the server rows: lifetime, host, port, auth, the host/origin guard, remote images, docs
- * UI, stats, body size, timeout and log level.
+ * UI, the Responses API, the default effort, unsupported fields, stats, body size, timeout and log
+ * level.
  *
  * @param config - the current proxy config
  * @returns the server setting items
@@ -276,6 +297,7 @@ function serverSettingItems(config: ProxyConfig): SettingItem[] {
       currentValue: config.defaultReasoningEffort,
       values: [...ReasoningEffortSchema.options]
     },
+    unsupportedParamsItem(config),
     {
       id: 'stats',
       label: 'Stats',
@@ -436,6 +458,8 @@ const CONFIG_UPDATERS: Record<Exclude<SettingId, 'authToken'>, ConfigUpdater> = 
   'stats': (config, value) => ({ ...config, stats: value === 'on' }),
   'defaultReasoningEffort': (config, value) =>
     isReasoningEffort(value) ? { ...config, defaultReasoningEffort: value } : config,
+  'unsupportedParams': (config, value) =>
+    isUnsupportedParams(value) ? { ...config, unsupportedParams: value } : config,
   'maxBodySizeMb': (config, value) => {
     const mb = parsePositiveInt(value)
     return mb === undefined ? config : { ...config, maxBodySizeMb: mb }

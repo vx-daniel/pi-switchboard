@@ -156,6 +156,7 @@ function formatServerSettings(config: ProxyConfig): string[] {
     `docs ui: ${String(config.docsUi)}`,
     `responses api: ${String(config.responsesApi)}`,
     `default reasoning effort: ${config.defaultReasoningEffort}`,
+    `unsupported fields: ${config.unsupportedParams}`,
     `stats: ${String(config.stats)}`,
     `max body: ${String(config.maxBodySizeMb)} MB`,
     `timeout: ${String(config.upstreamTimeoutSec)}s`

@@ -51,6 +51,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | Max request body | `--max-body-size` (MB) | `PI_SWITCHBOARD_MAX_BODY_SIZE` (bytes) | `maxBodySizeMb` (MB) | 50 MB | 1–500 MB |
 | [Upstream idle timeout](#what-the-proxy-adds) | `--upstream-timeout` (s) | `PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS` (ms) | `upstreamTimeoutSec` (s) | 120 s | 5–600 s |
 | Default reasoning effort ([api.md](api.md#supported-chat-completions-features)) | `--default-reasoning-effort` | `PI_SWITCHBOARD_DEFAULT_REASONING_EFFORT` | `defaultReasoningEffort` | `medium` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`: the effort a model that reasons runs at when a request sets no `reasoning_effort` |
+| Unsupported fields ([api.md](api.md#dropping-unsupported-fields-instead-unsupportedparams-drop)) | `--unsupported-params` | `PI_SWITCHBOARD_UNSUPPORTED_PARAMS` | `unsupportedParams` | `refuse` | `refuse`: a field the proxy doesn't support gets a named `422`. `drop`: it is removed and listed in `x_pi.dropped_params`, except fields whose loss would change the answer unseen (`n`, `store`, `logprobs`, stored state, non-function tools) |
 | [Log level](#logging) | `--log-level` | `PI_SWITCHBOARD_LOG_LEVEL` | `logLevel` | `info` | `trace`, `debug`, `info`, `warning`, `error`, `fatal` |
 | [Log format](#logging) | `--log-format` | `PI_SWITCHBOARD_LOG_FORMAT` | — | `pretty` on a terminal, `json` otherwise | `pretty`, `json` |
 | [Public model IDs](api.md#public-model-ids) | — | — | `publicModelIdMode` | `collision-prefixed` | `collision-prefixed`, `universal`, `always-prefixed` |
@@ -59,7 +60,7 @@ Everything lives in pi-switchboard's own directory: `~/.pi-switchboard` (on Wind
 | [Provider prefixes](api.md#public-model-ids) | — | — | `providerPrefixes` | `{}` | Provider → the prefix its public IDs take |
 | [Aliases](routing.md#aliases) | — | — | `aliases` | `{}` | Name → a model, a chain (`targets`, `fallbackOn`), a target with its `reasoningEffort`, or a `family` |
 | [Quota reserve](routing.md#quota) | — | — | `routing.reserve` | `{}` | Login → the share of each quota window to keep free, 0–1 |
-| [Moving between logins](logins.md#several-logins-per-provider) | — | — | `routing.logins.fallbackOn` | `["rate_limit"]` | Failure classes: `rate_limit`, `unavailable`, `timeout`, `auth`, `refused`, `upstream_error` |
+| [Moving between logins](logins.md#several-logins-per-provider) | — | — | `routing.logins.fallbackOn` | `["rate_limit"]` | Failure classes: `rate_limit`, `unavailable`, `timeout`, `auth`, `refused`, `upstream_error` (not `context_overflow`: a model's logins share its context window, and a list naming it is reset to the default with a warning) |
 | [Login order](logins.md#order-and-disabled-logins) | — | — | `routing.logins.order` | `{}` | Provider → its logins to try first, in order; the others follow |
 | [Login strategy](logins.md#order-and-disabled-logins) | — | — | `routing.logins.strategy` | `order` | `order`: as `routing.logins.order` lists them; `most-left`: the login with the most quota left first |
 | [Disabled logins](logins.md#order-and-disabled-logins) | — | — | `routing.logins.disabled` | `[]` | Logins routing never calls; they stay logged in |
