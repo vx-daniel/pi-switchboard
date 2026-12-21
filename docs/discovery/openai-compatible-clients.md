@@ -1,5 +1,12 @@
 # OpenAI-Compatible Client Discovery
 
+> Status: survey from 2026-03-26; no decision was taken (its Decision section is still pending).
+> Its parameter table predates Phase 3D: `parallel_tool_calls` is now accepted and forwarded
+> (`src/openai/schemas.ts`, `src/pi/payload-fields.ts`; ROADMAP.md, Phase 3D), and the Zed sync
+> declares it `true` (`src/sync/zed.ts:184`), not `false` as the survey recorded. The client
+> smoke tests this survey was for (Open WebUI, Continue, Aider) are still open (TODO.md, ROADMAP.md
+> Phase 3D). Current client behaviour is in PLAN.md.
+
 Research into libraries, frameworks, and tools that can plug into an OpenAI-compatible endpoint with interactive feature toggle and validation capabilities.
 
 **Date**: 2026-03-26

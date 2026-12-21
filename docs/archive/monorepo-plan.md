@@ -4,7 +4,11 @@
 > package, now `@vx-daniel/pi-switchboard` (it started as a fork of
 > `victor-software-house/pi-openai-proxy` and was renamed and detached, #65), with
 > the server in `src/` and the extension in `extensions/proxy/`; the Zed sync lives in
-> `src/sync/zed.ts`, with no `@pi-proxy/*` packages and no `x_pi` metadata.
+> `src/sync/zed.ts`, with no `@pi-proxy/*` packages. `x_pi` metadata now exists (e.g.
+> `src/openai/responses.ts:8`, `src/openai/reasoning-effort.ts:58`), but `/v1/models` still has
+> none (`src/openai/models.ts:5`). The sketched package files (`src/adapter.ts`, `src/sync.ts`,
+> `src/model-info.ts`, `src/sync-target.ts`) and `scripts/release.mjs` were never created, and
+> `extensions/proxy.ts` is now `extensions/proxy/index.ts`.
 
 ## Overview
 
@@ -320,7 +324,7 @@ pi-switchboard/
 The extension imports from `@pi-proxy/*` packages (regular npm deps):
 
 ```typescript
-// extensions/proxy.ts
+// extensions/proxy/index.ts (was extensions/proxy.ts)
 import {
   configToEnv, DEFAULT_CONFIG, getConfigPath,
   loadConfigFromFile, saveConfigToFile,
@@ -390,7 +394,7 @@ Nobody needs to install the aggregator extension to use individual packages.
 1. Remove `src/`, `test/`, `tsdown.config.ts` from pi-switchboard
 2. Update `package.json` — drop direct deps (hono, typebox, citty, zod),
    add `@pi-proxy/server` dependency
-3. Update `extensions/proxy.ts` — change imports from
+3. Update `extensions/proxy/index.ts` (was `extensions/proxy.ts`) — change imports from
    `@victor-software-house/pi-openai-proxy/config` to
    `@pi-proxy/server/config`
 4. Remove local type guards (the extension imports from `@pi-proxy/server`
