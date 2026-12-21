@@ -1487,8 +1487,24 @@ strict tools for exceeding its strict-tool limits (a 400, after which pi resends
 them non-strict, as before), pi remembers the `sessionId`. Later calls with the same
 `prompt_cache_key` send those tools non-strict at once, on Anthropic and Bedrock, saving the
 rejected request. Clients sharing a key share this. pi bounds it at 10,000 sessions
-(`strict-tool-limits.js`); the proxy never calls `cleanupSessionResources`. It changes no answer:
-`"prefer"` already allows non-strict.
+(`strict-tool-rejections.js` since 1.11.0); the proxy never calls `cleanupSessionResources`. It
+changes no answer: `"prefer"` already allows non-strict. Since 1.11.0, pi also resends a call
+non-strict when Claude 5.6 refuses a schema keyword outside JSON Schema (such as `nullable`).
+
+**A reply that fails a strict schema is sent once more, non-strict (pi 1.11.0).** Claude 5.6 ends a
+reply whose output cannot match a strict tool schema with the stop reason
+`schema_enforcement_failed`. The reply is unusable, and Anthropic advises sending the request again.
+pi reports it as a failed call, and remembers the session only when there is one (a
+`prompt_cache_key`). The proxy sends the request once more itself, with every tool
+`constrainedSampling: false` (`src/pi/strict-retry.ts`), and logs it (info the first time per model,
+then debug). It never retries twice. The retry is part of the attempt, like #163's: both calls'
+usage counts under the one request, and a retry that fails is the attempt's failure. A
+non-streaming request is always retried. A stream is retried only while the client has seen nothing
+of the failed reply but its start: its thinking events are held back until the reply's first other
+event, and dropped if the reply fails this way. Once text or a tool call has gone out, the failure
+ends the stream as before (`502` `upstream_error`). A request without a strict tool is not retried.
+The match is on the stop reason's name in pi's error message, so it holds on any API that reports
+it.
 
 ### Tool schema keywords — resolved
 

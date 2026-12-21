@@ -34,6 +34,12 @@ import {
 import { observingFetch } from '@proxy/pi/quota'
 import { getRuntime } from '@proxy/pi/registry'
 import { capturingFetch, capturingResponseHook, type FailedResponse } from '@proxy/pi/reset-time'
+import {
+  hasStrictTools,
+  retriesNonStrict,
+  retryingNonStrict,
+  withoutStrictTools
+} from '@proxy/pi/strict-retry'
 import { structuredEvents, structuredMessage } from '@proxy/pi/structured-output'
 import { isAnthropicModel, upstreamTemperature } from '@proxy/pi/temperature'
 import { relayUpstreamActivity, startUpstreamIdleTimeout } from '@proxy/pi/upstream-idle'
@@ -667,7 +673,8 @@ async function openUpstream(
  * @remarks
  * Reads the stream's final message, which is all pi's `completeSimple()` returns, so the idle
  * timeout sees every event. A model that refuses `prompt_cache_breakpoint` gets the request once
- * more without it, unless the client has left (#163, {@link retryWithoutBreakpoints}).
+ * more without it, unless the client has left (#163, {@link retryWithoutBreakpoints}); so does a
+ * reply that fails a strict tool schema, with its tools non-strict ({@link retriesNonStrict}).
  *
  * @param model - the pi model
  * @param context - pi's context: system prompt, messages and tools
@@ -689,17 +696,56 @@ export async function piComplete(
 
 /**
  * Runs one non-streaming upstream call, once more without the client's `prompt_cache_breakpoint`s
- * when the model refuses them (#163, {@link retryWithoutBreakpoints}).
+ * when the model refuses them (#163, {@link retryWithoutBreakpoints}), and once more with its tools
+ * non-strict when the reply fails a strict tool schema ({@link retriesNonStrict}).
  *
  * @param input - the model, pi context, request and per-request options
  * @returns the final assistant message, as pi reports it
  * @throws whatever opening the upstream call throws
  */
 async function completeCall(input: UpstreamInput): Promise<AssistantMessage> {
-  const message = await (await openUpstream(input, false)).result()
+  const first = await (await openUpstream(input, false)).result()
+  const refused =
+    input.options.signal?.aborted !== true &&
+    retryWithoutBreakpoints(input.model, input.request.messages, first)
+  const message = refused ? await (await openUpstream(input, false)).result() : first
   if (input.options.signal?.aborted === true) return message
-  if (!retryWithoutBreakpoints(input.model, input.request.messages, message)) return message
-  return (await openUpstream(input, false)).result()
+  if (!retriesNonStrict(input.model, input.context, message)) return message
+  return (
+    await openUpstream({ ...input, context: withoutStrictTools(input.context) }, false)
+  ).result()
+}
+
+/**
+ * Lets a streaming call be sent once more with its tools non-strict when its reply fails a strict
+ * tool schema ({@link retryingNonStrict}); a call without strict tools is left as it is.
+ *
+ * @param started - the call, its first event read
+ * @param input - the model, context, request and options it was opened with
+ * @returns the call, retried when it failed before its first event that was not `start`
+ */
+async function strictRetryable(
+  started: StartedStream,
+  input: UpstreamInput
+): Promise<StartedStream> {
+  if (!hasStrictTools(input.context)) return started
+  const nonStrict: UpstreamInput = { ...input, context: withoutStrictTools(input.context) }
+  const { signal } = input.options
+  if (
+    started.first.done !== true &&
+    started.first.value.type === 'error' &&
+    signal?.aborted !== true &&
+    retriesNonStrict(input.model, input.context, started.first.value.error)
+  ) {
+    return startStream(nonStrict)
+  }
+  const events = retryingNonStrict(started.events, {
+    model: input.model,
+    context: input.context,
+    reopen: () => startStream(nonStrict),
+    signal
+  })
+  return { first: started.first, events }
 }
 
 /** A streaming call with its first event read: how the route tells a failure from a stream. */
@@ -753,7 +799,7 @@ export async function piStream(
     retryWithoutBreakpoints(model, request.messages, started.first.value.error)
   // A refused stream is finished: pi ends it with the error event, `first` here, so there is
   // nothing left to drain or close before the retry replaces it.
-  const current = refused ? await startStream(input) : started
+  const current = await strictRetryable(refused ? await startStream(input) : started, input)
   const toolName = forcedOutputToolName(model.api, request)
   if (toolName === undefined) return current
   // A JSON answer's events, the first read here so the caller's first is already the answer's.
