@@ -15,7 +15,7 @@ Its routes are grouped by tag:
 | Tag | Routes |
 |---|---|
 | **OpenAI-compatible** | `GET /v1/models`, `GET /v1/models/{model}`, `POST /v1/chat/completions`, and `POST /v1/responses` (experimental) |
-| **Switchboard** | The proxy's own routes: `GET /v1/switchboard/models`, `GET /v1/switchboard/usage`, `DELETE /v1/switchboard/cooldowns` |
+| **Switchboard** | The proxy's own routes: `GET /v1/switchboard/models`, `GET /v1/switchboard/usage`, `GET /v1/switchboard/jobs/{job}/usage`, `DELETE /v1/switchboard/cooldowns`, `GET /v1/switchboard/openapi.json` (the document itself is in **Documentation**) |
 | **Operational** | The health checks: `/healthz`, `/healthz/models`, `/healthz/creds` |
 | **Documentation** | The document itself and the docs page |
 | **Not supported** | OpenAI endpoints the proxy doesn't implement, each answering `404`: completions, embeddings, audio, images, assistants, threads, files, batches, fine-tuning, and the Responses API's operations on stored responses (`/v1/responses/{id}` and below) |

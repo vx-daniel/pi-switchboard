@@ -242,4 +242,4 @@ Version 0.1.0 renamed everything that carried the old name, with no aliases:
 - **A `PI_PROXY_*` variable that is still set is not read.** The proxy warns about it at startup and names the replacement.
 - **An old `PI_PROXY_AUTH_TOKEN` stops the proxy from starting** unless `PI_SWITCHBOARD_AUTH_TOKEN` or `--auth-token` is set. This applies even when it is empty, and even with a token in the config file. Ignoring it would quietly drop the token you meant.
 - **A request with the old header gets a 400** that names the new one. It's checked after proxy auth, and only on `/v1/chat/completions` and `/v1/responses`, the routes that read the key.
-- **Unchanged:** `proxy-config.json` in pi's agent directory, the `/proxy` command and `x_pi`.
+- **Unchanged:** `proxy-config.json` in pi's agent directory (the proxy's own directory since 0.7, #408), the `/proxy` command and `x_pi`.

@@ -129,6 +129,8 @@ The phases above are done and kept as history. The phases below are the plan sin
 (constitution 3.0.0, "Scope"): stay OpenAI-compatible, grow toward more of OpenAI's API and toward
 routing across pi's logins. `TODO.md` uses the same numbering.
 
+Status at 0.11.0 (2026-12-17): Phase 4 is shipped except the npmjs package and the manual checks in #301; Phase 5 is shipped except the ChatGPT quota (#332); Phase 6 has its experimental Responses API, off by default. The admin UI (#367) and the routing follow-ups below shipped in 0.6.0 to 0.10.0.
+
 ## Phase 4 — Distribution
 
 Get 0.1.0 into people's hands under the new name.
@@ -156,6 +158,9 @@ What the name promises, under constitution principle VI (explicit, visible, expo
       `GET /v1/switchboard/usage` (#224)
 - [x] Several logins per provider (#227): `{provider}-N` logins found in pi's store at startup and added from the console; one model, routing picks the login (constitution 3.6.0); a live recording through a copy, login order and disabled logins (#233)
 - [x] Reasoning effort per alias target (#230), family aliases and the built-in `-latest` aliases (#231)
+- [x] Fallback to a later model on context overflow (#504, 0.10.0); login order by quota left (`routing.logins.strategy`, #511, 0.10.0); the operator's `unsupportedParams: "drop"` (#507, 0.10.0); each login's attempts in the Stats view (#459, 0.10.0)
+- [x] Admin UI on its own opt-in listener under `/admin/` (#367): GitHub sign-in with the operator's own GitHub App, read-only pages and editors' writes for aliases, logins and settings with an audit log (0.6.0), pauses, login order and settings' provenance (0.8.0), the Viaanix One UI kit (0.8.2), and a login logged in again from the page, opt-in (#484, 0.8.1)
+- [x] Activity trail of the changes made from the admin UI, the console and the pi extension (#434, 0.8.0); per-job usage and its OTLP export (#403, 0.8.0)
 
 ## Phase 6 — More of OpenAI's API
 
