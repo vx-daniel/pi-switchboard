@@ -223,7 +223,7 @@ The admin UI checks the `Host` of each request against `PI_SWITCHBOARD_ADMIN_URL
 >
 > the admin listener binds …, beyond this machine, without an https address
 
-The same check refuses a start when nobody may sign in (no owner and both lists empty), or when a secret is missing, unreadable or set twice. [When it refuses to start](admin-ui.md#when-it-refuses-to-start) lists them all.
+The same check refuses a start when nobody may sign in (no owners, editors or viewers are set), or when a secret is missing, unreadable or set twice. [When it refuses to start](admin-ui.md#when-it-refuses-to-start) lists them all.
 
 ### 4. Start it and sign in
 

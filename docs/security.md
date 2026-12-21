@@ -7,7 +7,7 @@
   - refuses a host when any address it resolves to is loopback, private, link-local (including the cloud metadata address `169.254.169.254`), carrier-grade NAT, unspecified, multicast or reserved, IPv4-mapped IPv6 forms included, and connects only to the address it checked (no DNS rebinding);
   - follows at most 3 redirects, checking each target the same way;
   - gives up after 5 seconds connecting or 10 seconds in all;
-  - stops reading past 15 MiB (the base64 data URI limit);
+  - stops reading past 15 MiB of image bytes, the most whose base64 fits the 20 MiB data URI limit;
   - accepts only an `image/png`, `image/jpeg`, `image/gif` or `image/webp` response;
   - sends a plain GET: no client header, cookie or credential;
   - and a request may carry at most 8 remote images, of 15 MiB in all.

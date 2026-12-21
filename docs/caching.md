@@ -19,8 +19,8 @@ A provider caches a prompt only above a minimum length it sets, so a short reque
 ## Seeing what the cache did
 
 - **Each response.** `usage.prompt_tokens` is the whole prompt; `usage.prompt_tokens_details.cached_tokens` is the part read from the cache and `cache_write_tokens` the part written to it (on the Responses API, `usage.input_tokens_details`). `x_pi` repeats them as `cache_read_tokens` and `cache_write_tokens`, with the call's `cost` in US dollars.
-- **The request log.** Each request's result line has `cacheReadTokens` and `cacheWriteTokens`.
-- **Totals.** `GET /v1/switchboard/usage` reports `cache_read_tokens` and `cache_write_tokens` per model and alias, beside `input_tokens` (the uncached input). The console shows the hit rate: per model and alias in the Stats view (`hit`), and since the proxy started in the sidebar's SESSION panel, with the tokens written. For any other cut, read the stats file. It is SQLite, in pi's agent dir (`~/.pi/agent` by default); open it read-only:
+- **The debug log.** At `--log-level debug`, the line that builds a chat completion names the counts `cacheReadTokens` and `cacheWriteTokens`.
+- **Totals.** `GET /v1/switchboard/usage` reports `cache_read_tokens` and `cache_write_tokens` per model and alias, beside `input_tokens` (the uncached input). The console shows the hit rate: per model and alias in the Stats view (`hit`), and since the proxy started in the sidebar's SESSION panel, with the tokens written. For any other cut, read the stats file. It is SQLite, in the proxy's directory (`~/.pi-switchboard` by default, `PI_SWITCHBOARD_AGENT_DIR`); open it read-only:
 
 ```bash
 sqlite3 -readonly -header -column ~/.pi-switchboard/pi-switchboard-stats.sqlite "
@@ -66,7 +66,7 @@ pi asks for the provider's short cache by default: about 5 minutes on Anthropic,
 | API | `PI_CACHE_RETENTION=long` |
 |---|---|
 | Anthropic, Claude on Bedrock | 1-hour cache points instead of 5 minutes |
-| OpenAI Responses at `api.openai.com` | `prompt_cache_retention: "24h"`, except on a ChatGPT sign-in, which refuses it |
+| OpenAI Responses at `api.openai.com` | `prompt_cache_retention: "24h"`; on the models that take `prompt_cache_options` instead (pi's GPT-5.6 and later catalogue entries), `prompt_cache_options: { ttl: "30m" }`. A ChatGPT sign-in refuses both, so neither is sent |
 | OpenAI-compatible chat that supports it | `prompt_cache_retention: "24h"`, and `prompt_cache_key` sent even off `api.openai.com` |
 | Codex | No change |
 
