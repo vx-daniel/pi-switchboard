@@ -7,9 +7,10 @@
         >
           <title id="numbers-dark-title">Where the numbers come from</title>
           <desc id="numbers-dark-desc">
-            Requests feed in-memory registries that the console reads live and the stats file stores
-            every five seconds; provider answers feed quota and cooldowns; the console and the HTTP
-            routes read the stats file and the quota.
+            Requests feed in-memory registries that the console and the admin UI read live, the
+            stats file stores every five seconds and an opt-in OTLP export sends on; provider
+            answers feed quota and cooldowns; the console, the admin UI and the HTTP routes read the
+            stats file and the quota.
           </desc>
           <defs>
       <style>#numbers-dark-root { --color-paper: #24283b;
@@ -104,7 +105,26 @@
             stroke-width="1.2"
             marker-end="url(#numbers-dark-arrow)"
           />
+          <path
+            d="M264,152 V240 Q264,248 256,248 H176"
+            fill="none"
+            stroke="#a9b1d6"
+            stroke-width="1.2"
+            marker-end="url(#numbers-dark-arrow)"
+          />
           <rect x="553" y="84" width="30" height="12" rx="2" fill="#24283b" />
+          <rect x="193" y="230" width="46" height="12" rx="2" fill="#24283b" />
+          <text
+            x="216"
+            y="239"
+            fill="#8a94c0"
+            font-size="8"
+            font-family="'Geist Mono', ui-monospace, monospace"
+            text-anchor="middle"
+            letter-spacing="0.06em"
+          >
+            RECORDS
+          </text>
           <text
             x="568"
             y="93"
@@ -261,6 +281,61 @@
             text-anchor="middle"
           >
             headers · 429 · 503
+          </text>
+
+          <rect x="40" y="216" width="136" height="64" rx="6" fill="#24283b" />
+          <rect
+            x="40"
+            y="216"
+            width="136"
+            height="64"
+            rx="6"
+            fill="#c0caf5"
+            stroke="rgba(192,202,245,0.30)"
+            stroke-width="1" fill-opacity="0.03"
+          />
+          <rect
+            x="48"
+            y="222"
+            width="28"
+            height="12"
+            rx="2"
+            fill="none"
+            stroke="rgba(192,202,245,0.30)"
+            stroke-opacity="0.5"
+            stroke-width="0.8"
+          />
+          <text
+            x="62.0"
+            y="231"
+            fill="#8a94c0"
+            font-size="7"
+            font-family="'Geist Mono', ui-monospace, monospace"
+            text-anchor="middle"
+            letter-spacing="0.08em"
+          >
+            EXT
+          </text>
+          <text
+            x="108.0"
+            y="250.0"
+            fill="#c0caf5"
+            font-size="12"
+            font-weight="600"
+            font-family="'Geist', system-ui, sans-serif"
+            text-anchor="middle"
+          >
+            OTLP collector
+          </text>
+          <text
+            x="108.0"
+            y="265.0"
+            fill="#a9b1d6"
+            font-size="9"
+            font-family="'Geist Mono', ui-monospace, monospace"
+            text-anchor="middle"
+          >
+            usage export · opt-in
           </text>
           <rect x="232" y="88" width="176" height="64" rx="6" fill="#24283b" />
           <rect
@@ -444,7 +519,7 @@
             font-family="'Geist', system-ui, sans-serif"
             text-anchor="middle"
           >
-            The console
+            Console · admin UI
           </text>
           <text
             x="824.0"
@@ -454,7 +529,7 @@
             font-family="'Geist Mono', ui-monospace, monospace"
             text-anchor="middle"
           >
-            every view
+            every view and page
           </text>
           <rect x="728" y="344" width="192" height="64" rx="6" fill="#24283b" />
           <rect
@@ -486,7 +561,7 @@
             font-family="'Geist Mono', ui-monospace, monospace"
             text-anchor="middle"
           >
-            usage · healthz · models
+            usage · jobs · healthz · models
           </text>
           <line
             x1="40"

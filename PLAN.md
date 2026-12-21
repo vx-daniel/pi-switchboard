@@ -63,10 +63,10 @@ Strict tooling through [Vite+](https://viteplus.dev), configured in `vite.config
 - **Type guards**: `isRecord()` for narrowing `unknown`, never `as` casts
 - **Import aliases**: `@proxy/*` -> `src/*`, no `.js` extensions, no relative imports
 - **Typed env**: `src/env.d.ts` for `process.env` dot notation
-- **Gate** (`scripts/gate.ts`, `pnpm run check:all`): format → lint + type check → tests with coverage → fallow → build; the single definition of green, run by the pre-commit hook, CI, and the release workflow
+- **Gate** (`scripts/gate.ts`, `pnpm run check:all`): format → lint + type check → tests with coverage → fallow → build → smoke (the built CLI starts); the single definition of green, run by the pre-commit hook, CI, and the release workflow
 - **fallow** (`.fallowrc.jsonc`, `fallow-plugin-oxlint-js.jsonc`): dead code, duplication and complexity, CRAP scored against the test coverage; adopted at zero findings (#83), so any new one fails the gate. Exceptions are config entries with reasons, never inline comments. No complexity ceiling is raised: the ones set at adoption were refactored away (#85), the last being `resolveModelScope`
 - **Git hooks** (`.vite-hooks/`): pre-commit (`check:all`), commit-msg (commitlint), pre-push (lockfile sync)
-- **CI** (`.github/workflows/`): `ci.yml` (`gate` on pull requests into `dev`/`main` and pushes to `dev`, and beside it `binary`, which builds and tests the standalone binary with Bun), `secret-scan.yml` (gitleaks, new commits only, every branch), `claude-pr-review.yml` (manual), `publish.yml` (the release, run by hand on `main`, then `image.yml`, `package.yml` and `binary.yml` for the new tag)
+- **CI** (`.github/workflows/`): `ci.yml` (`gate` on pull requests into `dev`/`main` and pushes to `dev`, and beside it `binary`, which builds and tests the standalone binary with Bun, and `design`, which draws the built admin UI in Playwright's Chromium; both advisory), `secret-scan.yml` (gitleaks, new commits only, every branch), `claude-pr-review.yml` (manual), `publish.yml` (the release, run by hand on `main`, then `image.yml`, `package.yml` and `binary.yml` for the new tag)
 - **commitlint**: conventional commits via `@commitlint/config-conventional`
 - **Releases**: `publish.yml`, run by hand on `main` with the version the maintainer picks from the commit types since the last release. It bumps `package.json`, gates that commit, pushes it with its `pi-switchboard-v<version>` tag, and creates the GitHub release with notes generated from the merged pull requests; the image, the package and the binaries are published from the tag by `image.yml`, `package.yml` and `binary.yml`. GitHub Releases are the changelog; `CHANGELOG.md` stops at 0.4.0, the last release semantic-release made
 
@@ -185,6 +185,7 @@ documents it, so no parameter or request body is described by hand:
 | `POST /v1/chat/completions` | headers `X-Switchboard-Upstream-Api-Key`, `X-Switchboard-Project`, `X-Switchboard-Job` (the last two described only; `src/server/request-tags.ts` judges them), JSON body | `chatHeadersSchema`, `chatRequestBodySchema` |
 | `POST /v1/responses` | the same headers, JSON body | `chatHeadersSchema`, `responsesRequestBodySchema` (`src/server/responses-route.ts`) |
 | `GET /v1/switchboard/usage` | query `window` | `usageQuerySchema` |
+| `GET /v1/switchboard/jobs/{job}/usage` | path `job` | `jobPathSchema` |
 | `DELETE /v1/switchboard/cooldowns` | query `provider`, `model` | `cooldownsQuerySchema` |
 | `GET /healthz/creds` | query `verify` | `credentialsQuerySchema` |
 
@@ -204,9 +205,11 @@ documents it, so no parameter or request body is described by hand:
 - **Model IDs from the path are trimmed,** as the chat body's `model` already was (the repo's Zod
   lint rule requires `.trim()`): `/v1/models/%20gpt-x` finds `gpt-x`. The exposure config is
   still matched exactly as written (constitution, principle IV).
-- **No failure hooks besides the request bodies'.** The path and query schemas accept any value
-  the request can carry. The header schema refuses an empty upstream key, but
-  `upstreamKeyHeaderMiddleware` (`src/server/middleware.ts`) answers that with an OpenAI-style
+- **No failure hooks besides the request bodies' and the job path's.** The model path and the
+  query schemas accept any value the request can carry. The job path's hook answers a key that is
+  not a valid job key with an OpenAI-style 400 (`invalid_request_error`, param `job`). The header
+  schema refuses an empty upstream key, but `upstreamKeyHeaderMiddleware`
+  (`src/server/middleware.ts`) answers that with an OpenAI-style
   400 first (#207), so no validator fails into hono-openapi's own error shape.
 - **No default 400.** `defaultValidationErrorResponse` is off: hono-openapi's default documents a
   400 in its own `{ success, error, data }` shape, which the proxy never sends.
@@ -1484,8 +1487,24 @@ strict tools for exceeding its strict-tool limits (a 400, after which pi resends
 them non-strict, as before), pi remembers the `sessionId`. Later calls with the same
 `prompt_cache_key` send those tools non-strict at once, on Anthropic and Bedrock, saving the
 rejected request. Clients sharing a key share this. pi bounds it at 10,000 sessions
-(`strict-tool-limits.js`); the proxy never calls `cleanupSessionResources`. It changes no answer:
-`"prefer"` already allows non-strict.
+(`strict-tool-rejections.js` since 1.11.0); the proxy never calls `cleanupSessionResources`. It
+changes no answer: `"prefer"` already allows non-strict. Since 1.11.0, pi also resends a call
+non-strict when Claude 5.6 refuses a schema keyword outside JSON Schema (such as `nullable`).
+
+**A reply that fails a strict schema is sent once more, non-strict (pi 1.11.0).** Claude 5.6 ends a
+reply whose output cannot match a strict tool schema with the stop reason
+`schema_enforcement_failed`. The reply is unusable, and Anthropic advises sending the request again.
+pi reports it as a failed call, and remembers the session only when there is one (a
+`prompt_cache_key`). The proxy sends the request once more itself, with every tool
+`constrainedSampling: false` (`src/pi/strict-retry.ts`), and logs it (info the first time per model,
+then debug). It never retries twice. The retry is part of the attempt, like #163's: both calls'
+usage counts under the one request, and a retry that fails is the attempt's failure. A
+non-streaming request is always retried. A stream is retried only while the client has seen nothing
+of the failed reply but its start: its thinking events are held back until the reply's first other
+event, and dropped if the reply fails this way. Once text or a tool call has gone out, the failure
+ends the stream as before (`502` `upstream_error`). A request without a strict tool is not retried.
+The match is on the stop reason's name in pi's error message, so it holds on any API that reports
+it.
 
 ### Tool schema keywords — resolved
 
@@ -2245,8 +2264,8 @@ command and the server run the same pi on one `auth.json`.
   but the GHCR package was public from its first publish, 0.1.0: anonymous `docker pull` worked at
   once, presumably because it is linked to this public repository. If a package ever turns up
   private, set it public in the package settings (a public package cannot be made private again).
-- **Port published on loopback.** Compose publishes `127.0.0.1:4141` only, keeping the
-  local-first default for the host.
+- **Port published on loopback.** Compose publishes `127.0.0.1:4141` only (the host port is
+  `PI_SWITCHBOARD_PUBLISH_PORT`), keeping the local-first default for the host.
 
 ### pi package
 
@@ -2357,8 +2376,8 @@ release workflow, never in `check:all` or the pre-commit hook.
 - **Release assets.** The release workflow's `binary` job calls `binary.yml` with each new release
   tag. Its `build` job checks the tag out, runs `test:binary` and compiles every target.
   Its `smoke` matrix then runs each binary's `--version` on a native runner (ubuntu x64,
-  `ubuntu-24.04-arm`, `macos-14` for arm64, `macos-15-intel` for x64, since `macos-13` is
-  retired), so the darwin and arm64 binaries are run before release, not only built. Its `release`
+  `ubuntu-24.04-arm`, `macos-15` for arm64, `macos-15-intel` for x64, since `macos-13` is
+  retired and `macos-14` followed it), so the darwin and arm64 binaries are run before release, not only built. Its `release`
   job checks them against `SHA256SUMS`, attests their build provenance
   (`actions/attest-build-provenance`; the only job with `id-token: write` and
   `attestations: write`) and uploads them to the tag's GitHub release.
@@ -2411,11 +2430,23 @@ src/
 │   ├── setting-writes.ts -- one setting's checked write, for the admin UI (#367)
 │   ├── aliases.ts        -- alias saves, renames and deletes, shared by the console and the admin UI (#230, #367)
 │   ├── login-routing.ts  -- login order, disabling and labels, shared by the console and the admin UI (#233, #367)
+│   ├── admin.ts          -- the `adminUi` section resolved: its env vars and secrets (#367)
+│   ├── admin-schema.ts   -- the `adminUi` section's schema, repaired like the other sections (#367)
+│   ├── auth-token.ts     -- the proxy token's making and saving, shared by the console and the admin UI (#430)
+│   ├── projects.ts       -- projects (`X-Switchboard-Project`) and their budgets (#366)
+│   ├── jobs.ts           -- job keys (`X-Switchboard-Job`) (#403)
+│   ├── hosts.ts          -- what a bind address says about who can reach the proxy (#188)
+│   ├── repair.ts         -- generic repairers: a list or map keeps the entries its schema accepts
+│   ├── env-values.ts     -- env var value parsers, shared by the server config and the admin UI
 │   └── agent-dir.ts      -- the proxy's own directory (#408) and pi's, resolved without loading pi (#165)
 ├── doctor/
 │   ├── command.ts        -- `pi-switchboard doctor` (citty): flags, text and JSON output, exit status
 │   ├── collect.ts        -- reads the config, pi's runtime, the health reports and the stats file; judges them
 │   ├── findings.ts       -- pure findings and thresholds, for the CLI and the console's Doctor view (#325)
+│   ├── severity.ts       -- how much a finding matters, and the order findings are listed in (#299)
+│   ├── fallback-findings.ts -- the `fallbackOn` check (#299, #366)
+│   ├── budget-findings.ts -- each project's spend against its budget (#366)
+│   ├── login-findings.ts -- what routing can reach: alias targets with no login to call (#437)
 │   └── summary.ts        -- the findings summed up in text, for the CLI and the console
 ├── logging/
 │   └── index.ts          -- LogTape setup, categories, level guide, redaction (exported via ./logging)
@@ -2448,6 +2479,15 @@ src/
 │   ├── request-id.ts     -- piproxy-{random} generation
 │   ├── http-status.ts    -- named HTTP status codes
 │   ├── startup.ts        -- server flags, config with logging, listener (CLI and console)
+│   ├── shutdown.ts       -- shutting down without losing a rotated OAuth token (#405)
+│   ├── retire.ts         -- retires a listener another one replaces: stops accepting, finishes its requests (#288, #429)
+│   ├── proxy-process.ts  -- the headless proxy in one process: the API and admin listeners, the stats recorder, reload (#429)
+│   ├── unsupported-params.ts -- drops unsupported request fields when `unsupportedParams` is `drop` (#507)
+│   ├── json-output.ts    -- fits a route to a JSON `response_format` before any call (#519)
+│   ├── failure-class.ts  -- how a failed answer is classed for an alias's `fallbackOn` (#67)
+│   ├── route-preview.ts  -- what a request would do now, for `GET /v1/switchboard/models` and the console (#379)
+│   ├── route-steps.ts    -- the steps of a request's route, as the dispatch takes them (#435)
+│   ├── upstream-failure-log.ts -- how the chat dispatch logs an upstream failure the client gets
 │   └── types.ts          -- Hono ProxyEnv type
 ├── openai/
 │   ├── schemas.ts              -- Zod v4 request schemas
@@ -2483,11 +2523,17 @@ src/
 │   ├── cache-breakpoints.ts -- prompt_cache_breakpoint carried to the APIs that take it
 │   ├── temperature.ts    -- the temperature given to pi, and where it does not reach the provider
 │   ├── upstream-error.ts -- the provider's HTTP status in pi's error messages
+│   ├── credential-store/ -- the shared credential store (#401): open.ts, shared-store.ts, backend.ts, dynamodb.ts, watch.ts, seed.ts, file-logins.ts
+│   ├── login-flow.ts     -- pi's login flow for one login, shown on the console's screens or the admin UI (#61, #484)
+│   ├── login-health.ts   -- whether each login's credential works (#388)
+│   ├── login-tests.ts    -- when each login was last tested from the admin UI, and how it went (#431)
+│   ├── structured-output.ts -- the answer to a JSON `response_format` on Anthropic (#519)
 │   └── upstream-idle.ts  -- upstream idle timeout, relayed over pi's event stream
+├── admin/                -- the admin UI (#367): listen.ts and app.ts (the listener and sign-in), github.ts, sealed.ts, roles.ts, sessions.ts (sign-in and sessions), api.ts with reads.ts, status.ts, overview.ts (reads), settings.ts, aliases.ts, logins.ts, budgets.ts, proxy-token.ts, login-again.ts (writes), pages.ts and assets.ts (the built pages, `web/`)
 ├── standalone/
 │   ├── main.ts           -- the standalone binary's entry point (#61)
 │   └── sandbox-env.ts    -- recovers process.env where a sandbox empties it for Bun
-├── stats/                -- the stats store (#216): store.ts, recorder.ts, windows.ts, cache.ts, project-store.ts (#366)
+├── stats/                -- the stats store (#216): store.ts, recorder.ts, windows.ts, cache.ts, project-store.ts (#366), job-store.ts and job-recorder.ts (#403), overview-store.ts (#439), otlp-export.ts (#403)
 ├── sync/
 │   └── zed.ts            -- Zed settings.json model sync
 ├── tui/                  -- the console (selected files; see "Console" below)
@@ -2781,15 +2827,17 @@ default (`stats`, `--no-stats`, `PI_SWITCHBOARD_STATS=false`).
   warning, never a failed start). A pi package and a standalone binary (or an image) sharing one
   agent dir must therefore both be upgraded: once the newer one has migrated the file to
   version 5, the older one records nothing.
-- **Tables** (`store.ts`), each keyed by the minute: `request_minutes` (finished requests by
+- **Tables** (`store.ts`, `project-store.ts`, `job-store.ts`), each keyed by the minute: `request_minutes` (finished requests by
   alias, model, outcome and, for a rejected one, status, with total and longest duration, the
   total time to a stream's first event, and how many sent a `prompt_cache_key`: a count, never
   the key, which can be a conversation ID the client chose), `attempt_minutes` (#70's attempts,
   failures, fallbacks, tokens and cost by alias, login and served model: its `provider` column is
   the login, such as `groq-2`, and the model its base's canonical ID, so the per-model and
   per-alias reads add the logins up), `failure_minutes` (failed
-  attempts by model and class) and `project_minutes` (#366: each project's requests, failures,
-  tokens and cost). Routes, counts and timings only: never message content, the
+  attempts by model and class), `project_minutes` (#366: each project's requests, failures,
+  tokens and cost) and `job_minutes` (#403: each job's upstream calls by login and model, with
+  failures, 429s, fallbacks, tokens and cost; a job is the key a client sent in `X-Switchboard-Job`).
+  Routes, counts and timings only: never message content, the
   request's `user`, or a credential. A rejected request's model is the name the client sent, so
   it is cut to 128 characters, and past 20 distinct names in a minute the rest are filed as
   `(other)`. Queries: a timeline in buckets with empty ones filled in, per-model and per-alias
@@ -2911,7 +2959,7 @@ Build:
 
 Deliverable:
 
-- `src/openai/json-schema-to-typebox.ts` — JSON Schema -> TypeBox conversion
+- `src/openai/json-schema-to-typebox.ts` — JSON Schema -> TypeBox conversion (since removed: tool schemas go to pi as plain JSON Schema, checked by `src/openai/tool-schema.ts`, #360)
 - `src/openai/tools.ts` — OpenAI function tools -> pi Tool definitions
 - updated `src/openai/schemas.ts` — Phase 2 fields added to request schema
 - updated `src/pi/complete.ts` — reasoning_effort + passthrough parameters

@@ -2,7 +2,7 @@
 
 > Status: historical analysis from 2026-03-25 (`322734c`, `e99a20a`); carried out (ROADMAP.md,
 > Phase 3D). Since then passthrough also translates fields for Anthropic, Google and Codex APIs
-> (`collectPayloadFields` and `patchGooglePayload` in `src/pi/complete.ts`),
+> (`collectPayloadFields` and `patchGooglePayload` in `src/pi/payload-fields.ts`),
 > and the Zed sync declares `parallel_tool_calls: true`. PLAN.md holds the current behaviour.
 
 Analysis document for deferred Phase 3C items. Each section states findings,
@@ -58,7 +58,8 @@ Rationale:
 
 - Remove `"parallel_tool_calls"` from `rejectedFields` in `src/openai/schemas.ts`.
 - Add `parallel_tool_calls: z.boolean().optional()` to `chatCompletionRequestSchema`.
-- Add `parallel_tool_calls` forwarding in `collectPayloadFields()` in `src/pi/complete.ts`.
+- Add `parallel_tool_calls` forwarding in `collectPayloadFields()` in `src/pi/complete.ts`
+  (since moved to `src/pi/payload-fields.ts`).
 - Update the Zed sync to stop hardcoding `parallel_tool_calls: false` in capabilities
   (the proxy now supports it).
 - Update tests: remove the rejection test case, add acceptance + passthrough tests.

@@ -10,6 +10,7 @@ reasoning, not as plans. The current plan is `ROADMAP.md`, and the architecture 
 | `zed-model-sync.md` | A pluggable sync engine pushing exposed models into editor configs | Only the Zed sync shipped, in `src/sync/zed.ts`; the rest was not built |
 | `zed-pi-ide-integration.md` | Research into IDE context integration between Zed and pi | Not built |
 
-Still current, in `docs/`: `engineering/phase-3d-analysis.md` (the analysis behind Phase 3D's
-decisions) and `discovery/openai-compatible-clients.md` (client research). The user documentation
-starts at `docs/README.md`.
+Kept outside the archive, in `docs/`: `engineering/phase-3d-analysis.md` (the analysis behind
+Phase 3D, carried out; its status note says what changed since) and
+`discovery/openai-compatible-clients.md` (client research; its smoke tests are still open). The
+user documentation starts at `docs/README.md`.

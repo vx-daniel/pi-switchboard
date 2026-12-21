@@ -153,7 +153,8 @@ describe('a family alias', () => {
         expect.objectContaining({
           alias: 'opus-moving',
           resolved: 'anthropic/claude-opus-5',
-          newerHidden: 'anthropic/claude-opus-5-5'
+          // The newest hidden member: pi's catalog has Opus 5.6, which this test never exposes.
+          newerHidden: 'anthropic/claude-opus-5-6'
         })
       ])
     })
@@ -214,7 +215,7 @@ describe('a family alias', () => {
           pin: null,
           resolved: 'anthropic/claude-opus-5-5',
           newest: 'anthropic/claude-opus-5-5',
-          newerHidden: null
+          newerHidden: 'anthropic/claude-opus-5-6'
         }
       ]
     })

@@ -1,5 +1,18 @@
 # Upgrading
 
+## From 0.11.0 to 0.12.0
+
+Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes and validation. Two answers change: the built-in `opus-latest` and `sonnet-latest` aliases move to Claude 5.6, and a Claude 5.6 reply that fails a strict tool schema is sent once more instead of answered `502` (below).
+
+### pi 1.11.0, up from 1.10.0
+
+- **New in pi's catalogue:** Claude Opus 5.6 (`anthropic/claude-opus-5-6`) and Claude Sonnet 5.6 (`anthropic/claude-sonnet-5-6`), with efforts `low` to `max`. Like Opus and Sonnet 5.5, they take no temperature and can't turn thinking off, so they refuse effort `none` and a JSON `response_format`. Also new: Gemini Helium (`google/gemini-helium`, `google-ai-ultra/gemini-helium`), GPT-6.3 Astra on Bedrock, Mistral 5 Flash and Nano, DeepSeek V4.1 Flash on many providers, and others.
+- **The built-in `opus-latest` and `sonnet-latest` aliases, and any family alias on `anthropic/claude-opus` or `anthropic/claude-sonnet` without a pin, now serve 5.6** wherever 5.6 is exposed. To stay on 5.5, pin the alias ([Family aliases](routing.md#family-aliases-follow-the-newest-model)).
+- **Models gone from pi's catalogue** stop being listed. An alias target that names one is reported as `target-not-exposed`, as before. Among them are OpenAI's `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` on `openai` and `azure`; Z.ai's `glm-4.7`, `glm-5-turbo` and `glm-5.2`; several Cloudflare AI Gateway, OpenRouter, Together and Vercel AI Gateway models. Point such aliases at another model.
+- **Claude 5.6 and strict tools:** pi sends a strict tool non-strict, and retries, when 5.6 refuses a schema keyword outside JSON Schema. When 5.6's output can't match a strict schema (`schema_enforcement_failed`), the proxy sends the request once more with its tools non-strict, so the client gets the answer. A stream is retried only if none of the failed reply's text or tool calls had gone out. Otherwise, or if the retry fails too, the client gets `502` `upstream_error`.
+- **Fixes the proxy gets from pi:** Gemini models whose IDs have no version (`gemini-helium`, `gemini-pro-latest`) get a thinking level instead of a token budget; `gemini-flash-latest` no longer offers effort `minimal`, which Google refuses.
+- **The pi-ai patch is carried forward** to 1.11.0, unchanged: earendil-works/pi#8681 is not in this release.
+
 ## From 0.10.0 to 0.11.0
 
 ### API changes
@@ -242,4 +255,4 @@ Version 0.1.0 renamed everything that carried the old name, with no aliases:
 - **A `PI_PROXY_*` variable that is still set is not read.** The proxy warns about it at startup and names the replacement.
 - **An old `PI_PROXY_AUTH_TOKEN` stops the proxy from starting** unless `PI_SWITCHBOARD_AUTH_TOKEN` or `--auth-token` is set. This applies even when it is empty, and even with a token in the config file. Ignoring it would quietly drop the token you meant.
 - **A request with the old header gets a 400** that names the new one. It's checked after proxy auth, and only on `/v1/chat/completions` and `/v1/responses`, the routes that read the key.
-- **Unchanged:** `proxy-config.json` in pi's agent directory, the `/proxy` command and `x_pi`.
+- **Unchanged:** `proxy-config.json` in pi's agent directory (the proxy's own directory since 0.7, #408), the `/proxy` command and `x_pi`.

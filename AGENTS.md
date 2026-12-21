@@ -23,7 +23,9 @@ Before changing code:
 - `src/pi/` — pi SDK integration, model registry resolution, logins, cooldowns, quota
 - `src/config/` — env/config parsing and validation
 - `src/logging/` — LogTape setup and categories
-- `src/stats/` — the SQLite stats store and recorder
+- `src/stats/` — the SQLite stats store and recorder (requests, projects' and jobs' usage), and the opt-in OTLP export of usage (#403)
+- `src/admin/` — the admin UI (#367): its listener, GitHub sign-in and sessions, the `/admin/` API, and the React pages in `src/admin/web/`
+- `src/activity/` — the activity trail (#434): the SQLite record of changes people make from the admin UI, the console and the pi extension
 - `src/doctor/` — `pi-switchboard doctor`
 - `src/tui/` — the opt-in console (`pi-switchboard tui`)
 - `src/standalone/` — the Bun binary's entry point
@@ -31,7 +33,8 @@ Before changing code:
 - `src/utils/` — type guards and small shared helpers
 - `extensions/proxy/` — Pi extension surface for the package
 - `scripts/` — the gate, fixture recording, spec pinning, binary build (plain Node)
-- `test/unit/`, `test/integration/`, `test/conformance/` — behavior checks; `test/binary/` runs the built binary, `test/design/` draws the built admin UI in Playwright's Chromium against the UI kit (neither in the gate)
+- `lint/` — the repo's own lint plugins (`repo-rules.ts`, `naming.ts`), loaded by `vite.config.ts`
+- `test/unit/`, `test/integration/`, `test/conformance/` — behavior checks; `test/web/` renders the admin UI's pages in jsdom; `test/binary/` runs the built binary, `test/design/` draws the built admin UI in Playwright's Chromium against the UI kit (neither in the gate); `test/fixtures/` and `test/setup/` hold the shared fixtures and setup
 - `docs/` — the user documentation, from [`docs/README.md`](docs/README.md): install, configuration, the HTTP API, routing, the console, the pi extension; under it, supporting analysis and research that is not the main source of truth: `docs/reference/` compares the proxy with other implementations, `docs/engineering/` and `docs/discovery/` hold past analysis and client research, and `docs/archive/` holds the March 2026 plans that were not carried out
 
 ## Core constraints
@@ -90,11 +93,13 @@ Common commands:
 ```bash
 pnpm run check:all  # the gate: format → lint + type check → tests with coverage → fallow → build → smoke (scripts/gate.ts)
 vp check --fix      # apply formatting and lint fixes
-vp test             # offline tests: unit + integration, no real login (test:ci runs them with coverage, for fallow)
+vp test             # offline tests: unit + integration, and the admin UI's pages (test/web), no real login (test:ci runs them with coverage, for fallow)
 pnpm run test:live  # live provider conformance tests: real login, spends quota; on demand only
 pnpm run test:live:record  # re-record replay fixtures (PI_SWITCHBOARD_RECORD_AGENT_DIR = a login made for recording)
 pnpm run openai-spec:update <sha>  # re-pin OpenAI's OpenAPI spec subset (test/integration/openai-spec.test.ts)
-vp pack             # build
+pnpm run build      # build: vp pack, then the admin UI's pages (vite.admin.config.ts)
+pnpm run test:binary  # build the standalone binary and run test/binary against it (needs Bun; not in the gate)
+pnpm run test:design  # build and check the admin UI in Playwright's Chromium (not in the gate)
 ```
 
 `scripts/gate.ts` is the single definition of "green": the pre-commit hook, CI (`.github/workflows/ci.yml`) and the release workflow all run `check:all`. Add a check there, not in a hook or a workflow.
@@ -113,7 +118,7 @@ Hook-backed workflow already exists (`.vite-hooks/`, installed by `vp config` on
 - `pre-commit` -> `pnpm run check:all` over the working tree
 - `pre-push` -> lockfile sync check
 
-CI (`.github/workflows/`): `ci.yml` (`gate`, pull requests into `dev`/`main` and pushes to `dev`), `secret-scan.yml` (gitleaks over every pushed commit), `claude-pr-review.yml` (manual Claude review; needs the `CLAUDE_CODE_OAUTH_TOKEN` secret), `publish.yml` (the release, run by hand on `main` with the version; then `image.yml`, `package.yml` and `binary.yml` for the new tag).
+CI (`.github/workflows/`): `ci.yml` (`gate`, and the `binary` and `design` jobs, on pull requests into `dev`/`main`, pushes to `dev` and the merge queue), `secret-scan.yml` (gitleaks over every pushed commit), `claude-pr-review.yml` (manual Claude review; needs the `CLAUDE_CODE_OAUTH_TOKEN` secret), `publish.yml` (the release, run by hand on `main` with the version; then `image.yml`, `package.yml` and `binary.yml` for the new tag).
 
 `gate` must pass before a pull request merges into `dev` (repository ruleset "dev: gate must pass", #200; the repository admin can bypass it). `binary`, `design` and `secret-scan` run but are advisory, and `main` has no rule: the release workflow pushes its own commit there. `ci.yml` runs on a pull request's open, push and reopen, not on a change of base, so a stacked pull request retargeted to `dev` gets its `gate` only after a new push or a close and reopen.
 
