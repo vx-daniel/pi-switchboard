@@ -51,7 +51,7 @@ beforeAll(async () => {
       providers: {
         'alpha': offlineProvider({ id: 'deep-mock', reasoning: true }, 'quick-mock'),
         // Two Opus models, for a family target and its pin (#231).
-        'anthropic': offlineProvider('claude-opus-5', 'claude-opus-5-5'),
+        'anthropic': offlineProvider('claude-opus-5', 'claude-opus-5-6'),
         // Three logins of one provider (#227, #433): pi's built-in Groq catalog, never called.
         'groq': { baseUrl: NOWHERE, apiKey: 'notarealsecret-first-login-key' },
         'groq-2': { baseUrl: NOWHERE },
@@ -114,10 +114,10 @@ describe('admin aliases', () => {
           expect.objectContaining({
             family: 'anthropic/claude-opus',
             members: expect.arrayContaining([
-              'anthropic/claude-opus-5-5',
+              'anthropic/claude-opus-5-6',
               'anthropic/claude-opus-5'
             ]),
-            newest: 'anthropic/claude-opus-5-5'
+            newest: 'anthropic/claude-opus-5-6'
           })
         ]),
         failures: expect.arrayContaining(['rate_limit'])

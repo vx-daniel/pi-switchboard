@@ -41,7 +41,7 @@ beforeAll(async () => {
     'deep-mock': answer,
     'quick-mock': answer,
     'claude-opus-5': answer,
-    'claude-opus-5-5': answer
+    'claude-opus-5-6': answer
   })
   agentDir = await loadFixtureAgentDir({
     modelsJson: {
@@ -61,7 +61,7 @@ beforeAll(async () => {
           baseUrl: `${mock.origin}/v1`,
           api: 'openai-completions',
           apiKey: MOCK_KEY,
-          models: [{ id: 'claude-opus-5' }, { id: 'claude-opus-5-5' }]
+          models: [{ id: 'claude-opus-5' }, { id: 'claude-opus-5-6' }]
         }
       }
     }
@@ -472,7 +472,7 @@ describe('the console alias editor', () => {
     })
     expect(await ask('opus-latest')).toEqual({
       status: 200,
-      upstream: [['claude-opus-5-5', undefined]]
+      upstream: [['claude-opus-5-6', undefined]]
     })
   })
 
@@ -494,8 +494,8 @@ describe('the console alias editor', () => {
       'Delete'
     ])
     expect(pinned.options[1]?.slice(0, 2)).toEqual([
-      'anthropic/claude-opus-5-5',
-      'anthropic/claude-opus-5'
+      'anthropic/claude-opus-5-6',
+      'anthropic/claude-opus-5-5'
     ])
     expect(pinned.options[1]?.every((member) => member.startsWith('anthropic/claude-opus-'))).toBe(
       true
