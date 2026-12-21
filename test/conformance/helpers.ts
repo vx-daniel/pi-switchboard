@@ -46,7 +46,7 @@ const TEST_MODEL_MATRIX: readonly TestModel[] = [
   { id: 'google/gemini-2.5-flash', category: 'mid' },
   { id: 'google/gemini-2.5-pro', category: 'reasoning' },
 
-  // OpenAI / Codex: in pi 1.10.0's catalog (checked for #422 and the 1.10 upgrade). gpt-6-luna is the cheapest, and was
+  // OpenAI / Codex: in pi 1.11.0's catalog (checked for #422 and the 1.10 and 1.11 upgrades). gpt-6-luna is the cheapest, and was
   // measured live on a ChatGPT login (PLAN "Cooldowns (#68)").
   { id: 'openai-codex/gpt-6-luna', category: 'fast' },
   { id: 'openai-codex/gpt-6-sol', category: 'mid' },

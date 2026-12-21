@@ -145,7 +145,7 @@ Every key is optional; one left out takes its default. JSON has no comments, so 
 
 - **`lifetime` and `zed` matter only to the pi package**, which starts the proxy from pi and syncs Zed. A standalone proxy (the binary, Docker or the npm CLI) ignores them; leave them out there. **`adminUi` matters to every `pi-switchboard` server, the pi package's included**, but not to the console (`pi-switchboard tui`).
 - **`credentialStore` and `usageExport` are left out**, since setting them turns them on: see [Shared credential store](shared-credentials.md) and [Usage export](#usage-export).
-- **The model IDs are from pi 1.10.0's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
+- **The model IDs are from pi 1.11.0's catalogue.** Catalogues change: use the IDs `GET /v1/models` lists for your logins ([Discovering available models](api.md#discovering-available-models)).
 
 ## What comes from pi
 
