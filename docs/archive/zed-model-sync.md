@@ -1,10 +1,18 @@
 # Client Model Sync — Design Notes
 
 > Status: design notes from 2026-03-25 (`fb469c4`). The package split, the `SyncTarget`
-> contracts, the Continue target and `x_pi` were not built. The sync shipped as one Zed target:
+> contracts, the Continue target and the `x_pi` proposal for `GET /v1/models` were not built
+> (`x_pi` now exists on chat and Responses output). The sync shipped as one Zed target:
 > `src/sync/zed.ts`, run by `extensions/proxy/zed-sync.ts` with the models the extension's own
-> exposure computes, not over HTTP. The "Target: Zed" and "Extension commands" sections describe
-> that code.
+> exposure computes, not over HTTP; the `zed` config section (`providerName`, `autoSync`) is in
+> `src/config/zed-schema.ts`. The "Target: Zed" and "Extension commands" sections describe that
+> code, with two differences: `capabilities.prompt_cache_key` is `true` in `toZedModel()`
+> (`src/sync/zed.ts:185`), not `false` as the example and the mapping table show; and with none
+> of `CUSTOM_DATA_DIR`, `XDG_CONFIG_HOME` or `HOME` set, the error is `Nowhere to look: set HOME
+> or XDG_CONFIG_HOME`, not the `Checked …` list (`checkedLocations()`). The built `/proxy zed-sync`
+> commands match `extensions/proxy/zed-sync.ts`; the proposed `/proxy sync` forms were not built.
+> The package sketches' paths (`src/model-info.ts`, `src/sync-target.ts`, `src/sync.ts`,
+> `src/adapter.ts`) were never created.
 
 Design for a modular sync system that pushes pi-switchboard's exposed models
 into editor/tool configuration files. Follows pi-maestro's monorepo patterns:
