@@ -1,8 +1,8 @@
 # Upgrading
 
-## From 0.11.0 to the next release (unreleased)
+## From 0.11.0 to 0.12.0
 
-Nothing to do to upgrade: no setting, file or route changes. The built-in `opus-latest` and `sonnet-latest` aliases move to Claude 5.6 (below).
+Nothing to do to upgrade: no setting, file or route changes. The stable HTTP surface keeps its routes and validation. Two answers change: the built-in `opus-latest` and `sonnet-latest` aliases move to Claude 5.6, and a Claude 5.6 reply that fails a strict tool schema is sent once more instead of answered `502` (below).
 
 ### pi 1.11.0, up from 1.10.0
 
