@@ -7,7 +7,7 @@ allowBuilds:
 catalog:
   # The vite alias names the vite-plus-core of the same version as vite-plus: bump the two together.
   vite: npm:@voidzero-dev/vite-plus-core@1.5.1
-  vite-plus: 1.5.1
+  vite-plus: 1.12.0
   # Must equal the Vitest version vite-plus bundles (5.1.0 in vite-plus 1.5.1): bump the two together. A
   # mismatch fails the gate's coverage run (#83).
   '@vitest/coverage-v8': 5.1.0
