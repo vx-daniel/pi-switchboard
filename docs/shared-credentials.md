@@ -78,7 +78,7 @@ In each proxy's `proxy-config.json`:
 | `table` | The table's name or ARN |
 | `region` | The table's region; left out, the AWS SDK's (`AWS_REGION`, the profile) |
 | `pool` | Which logins this proxy shares; `default` when left out |
-| `label` | What this proxy is called where its leases are shown. Left out, a random ID per process. Never use a host name or address. |
+| `label` | What this proxy is called where its leases are shown, up to 40 characters. Left out, a random ID per process. Never use a host name or address. |
 
 The section is read when the proxy starts; restart it after a change. A section the proxy can't read (a missing `table`, say) turns the store off, with a warning naming `credentialStore`.
 
@@ -106,7 +106,7 @@ Sign logins in with the proxy's own console in the container, on another port th
 
 ## Signing in
 
-Sign in once, from any proxy on the pool: `pi-switchboard tui`, then `n`. The login is written to the table, and every proxy on the pool serves it without a restart. Don't use `pi auth login` for these logins: a plain `pi` writes its own `auth.json`, which the proxy doesn't read with the store on.
+Sign in once, from any proxy on the pool: `pi-switchboard tui`, then `n`. The login is written to the table, and every proxy on the pool serves it without a restart: each lists the table every 30 seconds. Don't use `pi auth login` for these logins: a plain `pi` writes its own `auth.json`, which the proxy doesn't read with the store on.
 
 A headless proxy (in Docker, on a server) needs no terminal of its own: sign in from any other proxy on the pool.
 

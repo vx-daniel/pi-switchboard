@@ -129,7 +129,7 @@ The phases above are done and kept as history. The phases below are the plan sin
 (constitution 3.0.0, "Scope"): stay OpenAI-compatible, grow toward more of OpenAI's API and toward
 routing across pi's logins. `TODO.md` uses the same numbering.
 
-Status at 0.11.0 (2026-12-17): Phase 4 is shipped except the npmjs package and the manual checks in #301; Phase 5 is shipped except the ChatGPT quota (#332); Phase 6 has its experimental Responses API, off by default. The admin UI (#367) and the routing follow-ups below shipped in 0.6.0 to 0.10.0.
+Status at 0.12.0 (2026-12-21): Phase 4 is shipped except the npmjs package and the manual checks in #301; Phase 5 is shipped except the ChatGPT quota (#332); Phase 6 has its experimental Responses API, off by default. The admin UI (#367) and the routing follow-ups below shipped in 0.6.0 to 0.10.0; 0.11.0 answers a JSON `response_format` as JSON or refuses it, and 0.12.0 moves to pi 1.11.0 (Claude Opus and Sonnet 5.6).
 
 ## Phase 4 — Distribution
 

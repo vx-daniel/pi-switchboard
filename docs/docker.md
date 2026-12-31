@@ -13,7 +13,7 @@ The image runs the proxy headless, with its own pi login in a volume. You need D
 | **Base** | `node:24` (Debian bookworm, slim), pinned by digest in the [`Dockerfile`](../Dockerfile), so a rebuild can't change the runtime silently |
 | **Runs as** | `node`, UID 1000; everything outside the login volume is owned by root and read-only to it |
 | **Listens on** | `0.0.0.0:4141` inside the container (`PI_SWITCHBOARD_HOST`, `PI_SWITCHBOARD_PORT`) |
-| **Keeps its state in** | `/home/node/.pi/agent` (`PI_SWITCHBOARD_AGENT_DIR`, and `PI_CODING_AGENT_DIR` for the `pi` login command): the proxy's login, `proxy-config.json` and the stats file |
+| **Keeps its state in** | `/home/node/.pi/agent` (`PI_SWITCHBOARD_AGENT_DIR`, and `PI_CODING_AGENT_DIR` for the `pi` login command): the proxy's login, `proxy-config.json`, the stats and activity files, and the rest of [its files](configuration.md#where-the-files-are) |
 | **Labels** | The OCI `org.opencontainers.image.*` labels: source, version, the commit it was built from, license |
 
 Each image is built from its release tag by the release workflow ([`image.yml`](../.github/workflows/image.yml)), and its index carries buildx's build provenance attestations. `docker buildx imagetools inspect vxdaniel/pi-switchboard:<version>` shows the platforms and the digest.
@@ -72,7 +72,7 @@ pi runs the login, in the container, and stores it in the volume. In pi, `/login
 - `fd` and `ripgrep` warnings are expected: pi is there to log in, not to run tools.
 - **Stop the proxy before logging in again with pi's `/login`** in a `run` container (`docker compose stop`), and start it after. The proxy's own console, `exec`'d into the running container, is safe beside it: pi locks `auth.json`, so the two don't race ([Logins in the volume](#logins-on-a-remote-instance)).
 - **Never seed the volume with a copy of a host `auth.json`.** Refreshing a login rotates its refresh token, and the other copy then stops working.
-- **Several logins per provider** ([`anthropic-2`](logins.md)) aren't covered in the image yet. A second login is made in the proxy's console (`pi-switchboard tui`), not by pi's own `/login`; the image runs the proxy headless, and copying a login made on a host into the volume is ruled out (the point above).
+- **Several logins per provider** ([`anthropic-2`](logins.md)) are made in the proxy's console, not by pi's own `/login`: open one inside the running container ([Logins on a remote instance](#logins-on-a-remote-instance)).
 - **With the [shared credential store](shared-credentials.md#in-docker) on**, logins live in a DynamoDB table, not the volume: set `PI_CODING_AGENT_DIR` to another directory (the proxy refuses to start from pi's own), and sign in through the proxy's console instead of pi.
 
 ## The token is required
@@ -86,7 +86,7 @@ A variable that is set but empty is refused too: unset it to use the file. To mo
 
 ```bash
 docker compose stop proxy
-docker compose run --rm --no-deps -it --entrypoint pi-switchboard proxy tui   # p, generate a token; q
+docker compose run --rm --no-deps -it --entrypoint node proxy dist/index.mjs tui   # p, generate a token; q
 unset PI_SWITCHBOARD_AUTH_TOKEN   # and remove it from .env, if it is there
 docker compose up -d
 ```
@@ -103,7 +103,7 @@ Everything the [configuration reference](configuration.md#every-setting) lists w
   docker compose exec -T proxy sh -c 'cat > /home/node/.pi/agent/proxy-config.json' < proxy-config.json
   ```
 
-  Exposure, aliases and routing apply from the next request. Every other setting (the docs page, the Responses API, remote images, stats, the body size limit, the upstream timeout, the log level, the host/origin guard) applies at the next start: `docker compose restart`.
+  Exposure, aliases and routing apply from the next request. Every other setting (the docs page, the Responses API, remote images, stats, the body size limit, the upstream timeout, the log level, the default reasoning effort, unsupported fields, the host/origin guard) applies at the next start: `docker compose restart`. With [the admin UI](admin-ui.md#changing-settings) on, its Settings page writes the same file, and **Reload now** applies it without a restart.
 - **Environment variables.** `compose.yaml` passes four through, and only when they are set, so the file's values apply otherwise: `PI_SWITCHBOARD_LOG_LEVEL`, `PI_SWITCHBOARD_LOG_FORMAT`, `PI_SWITCHBOARD_UPSTREAM_TIMEOUT_MS` and `TZ`. For any other, add it in a `compose.override.yaml` beside `compose.yaml`, which Compose reads as well:
 
   ```yaml
@@ -240,7 +240,7 @@ Open `https://switchboard-admin.example.com/admin/`, sign in with GitHub as an o
 
 ### Logins on a remote instance
 
-The admin UI never makes or shows a provider login. A remote instance gets its logins one of two ways.
+The admin UI never adds a provider login or shows its credential; with `adminUi.allowLogin` on, an editor can log an existing account login in again ([Logging a login in again](admin-ui.md#logging-a-login-in-again)). A remote instance gets its logins one of two ways.
 
 - **The shared credential store (recommended).** The instance serves the logins of a DynamoDB table that other proxies share ([Sharing logins across proxies](shared-credentials.md)). Sign in once on another proxy of the same pool, with `pi-switchboard tui` and `n`; the remote instance then serves the login without a restart. On the remote instance:
   - a `credentialStore` section in its `proxy-config.json`, with the same `table`, `region` and `pool` as the proxy you sign in on, and its own `label` ([Turning it on](shared-credentials.md#turning-it-on)). Write the file as [Configuration](#configuration) describes;
@@ -277,7 +277,9 @@ The `run` commands start a second container from the same service, on the same v
 
 - **Logs** go to the container's output, as JSON lines (the default with no terminal): `docker compose logs -f`. `PI_SWITCHBOARD_LOG_FORMAT=pretty` makes them readable directly; `TZ` sets the time zone of the pretty timestamps. What is logged: [Logging](configuration.md#logging).
 - **Health.** The image's healthcheck asks `GET /healthz` every 30 seconds, which needs no token, so the container is healthy as soon as the proxy listens, before any login. `GET /healthz/creds?verify=true` with the token checks the login itself ([Health checks](api.md#health-checks)).
+- **The admin UI** shows the proxy in a browser: requests as they happen, logins and their quota, stats and the doctor's findings. It is off until you set it up ([A remote instance, run from the admin UI](#a-remote-instance-run-from-the-admin-ui); on this machine alone, [Setting it up](admin-ui.md#setting-it-up)). Without it, the rest of this list is how you watch the container.
 - **Usage.** The proxy keeps its stats file in the volume; `GET /v1/switchboard/usage` reads it, as the console's Stats view does on a host ([Usage over HTTP](api.md#usage-over-http)).
+- **The console** opens inside the running container, but it is a second proxy with its own port: it shows the shared stats, logins and settings, not the container's live requests ([Logins on a remote instance](#logins-on-a-remote-instance)).
 - **Checking the setup.** `docker compose exec proxy node dist/index.mjs doctor` runs [`pi-switchboard doctor`](configuration.md#checking-the-setup-pi-switchboard-doctor) in the running container, with the proxy's environment: the config, the login and the prompt cache, with what to change.
 
 ## Hardening
@@ -311,7 +313,7 @@ A volume made by an image before #408 is open to other users (mode `755`), and t
 |---|---|
 | Exits at once with status `64` | No token: `PI_SWITCHBOARD_AUTH_TOKEN` unset and no `authToken` in the volume's `proxy-config.json`, or the variable set but empty |
 | Exits at once with status `64`, saying `proxy-config.json` can't be read or parsed | With `PI_SWITCHBOARD_AUTH_TOKEN` unset, the volume's config file is not valid JSON, can't be read, or holds an `authToken` that is not a string: fix the file, or set the variable |
-| Exits with status `1`, logging "Refusing to start" | Proxy auth that is set but can't be applied (the image's own check catches the common cases first, above): an empty token, or a `proxy-config.json` that can't be read or parsed while no token is set ([Proxy authentication](configuration.md#proxy-authentication)) |
+| Exits with status `1`, logging "Refusing to start" | Proxy auth that is set but can't be applied (the image's own check catches the common cases first, above): an empty token, or a `proxy-config.json` that can't be read or parsed while no token is set ([Proxy authentication](configuration.md#proxy-authentication)). Or the admin UI is on but unsafe or unusable ([When it refuses to start](admin-ui.md#when-it-refuses-to-start)), or the shared credential store can't be used ([In Docker](shared-credentials.md#in-docker)) |
 | Healthy, but `/v1/models` is empty and `/healthz/models` answers `503` | No login in the volume yet, or none that exposes a model: log in, then check `GET /healthz/creds` |
 | `docker compose up` tries to build and fails | The image isn't pulled and there is no `Dockerfile`: set `PI_SWITCHBOARD_VERSION` and `docker compose pull` |
 | A browser login ends on a page that doesn't load | Expected: paste that page's URL into pi ([Logging in](#logging-in)) |
