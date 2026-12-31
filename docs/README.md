@@ -6,6 +6,7 @@ pi-switchboard is an HTTP API over pi's models, logins and providers that speaks
 
 - **Trying it on your machine:** [Installing](install.md), then [The console](console.md) to log in and watch requests.
 - **Running it for a team or a server:** [Running in Docker](docker.md), including [a remote instance operated through the admin UI](docker.md#a-remote-instance-run-from-the-admin-ui), or the standalone binary in [Installing](install.md); then [Configuration](configuration.md) and [Security](security.md).
+- **Watching and changing it from a browser:** [The admin UI](admin-ui.md), page by page with screenshots.
 - **Pointing a client at it:** [The HTTP API](api.md), and the [API reference](api-reference.md) for the OpenAPI document and the docs page.
 - **Routing across models and logins:** [Routing](routing.md) and [Several logins per provider](logins.md).
 - **Using it from inside pi:** [Pi Integration](pi-extension.md).
@@ -26,11 +27,11 @@ pi-switchboard is an HTTP API over pi's models, logins and providers that speaks
 | [Prompt caching](caching.md) | How each provider caches, reading cache hits and writes, keeping a prompt cacheable, routing's effect on the cache, `PI_CACHE_RETENTION` and when it pays; what `pi-switchboard doctor` checks for you |
 | [Projects and budgets](projects.md) | Counting usage per project with `X-Switchboard-Project`, budgets per stats window, and where they show |
 | [The console](console.md) | `pi-switchboard tui`: requests, accounts and logins, stats, models and aliases, settings, and the doctor's findings |
-| [The admin UI](admin-ui.md) | Signing in to a web admin UI with your own GitHub App: setting it up, who may sign in, its settings and secrets, serving it beyond this machine, and when it refuses to start |
+| [The admin UI](admin-ui.md) | Each page of the web admin UI, with screenshots; setting it up with your own GitHub App, who may sign in, its settings and secrets, serving it beyond this machine, and when it refuses to start; changing settings, aliases, logins and budgets from it; its API |
 | [Pi Integration](pi-extension.md) | The `/proxy` commands and the settings panel inside pi |
 | [Security](security.md) | The defaults: the bind address, remote images, size limits, timeouts |
 | [Architecture](architecture.md) | How it fits together, a chat request end to end, and where the numbers come from, as diagrams; where the code is; pi's SDK layers |
-| [Upgrading](migration.md) | Each release from 0.4 to 0.11.0, newest first: what a client or an operator will notice; and what the rename from pi-openai-proxy changed |
+| [Upgrading](migration.md) | Each release from 0.4 to 0.12.0, newest first: what a client or an operator will notice; and what the rename from pi-openai-proxy changed |
 
 ## For contributors
 
@@ -39,6 +40,7 @@ pi-switchboard is an HTTP API over pi's models, logins and providers that speaks
 - [PLAN.md](../PLAN.md): the architecture, the API compatibility policy and the security boundaries in full.
 - [ROADMAP.md](../ROADMAP.md) and [TODO.md](../TODO.md): what is done and what comes next.
 - `diagrams/`: the diagrams these pages show, each as an HTML source per skin (Tokyo Night Light and Storm) and the SVG exported from it.
+- `images/`: the screenshots these pages show; `images/admin-ui/` is the admin UI at 0.12.0 with demo data.
 - `design/admin-ui-mock.html`: the admin UI redesign mock (#367, #438–#446), one page with demo data that fetches its fonts from Google when opened (online). It is a design reference, not the shipped UI: where it and the issues disagree, the issues win (the shipped UI, for one, bundles its fonts). The admin UI takes its layout from it.
 - `design/viaanix-ui-kit.html`: the Viaanix One UI kit, which the admin UI takes its look from (colors in light and dark, type, corners, controls, tables, banners); it also fetches its fonts from Google. The admin UI departs from it in one place: no bar on a left edge, a border in the color instead.
 - `reference/`, `engineering/` and `discovery/`: comparisons, analyses and research behind past decisions; `archive/`: plans from before the rename.

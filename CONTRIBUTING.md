@@ -10,7 +10,7 @@ vp run dev            # Rebuild on change (the proxy and the admin UI's pages) a
 pnpm run check:all    # The gate: format, lint + type check, tests with coverage, fallow, build, smoke (the built CLI starts)
 vp check --fix        # Format and apply lint fixes
 vp test               # Offline tests (unit + integration), and the admin UI's pages in jsdom (test/web): no real login, no network beyond 127.0.0.1
-pnpm run test:live    # Live conformance tests against real providers: uses your pi login and quota
+pnpm run test:live    # Live conformance tests against real providers: uses the proxy's logins (~/.pi-switchboard, or PI_SWITCHBOARD_AGENT_DIR) and quota
 pnpm run test:live:record [<api>/<scenario> ...]  # Re-record the replay fixtures: Anthropic (`anthropic-messages`), its second login (`anthropic-messages/second-login`) and OpenAI's ChatGPT sign-in (`openai-responses`), or the ones named, as `<api>` or `<api>/<scenario>` (needs logins made for recording)
 pnpm run openai-spec:update <commit>  # Re-pin OpenAI's OpenAPI spec subset to a full commit SHA
 pnpm run build        # Build for npm (ESM + .d.ts, `vp pack`), then the admin UI's pages into dist/admin-ui (`vite.admin.config.ts`)
@@ -37,8 +37,9 @@ Environment variables for the on-demand test runs:
 
 | Variable | Set by | Meaning |
 |---|---|---|
-| `PI_SWITCHBOARD_LIVE_TESTS` | `pnpm run test:live` | `1` adds the `live` test project (`test/conformance/`), which calls real providers with your pi login (`vite.config.ts`) |
+| `PI_SWITCHBOARD_LIVE_TESTS` | `pnpm run test:live` | `1` adds the `live` test project (`test/conformance/`), which calls real providers with the proxy's logins (`vite.config.ts`) |
 | `PI_SWITCHBOARD_BINARY_TESTS` | `pnpm run test:binary`, the `binary` CI job | `1` adds the `binary` test project (`test/binary/`), which runs the built standalone binary; build it first (`test:binary` does) |
+| `PI_SWITCHBOARD_BINARY` | `binary.yml`'s Windows tests | The binary `test/binary/` runs, instead of this machine's build in `dist-bin/` |
 | `PI_SWITCHBOARD_DESIGN_TESTS` | `pnpm run test:design`, the `design` CI job | `1` adds the `design` test project (`test/design/`), which draws the built admin UI in Playwright's Chromium and checks it against `docs/design/viaanix-ui-kit.html`; build first (`test:design` does), and install the browser once with `pnpm exec playwright install chromium` |
 | `PI_SWITCHBOARD_DESIGN_CHROMIUM` | you, optionally | A Chromium already on this machine (such as `/usr/bin/chromium`) for `test:design` to use instead of Playwright's own |
 | `PI_SWITCHBOARD_RECORD_AGENT_DIR` | you, for `test:live:record` | The pi agent directory holding the logins made for recording |
@@ -54,7 +55,7 @@ Environment variables for the on-demand test runs:
 - **pnpm** — package manager, driven by `vp`
 - **Node.js** — runtime (`@hono/node-server`)
 - **commitlint** — conventional commits (`commit-msg` hook)
-- **GitHub Actions** — `ci.yml` (the gate on pull requests into `dev`/`main` and pushes to `dev`, plus the `binary` job, which builds and tests the standalone binary with Bun, and the `design` job, which checks the admin UI against the UI kit in Playwright's Chromium and keeps the screenshots of a failed run), `secret-scan.yml` (gitleaks on every pushed commit), `claude-pr-review.yml` (manual Claude review), `publish.yml` (the release, run by hand on `main`, then the image, package and binaries)
+- **GitHub Actions** — `ci.yml` (the gate on pull requests into `dev`/`main`, pushes to `dev` and the merge queue, plus the `binary` job, which builds and tests the standalone binary with Bun, and the `design` job, which checks the admin UI against the UI kit in Playwright's Chromium and keeps the screenshots of a failed run), `secret-scan.yml` (gitleaks on every pushed commit), `claude-pr-review.yml` (manual Claude review), `publish.yml` (the release, run by hand on `main`, then the image, package and binaries)
 - **Bun** — build-only: compiles the standalone binary (`scripts/build-binary.ts`, `src/standalone/main.ts`); nothing else runs on it
 
 ### Releasing

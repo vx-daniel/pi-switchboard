@@ -8,7 +8,8 @@
 | **Logging in** | `./pi-switchboard-<os>-<arch> tui`, then `n`; or `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>` | pi, inside the container | `pi-switchboard tui`, then `n`; or `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>` | `PI_CODING_AGENT_DIR=~/.pi-switchboard pi auth login <provider>`, or `pi-switchboard tui`, then `n` |
 | **Config and logins** | `~/.pi-switchboard` | The `pi-agent` volume | `~/.pi-switchboard` | `~/.pi-switchboard` |
 | **Updating** | Download the new release's file | Pull the new version's tag; there is no `latest` | `pnpm add -g @vx-daniel/pi-switchboard@latest` | `pi update npm:@vx-daniel/pi-switchboard` |
-| **Console** (`tui`) | Yes | No: it runs headless; [usage over HTTP](api.md#usage-over-http) and the health checks instead | Yes | With the npm CLI installed as well |
+| **Admin UI** ([off until set up](admin-ui.md#setting-it-up)) | Yes | Yes | Yes | Yes |
+| **Console** (`tui`) | Yes | The image runs headless: watch it from the admin UI, or [open a console inside the container](docker.md#logins-on-a-remote-instance) | Yes | With the npm CLI installed as well |
 | **`/proxy` commands in pi** | No | No | No | Yes |
 | **Good for** | A machine without Node | A server, or a shared proxy | A developer machine with Node | Starting and stopping it from pi |
 

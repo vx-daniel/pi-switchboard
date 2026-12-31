@@ -34,7 +34,7 @@ What is kept is the label and the counts: never message content, the request's `
 }
 ```
 
-A budget is read on every request that shows it, so a change shows at once, with no restart. An editor can also set it on the admin UI's Stats tab ([Changing budgets](admin-ui.md#changing-budgets)). An entry with an invalid project label, an amount that isn't a positive number, or a window other than those three is dropped, and the proxy logs the field's name.
+A budget is read on every request that shows it, so a change shows at once, with no restart. An editor can also set it on the admin UI's Stats page ([Changing budgets](admin-ui.md#changing-budgets)). An entry with an invalid project label, an amount that isn't a positive number, or a window other than those three is dropped, and the proxy logs the field's name.
 
 Cost is what the [stats](configuration.md#what-the-proxy-adds) price each request at: pi's list prices, `0` where pi has no price. A subscription's real cost is not this.
 
@@ -42,5 +42,5 @@ Cost is what the [stats](configuration.md#what-the-proxy-adds) price each reques
 
 - **`GET /v1/switchboard/usage`** lists `projects`, most spent first: `project`, `requests`, `failed`, the four token counts, `cost_usd` and `budget_usd` (the budget for the window asked for, or `null`). A project with a budget for the window but no traffic in it is listed at zero ([Usage over HTTP](api.md#usage-over-http)).
 - **The console's Stats view** has a PROJECTS panel with each project's requests, failures, cost, budget and the share spent: a warning from 80%, an error past the budget ([The console](console.md)).
-- **The admin UI's Stats tab** has a Projects table with the same, the share as a bar ([The admin UI](admin-ui.md#the-pages)).
+- **The admin UI's Stats page** has a Projects table with the same, the share as a bar ([The admin UI](admin-ui.md#the-pages)).
 - **`pi-switchboard doctor`** (and the console's and the admin UI's Doctor) has a `budget` check: a warning for a project past its budget in the window, advice from 80% of it. Neither changes the doctor's exit status ([Checking the setup](configuration.md#checking-the-setup-pi-switchboard-doctor)).

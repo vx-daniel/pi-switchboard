@@ -4,7 +4,7 @@ The proxy describes its whole API as an [OpenAPI 3.1](https://spec.openapis.org/
 
 ## The document
 
-`GET /v1/switchboard/openapi.json` describes every route the proxy serves: each request and response schema, every error status, and the bearer token. A test compares it with the route table, so it can't leave a route out. The same document is committed as [`openapi.json`](../openapi.json), so a change to the API shows up in a pull request's diff.
+`GET /v1/switchboard/openapi.json` describes every route the proxy serves: each request and response schema, the main error statuses, and the bearer token. It doesn't list every status: the host/origin guard's `403` and the proxy's own `500` are missing, and for `POST /v1/responses` so are the `413`, `429`, `502`, `503` and `504` it answers as chat completions do ([API compatibility](api.md#api-compatibility)). A test compares it with the route table, so it can't leave a route out. The same document is committed as [`openapi.json`](../openapi.json), so a change to the API shows up in a pull request's diff.
 
 ```bash
 curl -s http://127.0.0.1:4141/v1/switchboard/openapi.json | jq '.paths | keys'
@@ -39,8 +39,9 @@ Its routes are grouped by tag:
 | Install | How |
 |---|---|
 | Any | `--docs-ui`, `PI_SWITCHBOARD_DOCS_UI=true`, or `"docsUi": true` in `proxy-config.json` ([Configuration](configuration.md#every-setting)) |
+| Admin UI | The Settings page, then **Reload now** ([Changing settings](admin-ui.md#changing-settings)) |
 | pi package | The settings panel (`/proxy config`), then restart the proxy |
-| Docker | `"docsUi": true` in the volume's `proxy-config.json`, or `PI_SWITCHBOARD_DOCS_UI` in a `compose.override.yaml`, then `docker compose restart` ([Docker](docker.md#configuration)) |
+| Docker | `"docsUi": true` in the volume's `proxy-config.json`, then `docker compose restart`; or `PI_SWITCHBOARD_DOCS_UI` in a `compose.override.yaml`, then `docker compose up -d` ([Docker](docker.md#configuration)) |
 
 While it's off, `/docs` answers `404` with a message saying how to turn it on.
 

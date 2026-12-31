@@ -1,26 +1,26 @@
 # Prompt caching
 
-A provider's prompt cache keeps the start of a prompt it has seen recently, so the next request that starts the same way pays a fraction of the input price for that part. In an agent loop, where every turn resends the whole conversation, the cache is most of the input bill. The proxy doesn't cache anything itself: pi asks each provider to cache, the provider decides, and the proxy reports what happened. What pi sends per provider below was read from pi-ai 1.4.0; a pi upgrade can change it.
+A provider's prompt cache keeps the start of a prompt it has seen recently, so the next request that starts the same way pays a fraction of the input price for that part. In an agent loop, where every turn resends the whole conversation, the cache is most of the input bill. The proxy doesn't cache anything itself: pi asks each provider to cache, the provider decides, and the proxy reports what happened. What pi sends per provider below was read from pi-ai 1.11.0; a pi upgrade can change it.
 
 ## How each provider caches
 
 | API | What pi does | What you can change |
 |---|---|---|
-| Anthropic (`anthropic-messages`), and Claude on Bedrock | Marks the system prompt, the last tool (Anthropic only) and the last user message as cache points (`cache_control`), on every request. Caching is by prefix: no key is needed | `PI_CACHE_RETENTION=long` ([below](#retention)) |
-| OpenAI Responses and chat completions at `api.openai.com` | OpenAI caches long prompts by prefix on its own. pi sends the request's `prompt_cache_key` as the provider's key, which routes requests that share it to the same cache | Send `prompt_cache_key`; `prompt_cache_breakpoint` on a content part ([The HTTP API](api.md#supported-chat-completions-features)); `PI_CACHE_RETENTION=long` |
+| Anthropic (`anthropic-messages`), and Claude on Bedrock | Marks the system prompt, the last tool (Anthropic only) and the last message (the user's, a tool result, or on Anthropic a later system message) as cache points (`cache_control`), on every request. Caching is by prefix: no key is needed | `PI_CACHE_RETENTION=long` ([below](#retention)) |
+| OpenAI Responses and chat completions at `api.openai.com` | OpenAI caches long prompts by prefix on its own. pi sends the request's `prompt_cache_key` as the provider's key, which routes requests that share it to the same cache. pi sends the key to Azure and to other servers that speak the Responses API too | Send `prompt_cache_key`; `prompt_cache_breakpoint` on a content part ([The HTTP API](api.md#supported-chat-completions-features)); `PI_CACHE_RETENTION=long` |
 | Codex (`openai-codex-responses`) | Sends `prompt_cache_key` as Codex's session key. The proxy calls Codex over SSE, not pi's default WebSocket (so it can read rate limits and quota, [Cooldowns](routing.md#cooldowns)), so each request sends the whole conversation | Send `prompt_cache_key` |
 | Mistral | Caches only with a key: no `prompt_cache_key`, no caching | Send `prompt_cache_key` |
 | Other OpenAI-compatible servers | Whatever the server does; pi sends `cache_control` to those that take Anthropic's format | — |
 
 A provider caches a prompt only above a minimum length it sets, so a short request (a title, a one-line classification) reads nothing from the cache whatever you do.
 
-**`pi-switchboard doctor` runs the checks on this page for you** ([Checking the setup](configuration.md#checking-the-setup-pi-switchboard-doctor)), and so does the console's Doctor view ([The console](console.md)): per model with at least 20 calls in a window, a hit rate under 50%, cache writes over 40% of the cost, `cold_pct` against the retention break-even (Anthropic and Bedrock), fallbacks over 5% of the calls, and, on the APIs above that cache by key, more than 10% of requests sent without a `prompt_cache_key`, which the stats count (a count, never the key; requests recorded before that count existed show as keyless). It recommends; it changes nothing. What it can't do is say *why* a client's prefix changes: that needs the prompt, which the proxy never keeps.
+**`pi-switchboard doctor` runs the checks on this page for you** ([Checking the setup](configuration.md#checking-the-setup-pi-switchboard-doctor)), and so do the console's Doctor view ([The console](console.md)) and the admin UI's Doctor page ([The admin UI](admin-ui.md#the-pages)): per model with at least 20 calls in a window, a hit rate under 50%, cache writes over 40% of the cost, `cold_pct` against the retention break-even (Anthropic and Bedrock), fallbacks over 5% of the calls, and, on the APIs above that cache by key, more than 10% of requests sent without a `prompt_cache_key`, which the stats count (a count, never the key; requests recorded before that count existed show as keyless). It recommends; it changes nothing. What it can't do is say *why* a client's prefix changes: that needs the prompt, which the proxy never keeps.
 
 ## Seeing what the cache did
 
 - **Each response.** `usage.prompt_tokens` is the whole prompt; `usage.prompt_tokens_details.cached_tokens` is the part read from the cache and `cache_write_tokens` the part written to it (on the Responses API, `usage.input_tokens_details`). `x_pi` repeats them as `cache_read_tokens` and `cache_write_tokens`, with the call's `cost` in US dollars.
 - **The debug log.** At `--log-level debug`, the line that builds a chat completion names the counts `cacheReadTokens` and `cacheWriteTokens`.
-- **Totals.** `GET /v1/switchboard/usage` reports `cache_read_tokens` and `cache_write_tokens` per model and alias, beside `input_tokens` (the uncached input). The console shows the hit rate: per model and alias in the Stats view (`hit`), and since the proxy started in the sidebar's SESSION panel, with the tokens written. For any other cut, read the stats file. It is SQLite, in the proxy's directory (`~/.pi-switchboard` by default, `PI_SWITCHBOARD_AGENT_DIR`); open it read-only:
+- **Totals.** `GET /v1/switchboard/usage` reports `cache_read_tokens` and `cache_write_tokens` per model and alias, beside `input_tokens` (the uncached input). The console shows the hit rate: per model and alias in the Stats view (`hit`), and since the proxy started in the sidebar's SESSION panel, with the tokens written. The admin UI's Stats page shows it per model. For any other cut, read the stats file. It is SQLite, in the proxy's directory (`~/.pi-switchboard` by default, `PI_SWITCHBOARD_AGENT_DIR`); open it read-only:
 
 ```bash
 sqlite3 -readonly -header -column ~/.pi-switchboard/pi-switchboard-stats.sqlite "
@@ -66,11 +66,11 @@ pi asks for the provider's short cache by default: about 5 minutes on Anthropic,
 | API | `PI_CACHE_RETENTION=long` |
 |---|---|
 | Anthropic, Claude on Bedrock | 1-hour cache points instead of 5 minutes |
-| OpenAI Responses at `api.openai.com` | `prompt_cache_retention: "24h"`; on the models that take `prompt_cache_options` instead (pi's GPT-5.6 and later catalogue entries), `prompt_cache_options: { ttl: "30m" }`. A ChatGPT sign-in refuses both, so neither is sent |
+| OpenAI Responses (`openai-responses`), at `api.openai.com` and other servers but xAI's | `prompt_cache_retention: "24h"`; on the models that take `prompt_cache_options` instead (pi's `openai` entries from GPT-5.6 on), `prompt_cache_options: { ttl: "30m" }`. A ChatGPT sign-in refuses both, so neither is sent |
 | OpenAI-compatible chat that supports it | `prompt_cache_retention: "24h"`, and `prompt_cache_key` sent even off `api.openai.com` |
-| Codex | No change |
+| Codex, Azure's Responses API | No change |
 
-**On Anthropic it is a trade, not a free upgrade.** A 1-hour write costs 2× the input price instead of 1.25× (pi's cost accounting knows this), and every write pays it, including the turn's new messages that would never have expired. In units of the input price, for writes `W` of which a share `f` expired: short costs `1.25·W`; long costs `2·(1−f)·W` plus `f·W` read at the cache-read price. Long wins only when `f > 0.75 ÷ (2 − cache-read price ÷ input price)`: about 40% of your writes must be a cache expiring between turns (38.5% at the 0.05× cache-read price pi lists for Claude Sonnet and Opus 5.5; 39.5% at 0.1×).
+**On Anthropic it is a trade, not a free upgrade.** A 1-hour write costs 2× the input price instead of 1.25× (pi's cost accounting knows this), and every write pays it, including the turn's new messages that would never have expired. In units of the input price, for writes `W` of which a share `f` expired: short costs `1.25·W`; long costs `2·(1−f)·W` plus `f·W` read at the cache-read price. Long wins only when `f > 0.75 ÷ (2 − cache-read price ÷ input price)`: about 40% of your writes must be a cache expiring between turns (38.5% at the 0.05× cache-read price pi lists for Claude Sonnet and Opus 5.5 and 5.6; 39.5% at 0.1×).
 
 - **An agent loop**, with turns seconds apart, rarely lets the 5-minute cache expire: leave retention short.
 - **A chat you come back to** after 5–60 minutes rewrites its whole conversation each time: that is what `long` is for.
