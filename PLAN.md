@@ -1107,6 +1107,7 @@ Reason:
 - `stop`
 - `user`
 - `stream_options.include_usage`
+- `stream_options.include_obfuscation`: `false` only. The proxy adds no padding to a stream, so it is an honored value (constitution principle I); `true` is a named 422 (`OBFUSCATION_REFUSAL`). Accepted the same on the Responses API, whose schema refuses `true` with a `400`
 - `tools`
 - `tool_choice`
 - assistant `tool_calls`
@@ -1150,8 +1151,10 @@ Compatibility preference:
 
 ### Unknown field policy
 
-Default behavior, at the top level and inside messages and content parts alike (their schemas are
-strict, #146):
+Default behavior, at the top level and inside every object the schema models alike: messages and
+content parts (#146), `tools`, `tool_choice`, `response_format`, `stream_options` and `prediction`.
+`metadata`, a tool's `parameters` (see "Tool schema policy") and a `json_schema`'s `schema` are open
+records:
 
 - reject with `422`, naming every unknown field in the message (`Unknown parameter(s): …`) and
   the first in `param`, as its full path inside a message in OpenAI's form, an index in brackets

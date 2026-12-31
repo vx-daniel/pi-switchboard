@@ -14,6 +14,7 @@ import {
   type ChatCompletionRequest,
   chatCompletionRequestSchema,
   N_OTHER_THAN_ONE_REFUSAL,
+  OBFUSCATION_REFUSAL,
   rejectedFields,
   STORE_TRUE_REFUSAL
 } from '@proxy/openai/schemas'
@@ -34,14 +35,34 @@ const PASSTHROUGH_FIELDS = ['metadata', 'prediction'] as const
  * 422 for any other value. `store: true` is refused the same way on the Responses API
  * (`responsesRequestRejection`), with the same message.
  */
-const HONORED_VALUE_FIELDS = [
-  { field: 'store', refuses: (value: unknown) => value === true, message: STORE_TRUE_REFUSAL },
+const HONORED_VALUE_FIELDS: readonly {
+  readonly path: readonly string[]
+  readonly refuses: (value: unknown) => boolean
+  readonly message: string
+}[] = [
+  { path: ['store'], refuses: (value) => value === true, message: STORE_TRUE_REFUSAL },
   {
-    field: 'n',
-    refuses: (value: unknown) => value !== undefined && value !== null && value !== 1,
+    path: ['n'],
+    refuses: (value) => value !== undefined && value !== null && value !== 1,
     message: N_OTHER_THAN_ONE_REFUSAL
+  },
+  {
+    path: ['stream_options', 'include_obfuscation'],
+    refuses: (value) => value === true,
+    message: OBFUSCATION_REFUSAL
   }
-] as const
+]
+
+/**
+ * Reads the value at a path of object keys.
+ *
+ * @param body - the parsed JSON request body
+ * @param path - the keys, from the body down
+ * @returns the value, or `undefined` when a key is missing or its parent is no object
+ */
+function valueAt(body: unknown, path: readonly string[]): unknown {
+  return path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), body)
+}
 
 /** A request field's place: object keys and array indexes, from the body down. */
 export type FieldPath = readonly PropertyKey[]
@@ -128,14 +149,14 @@ export function schemaRejection(schema: z.ZodType, body: unknown): ValidationErr
  */
 export function namedChatRefusal(body: unknown): ValidationError | undefined {
   if (!isRecord(body)) return undefined
-  const honored = HONORED_VALUE_FIELDS.find(({ field, refuses }) => refuses(body[field]))
+  const honored = HONORED_VALUE_FIELDS.find(({ path, refuses }) => refuses(valueAt(body, path)))
   if (honored !== undefined) {
     return {
       ok: false,
       status: 422,
       message: honored.message,
-      param: honored.field,
-      drop: [[honored.field]]
+      param: paramPath(honored.path),
+      drop: [honored.path]
     }
   }
   const field = rejectedFields.find((rejectedField) => body[rejectedField] !== undefined)

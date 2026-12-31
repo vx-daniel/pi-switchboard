@@ -4158,8 +4158,13 @@
                         "properties": {
                           "include_usage": {
                             "type": "boolean"
+                          },
+                          "include_obfuscation": {
+                            "type": "boolean",
+                            "const": false
                           }
-                        }
+                        },
+                        "additionalProperties": false
                       },
                       {
                         "type": "null"
@@ -4184,29 +4189,31 @@
                             "description": {
                               "type": "string"
                             },
+                            "strict": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
                             "parameters": {
                               "type": "object",
                               "propertyNames": {
                                 "type": "string"
                               },
                               "additionalProperties": {}
-                            },
-                            "strict": {
-                              "type": [
-                                "boolean",
-                                "null"
-                              ]
                             }
                           },
                           "required": [
                             "name"
-                          ]
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "type",
                         "function"
-                      ]
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "tool_choice": {
@@ -4235,13 +4242,15 @@
                             },
                             "required": [
                               "name"
-                            ]
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
                           "type",
                           "function"
-                        ]
+                        ],
+                        "additionalProperties": false
                       }
                     ]
                   },
@@ -4292,7 +4301,8 @@
                         },
                         "required": [
                           "type"
-                        ]
+                        ],
+                        "additionalProperties": false
                       },
                       {
                         "type": "object",
@@ -4304,7 +4314,8 @@
                         },
                         "required": [
                           "type"
-                        ]
+                        ],
+                        "additionalProperties": false
                       },
                       {
                         "type": "object",
@@ -4322,29 +4333,31 @@
                               "description": {
                                 "type": "string"
                               },
+                              "strict": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ]
+                              },
                               "schema": {
                                 "type": "object",
                                 "propertyNames": {
                                   "type": "string"
                                 },
                                 "additionalProperties": {}
-                              },
-                              "strict": {
-                                "type": [
-                                  "boolean",
-                                  "null"
-                                ]
                               }
                             },
                             "required": [
                               "name"
-                            ]
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
                           "type",
                           "json_schema"
-                        ]
+                        ],
+                        "additionalProperties": false
                       }
                     ]
                   },
@@ -4417,7 +4430,8 @@
                               "required": [
                                 "type",
                                 "text"
-                              ]
+                              ],
+                              "additionalProperties": false
                             }
                           }
                         ]
@@ -4426,7 +4440,8 @@
                     "required": [
                       "type",
                       "content"
-                    ]
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

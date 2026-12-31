@@ -262,7 +262,7 @@ Its last panel, **Logins**, gives the commands that add a login in a terminal on
 
 ![The Activity page: changes by alice, bob, the console and the pi extension, with the value before and after, one of them refused](images/admin-ui/activity.png)
 
-The changes people made from the admin UI (`admin ui`), the console (`cli`) and the pi extension (`pi`), newest first, for 90 days. A refused write shows as refused, with the reason. **Older changes** reads further back. The page doesn't name what each change was on (which setting, alias or login); `GET /admin/api/activity` does, as `target`.
+The changes people made from the admin UI (`admin ui`), the console (`cli`) and the pi extension (`pi`), newest first, for 90 days. A refused write shows as refused, with the reason. **Target** says what the change was on: the setting, alias, login or project, the route of a refused write, or `all` for a reload or a reset. **Older changes** reads further back.
 
 ### Settings
 

@@ -320,22 +320,23 @@ function aliasesThrough(models: Models, base: string): { name: string; text: str
 }
 
 /**
- * The models a login serves, or a note that they have not loaded or that none is served.
+ * The models a login serves, or a note that they have not loaded or that none is served. A model
+ * is listed once, under its provider, whichever of the provider's logins serves it (#227).
  *
- * @param props - the models read and the login
+ * @param props - the models read and the login's provider
  * @param props.models - the models read, when it loaded
- * @param props.login - the login
+ * @param props.base - the provider the login belongs to (`anthropic` for `anthropic-2`)
  * @returns the list
  */
 function ServedModels(props: {
   readonly models: Models | undefined
-  readonly login: string
+  readonly base: string
 }): ReactElement {
-  const { models, login } = props
+  const { models, base } = props
   if (models === undefined) {
     return <p className="text-sm text-base-content/60">The models have not loaded.</p>
   }
-  const served = models.models.filter((model) => model.provider === login)
+  const served = models.models.filter((model) => model.provider === base)
   if (served.length === 0) {
     return <p className="text-sm text-base-content/60">No exposed model is served by this login.</p>
   }
@@ -419,7 +420,7 @@ function RoutingTab(tab: {
         title="Models on this login"
         sub="exposure is proxy-wide: the config has no per-login model list"
       >
-        <ServedModels models={models} login={account.provider} />
+        <ServedModels models={models} base={account.base} />
       </Panel>
       <Panel
         icon="route"

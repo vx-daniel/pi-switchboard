@@ -228,6 +228,18 @@ describe('the chat route accepts', () => {
     expect(request.response_format?.type).toBe('json_schema')
   })
 
+  // Catches a client that asks for no stream padding, as the proxy sends none, refused for it.
+  test('stream_options with include_obfuscation: false', () => {
+    const stream_options = { include_usage: true, include_obfuscation: false }
+    const request = parseChatBody({
+      model: 'openai/gpt-4o',
+      messages: [{ role: 'user', content: 'Hello' }],
+      stream_options
+    })
+
+    expect(request.stream_options).toEqual(stream_options)
+  })
+
   // Catches a json_schema response_format refused for leaving out its optional fields.
   test('response_format json_schema without optional fields', () => {
     expect(() =>
