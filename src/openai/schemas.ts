@@ -182,12 +182,26 @@ export type OpenAIMessage = z.infer<typeof messageSchema>
 
 // --- Stream options ---
 
-/** The `stream_options` object; only `include_usage` is accepted. */
-const streamOptionsSchema = z.object({
-  include_usage: z.boolean().optional()
-})
+/**
+ * The `stream_options` object. `include_obfuscation` (padding against traffic analysis) is accepted
+ * only as `false`, which asks for what the proxy does anyway; `true` is a named 422
+ * ({@link OBFUSCATION_REFUSAL}).
+ */
+const streamOptionsSchema = z
+  .object({
+    include_usage: z.boolean().optional(),
+    include_obfuscation: z.literal(false).optional()
+  })
+  .strict()
 
 // --- Function tool definition ---
+
+/** What a tool's function and a `json_schema` response format both carry beside their schema. */
+const NAMED_SCHEMA_FIELDS = {
+  name: z.string().trim(),
+  description: textSchema.optional(),
+  strict: z.boolean().nullable().optional()
+}
 
 /**
  * OpenAI function tool definition.
@@ -196,15 +210,17 @@ const streamOptionsSchema = z.object({
  * `parameters` is only checked to be an object here; its schema is checked against the supported
  * subset in `tool-schema.ts`.
  */
-const functionToolSchema = z.object({
-  type: z.literal('function'),
-  function: z.object({
-    name: z.string().trim(),
-    description: textSchema.optional(),
-    parameters: z.record(z.string().trim(), z.unknown()).optional(),
-    strict: z.boolean().nullable().optional()
+const functionToolSchema = z
+  .object({
+    type: z.literal('function'),
+    function: z
+      .object({
+        ...NAMED_SCHEMA_FIELDS,
+        parameters: z.record(z.string().trim(), z.unknown()).optional()
+      })
+      .strict()
   })
-})
+  .strict()
 
 /** A function tool definition as accepted in the request `tools` array. */
 export type OpenAIFunctionTool = z.infer<typeof functionToolSchema>
@@ -212,12 +228,12 @@ export type OpenAIFunctionTool = z.infer<typeof functionToolSchema>
 // --- Tool choice ---
 
 /** A named `tool_choice`: `{ type: "function", function: { name } }`. */
-const namedToolChoiceSchema = z.object({
-  type: z.literal('function'),
-  function: z.object({
-    name: z.string().trim()
+const namedToolChoiceSchema = z
+  .object({
+    type: z.literal('function'),
+    function: z.object({ name: z.string().trim() }).strict()
   })
-})
+  .strict()
 
 /** The `tool_choice` field: `"none"`, `"auto"`, `"required"`, or a named function. */
 const toolChoiceSchema = z.union([z.enum(['none', 'auto', 'required']), namedToolChoiceSchema])
@@ -225,20 +241,22 @@ const toolChoiceSchema = z.union([z.enum(['none', 'auto', 'required']), namedToo
 // --- Response format ---
 
 /** A `json_schema` response format with its name, optional schema and `strict` flag. */
-const jsonSchemaResponseFormatSchema = z.object({
-  type: z.literal('json_schema'),
-  json_schema: z.object({
-    name: z.string().trim(),
-    description: textSchema.optional(),
-    schema: z.record(z.string().trim(), z.unknown()).optional(),
-    strict: z.boolean().nullable().optional()
+const jsonSchemaResponseFormatSchema = z
+  .object({
+    type: z.literal('json_schema'),
+    json_schema: z
+      .object({
+        ...NAMED_SCHEMA_FIELDS,
+        schema: z.record(z.string().trim(), z.unknown()).optional()
+      })
+      .strict()
   })
-})
+  .strict()
 
 /** The `response_format` field: `text`, `json_object` or `json_schema`. */
 const responseFormatSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text') }),
-  z.object({ type: z.literal('json_object') }),
+  z.object({ type: z.literal('text') }).strict(),
+  z.object({ type: z.literal('json_object') }).strict(),
   jsonSchemaResponseFormatSchema
 ])
 
@@ -301,7 +319,7 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 
 // --- Top-level request ---
 
-/** Strict schema for a chat-completions request body; unknown top-level keys fail parsing. */
+/** Strict schema for a chat-completions request body; unknown keys fail parsing at any depth. */
 export const chatCompletionRequestSchema = z
   .object({
     model: z.string().trim(),
@@ -333,9 +351,10 @@ export const chatCompletionRequestSchema = z
         type: z.literal('content'),
         content: z.union([
           textSchema,
-          z.array(z.object({ type: z.literal('text'), text: textSchema }))
+          z.array(z.object({ type: z.literal('text'), text: textSchema }).strict())
         ])
       })
+      .strict()
       .optional()
   })
   .strict()
@@ -350,6 +369,10 @@ export const STORE_TRUE_REFUSAL =
 /** The 422 message for an `n` other than `1` (#197). */
 export const N_OTHER_THAN_ONE_REFUSAL =
   "'n' other than 1 is not supported: the proxy returns one choice; send 1 or leave it out"
+
+/** The 422 message for `stream_options.include_obfuscation: true`. */
+export const OBFUSCATION_REFUSAL =
+  "'stream_options.include_obfuscation: true' is not supported: the proxy adds no obfuscation; send false or leave it out"
 
 // --- Rejected fields ---
 

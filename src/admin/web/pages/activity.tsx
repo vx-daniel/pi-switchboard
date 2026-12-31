@@ -22,6 +22,9 @@ const SURFACES: Readonly<Record<string, string>> = {
   extension: 'pi'
 }
 
+/** The target recorded for a change to the whole proxy: a reload, or a reset of its settings. */
+const EVERY_TARGET = '*'
+
 /**
  * Shows where a change was made: a pill with the surface's name, or a dash when none was
  * recorded.
@@ -67,7 +70,7 @@ function Change(change: { readonly entry: ActivityEntry }): ReactElement {
  */
 function ActivityTable(list: { readonly entries: readonly ActivityEntry[] }): ReactElement {
   return (
-    <DataTable headings={['When', 'Who', 'Surface', 'What', 'Change']}>
+    <DataTable headings={['When', 'Who', 'Surface', 'What', 'Target', 'Change']}>
       {list.entries.map((activityEntry) => (
         <tr key={activityEntry.id}>
           <td className="whitespace-nowrap font-id text-[12.5px]">{dayTime(activityEntry.at)}</td>
@@ -76,6 +79,9 @@ function ActivityTable(list: { readonly entries: readonly ActivityEntry[] }): Re
             <SurfacePill surface={activityEntry.surface} />
           </td>
           <td>{activityEntry.action}</td>
+          <td className="font-id text-[12.5px]">
+            {activityEntry.target === EVERY_TARGET ? 'all' : activityEntry.target}
+          </td>
           <td className="text-[12.5px]">
             <Change entry={activityEntry} />
           </td>

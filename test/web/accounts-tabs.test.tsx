@@ -99,6 +99,17 @@ describe("a login's limits tab", () => {
   })
 })
 
+/**
+ * An exposed model, as the models route lists it: under its provider, never under a second login.
+ *
+ * @param id - its public ID
+ * @param provider - its provider
+ * @returns the model
+ */
+function exposed(id: string, provider: string): Record<string, unknown> {
+  return { id, provider, reasoning_efforts: [], input: ['text'] }
+}
+
 describe("a login's routing tab", () => {
   // Catches an alias that reaches the login through a family, or through its base provider's
   // name (a `{provider}-N` login), left out of "Aliases it is in" (#469 review).
@@ -107,7 +118,7 @@ describe("a login's routing tab", () => {
       '/session': VIEWER,
       '/accounts': [login('anthropic-2', { base: 'anthropic' })],
       '/models': {
-        models: [],
+        models: [exposed('claude-opus-5-6', 'anthropic'), exposed('gpt-6-sol', 'openai-codex')],
         aliases: [],
         configured: {
           deep: { targets: [{ family: 'anthropic/claude-opus' }], fallbackOn: [] },
@@ -136,5 +147,8 @@ describe("a login's routing tab", () => {
     expect(await within(drawer).findByText(/^deep →/u, undefined, { timeout: 3000 })).toBeTruthy()
     expect(within(drawer).getByText(/^quick →/u)).toBeTruthy()
     expect(within(drawer).queryByText(/^other →/u)).toBeNull()
+    // Catches a `{provider}-N` login said to serve no model: a model is listed under the base.
+    expect(within(drawer).getByText('claude-opus-5-6')).toBeTruthy()
+    expect(within(drawer).queryByText('gpt-6-sol')).toBeNull()
   })
 })

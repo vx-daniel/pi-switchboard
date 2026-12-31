@@ -85,6 +85,23 @@ describe('dropUnsupported on a chat request', () => {
     expect(dropUnsupported(call, CHAT_DROPS).dropped).toEqual([])
   })
 
+  // Catches drop mode refusing a stream option it can drop, removing all of `stream_options` for
+  // one key, or changing a tool, which it never does: the validator refuses the tool's extra key.
+  test('drops an unknown stream option and refused padding, and keeps a tool as sent', () => {
+    const tools = [{ type: 'function', function: { name: 'f' }, cache_control: {} }]
+    const body = {
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream_options: { include_usage: true, include_obfuscation: true, extra: 1 },
+      tools
+    }
+
+    const { dropped } = dropUnsupported(body, CHAT_DROPS)
+
+    expect(dropped).toEqual(['stream_options.extra', 'stream_options.include_obfuscation'])
+    expect(body).toMatchObject({ stream_options: { include_usage: true }, tools })
+  })
+
   // Catches a body that is valid as it stands being changed.
   test('changes nothing in a valid body', () => {
     const body = { model: 'm', messages: MESSAGES, temperature: 0.2 }
